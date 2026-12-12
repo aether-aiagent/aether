@@ -1705,14 +1705,18 @@ private fun ChatScreenContent(
                         onManage = { showChatAgents = true },
                         modifier = Modifier.weight(1f),
                     )
-                    if (startLive != null) {
-                        androidx.compose.material3.OutlinedButton(
-                            onClick = startLive,
-                            enabled = !state.busy,
-                        ) {
-                            Text(uiContext.getString(R.string.live_start), maxLines = 1,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                        }
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = {
+                            if (startLive != null) startLive()
+                            else {
+                                viewModel.container.pendingSettingsScroll.value = "live-mode"
+                                onOpenSettings()
+                            }
+                        },
+                        enabled = !state.busy,
+                    ) {
+                        Text(uiContext.getString(R.string.live_start), maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     }
                 }
             }

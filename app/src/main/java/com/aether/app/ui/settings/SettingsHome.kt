@@ -94,6 +94,9 @@ internal fun SettingsHome(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+        if (query.isBlank()) item(key = "quick-connections") {
+            SettingsQuickConnections(onOpen)
+        }
         // Same footprint as the search field above it, so the two read as a pair.
         if (query.isBlank()) item(key = "add-section") {
             FilledTonalButton(
@@ -124,6 +127,38 @@ internal fun SettingsHome(
             }
         }
         item(key = "end") { Spacer(Modifier.height(12.dp)) }
+    }
+}
+
+/** Direct access to real configuration pages; never implies a service is connected. */
+@Composable
+private fun SettingsQuickConnections(onOpen: (SettingsPage, Int?) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val pairs = listOf(
+        SettingsPage.LIVE_MODE to SettingsPage.CHAT_OPTIONS,
+        SettingsPage.PLUGINS to SettingsPage.MCP,
+        SettingsPage.CONNECTED_ACCOUNTS to SettingsPage.GITHUB,
+        SettingsPage.TELEGRAM to SettingsPage.APPEARANCE,
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for ((left, right) in pairs) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (page in listOf(left, right)) {
+                    androidx.compose.material3.Surface(
+                        onClick = { onOpen(page, null) },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp),
+                        color = scheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, scheme.outlineVariant),
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            SettingsPageIcon(page, scheme.primary, Modifier.size(24.dp))
+                            Text(stringResource(page.title), style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

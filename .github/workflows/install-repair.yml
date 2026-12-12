@@ -1,0 +1,122 @@
+name: Aether v3.1 install repair
+on:
+  push:
+    branches: [fix/install-v31]
+    paths: ['.github/workflows/install-repair.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: aether-install-repair
+  cancel-in-progress: true
+jobs:
+  verify-and-build:
+    if: github.repository == 'aether-aiagent/aether' && github.ref == 'refs/heads/fix/install-v31'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: false
+      - name: Inspect original published APK
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p original
+          gh release download v3.1 --repo "$GITHUB_REPOSITORY" --pattern Aether-Studio-preview.apk --pattern SHA256SUMS.txt --dir original
+          (cd original && sha256sum -c SHA256SUMS.txt)
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$tools/aapt" dump badging original/Aether-Studio-preview.apk
+          "$tools/apksigner" verify --verbose --print-certs original/Aether-Studio-preview.apk
+      - name: Install pinned NDK
+        run: "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager --install 'ndk;27.2.12479018'"
+      - name: Install shader compiler
+        run: command -v glslc >/dev/null || (sudo apt-get update && sudo apt-get install -y glslc)
+      - name: Restore persistent signing key when configured
+        env:
+          KEYSTORE_B64: ${{ secrets.AETHER_DEBUG_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            umask 077
+            mkdir -p signing-keys
+            printf '%s' "$KEYSTORE_B64" | base64 --decode > signing-keys/debug.keystore
+          else
+            echo "::warning::No persistent signing key configured. Build uses the runner debug signing key."
+          fi
+      - name: Build standard non-debuggable APK
+        run: ./gradlew :app:testDebugUnitTest :app:assembleRelease --no-daemon --build-cache --parallel -Pandroid.injected.testOnly=false --stacktrace
+      - name: Verify installable package and all three signatures
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk dist/Aether-v3.1-install.apk
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          # Check V1 explicitly down to API 23 even though this app requires API 26.
+          "$tools/apksigner" verify --min-sdk-version 23 --verbose --print-certs dist/Aether-v3.1-install.apk | tee dist/signature.txt
+          for v in 1 2 3; do
+            grep -E "Verified using v${v} scheme .*: true" dist/signature.txt
+          done
+          "$tools/aapt" dump badging dist/Aether-v3.1-install.apk | tee dist/badging.txt
+          grep -F "package: name='com.aether.app' versionCode='43' versionName='3.1'" dist/badging.txt
+          "$tools/aapt" dump xmltree dist/Aether-v3.1-install.apk AndroidManifest.xml > manifest.txt
+          if grep -E 'android:(testOnly|debuggable).*\(type 0x12\)0xffffffff' manifest.txt; then
+            echo "APK must not be test-only or debuggable"
+            exit 1
+          fi
+          (cd dist && sha256sum Aether-v3.1-install.apk > Aether-v3.1-install.sha256)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: aether-install-repair
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
+  install-smoke-test:
+    needs: verify-and-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: aether-install-repair
+          path: dist
+      - name: Enable KVM access
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Clean Android installation without test-only bypass
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: adb install dist/Aether-v3.1-install.apk && adb shell pm path com.aether.app
+  publish:
+    needs: [verify-and-build, install-smoke-test]
+    if: github.repository == 'aether-aiagent/aether' && github.ref == 'refs/heads/fix/install-v31'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: aether-install-repair
+          path: dist
+      - name: Publish new install-tested asset without overwriting existing APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          sha256sum -c Aether-v3.1-install.sha256
+          gh release upload v3.1 Aether-v3.1-install.apk Aether-v3.1-install.sha256 --repo "$GITHUB_REPOSITORY"
+          gh release view v3.1 --repo "$GITHUB_REPOSITORY" --json url,assets --jq '{url,assets:[.assets[].name]}'

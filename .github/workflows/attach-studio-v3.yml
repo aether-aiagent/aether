@@ -1,0 +1,42 @@
+name: Attach Studio APK to v3.0
+on:
+  push:
+    branches: [improve/cli-performance]
+    paths: ['.github/workflows/attach-studio-v3.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: attach-studio-v3
+  cancel-in-progress: false
+jobs:
+  attach:
+    if: github.repository == 'aether-aiagent/aether' && github.ref == 'refs/heads/improve/cli-performance'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_TAG: studio-preview-57fee099b0b5
+      TARGET_TAG: v3.0
+    steps:
+      - name: Download existing verified APK and attach it to v3.0
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release view "$TARGET_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
+          mkdir -p dist
+          gh release download "$SOURCE_TAG" --repo "$GITHUB_REPOSITORY" --pattern Aether-Studio-preview.apk --pattern SHA256SUMS.txt --dir dist
+          cd dist
+          sha256sum -c SHA256SUMS.txt
+          mv SHA256SUMS.txt Aether-Studio-preview.sha256
+          # Never overwrite an existing asset or change the v3.0 tag.
+          for asset in Aether-Studio-preview.apk Aether-Studio-preview.sha256; do
+            if gh release view "$TARGET_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -Fxq "$asset"; then
+              echo "Asset already exists: $asset"
+              gh release download "$TARGET_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --dir existing
+              cmp "$asset" "existing/$asset"
+            else
+              gh release upload "$TARGET_TAG" "$asset" --repo "$GITHUB_REPOSITORY"
+            fi
+          done
+          gh release view "$TARGET_TAG" --repo "$GITHUB_REPOSITORY" --json url,assets --jq '{url, assets: [.assets[] | {name, url}]}'

@@ -37,6 +37,23 @@ class ShellPolicyTest {
     }
 
     @Test
+    fun `whole filesystem workspace permits absolute and relative paths`() {
+        val root = java.io.File("/")
+        val cwd = java.io.File("/root/project")
+        for (command in listOf(
+            "ls /root",
+            "ls /opt",
+            "ls /var/log",
+            "cd /etc && ls",
+            "ls ../other-project",
+        )) {
+            assertNull(command, ShellPolicy.denyReason(command, root, cwd))
+        }
+        assertNotNull(ShellPolicy.denyReason("rm -rf /", root, cwd))
+        assertNotNull(ShellPolicy.denyReason("mkfs.ext4 /dev/sda", root, cwd))
+    }
+
+    @Test
     fun `signature is the first two tokens`() {
         assertEquals("git status", ShellPolicy.signature("git status --short --branch"))
         assertEquals("./gradlew test", ShellPolicy.signature("./gradlew test"))

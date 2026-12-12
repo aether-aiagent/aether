@@ -1667,6 +1667,29 @@ private fun ChatScreenContent(
                     pinnedToBottom = false
                 },
             )
+            if (!state.conversation.isChat) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text("›_ CODE", color = MaterialTheme.colorScheme.primary,
+                        fontFamily = com.aether.app.ui.theme.AetherMono,
+                        style = MaterialTheme.typography.labelMedium)
+                    Text(currentProject?.name ?: state.sessionTitle.orEmpty(),
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        fontFamily = com.aether.app.ui.theme.AetherMono,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (state.busy) "●" else "○",
+                        color = MaterialTheme.colorScheme.primary)
+                    Text(state.mode.name, style = MaterialTheme.typography.labelSmall,
+                        fontFamily = com.aether.app.ui.theme.AetherMono,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
             if (showChatStartControls) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically) {

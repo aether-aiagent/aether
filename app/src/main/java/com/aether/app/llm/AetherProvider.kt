@@ -86,7 +86,9 @@ object AetherProvider {
     internal fun parseZenFreeCatalog(body: String): List<ModelEntry> =
         ModelCatalog.parseCatalog(ProviderType.OPENAI_COMPAT, body)
             .filter { it.id.matches(Regex("[a-z0-9][a-z0-9.-]*")) &&
-                (it.id.endsWith("-free") || it.id == "big-pickle") }
+                (it.id.endsWith("-free") || it.id == "big-pickle") &&
+                it.tools != false && !it.id.startsWith("jev-") &&
+                !it.id.contains("embed") && !it.id.contains("rerank") && !it.id.contains("safety") }
             .map { it.copy(id = ZEN_PREFIX + it.id, note = ZEN_NOTE) }
             .distinctBy { it.id }
 
@@ -221,7 +223,7 @@ object AetherProvider {
         }
         .build()
 
-    fun create(pooledClient: OkHttpClient = poolClient): LlmProvider = object : LlmProvider {
+    fun create(pooledClient: OkHttpClient = poolClient, zenStreamClient: OkHttpClient = client): LlmProvider = object : LlmProvider {
         override fun streamChat(
             config: ProviderConfig,
             apiKey: String,
@@ -238,8 +240,8 @@ object AetherProvider {
                     // a denial or quota limit must remain a denial, not a paid request.
                     val routed = config.copy(type = ProviderType.OPENAI_COMPAT,
                         baseUrl = BASE_URL, model = config.model.removePrefix(ZEN_PREFIX))
-                    return OpenAiCompatProvider(client, ProviderFactory.json)
-                        .streamChat(routed, KEYLESS, systemPrompt, messages, tools, options)
+                    return OpenAiCompatProvider(zenStreamClient, ProviderFactory.json)
+                        .streamChat(routed, OpenAiCompatProvider.LOCAL_KEY, systemPrompt, messages, tools, options)
                 }
                 val routed = config.copy(type = ProviderType.OPENAI_COMPAT, baseUrl = upstream.baseUrl)
                 val stream = OpenAiCompatProvider(pooledClient, ProviderFactory.json)

@@ -222,31 +222,7 @@ private fun AnimatedLineCount(count: Int, sign: Char, color: Color) {
     }
 }
 
-/** A light sweeping along the card's edge while code is still arriving, so a write never reads as just another tool row. */
-@Composable
-private fun Modifier.liveCodeGlow(active: Boolean, radius: androidx.compose.ui.unit.Dp): Modifier {
-    if (!active) return this
-    val scheme = MaterialTheme.colorScheme
-    val sweep by androidx.compose.animation.core.rememberInfiniteTransition(label = "Live code glow").animateFloat(
-        0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1800,
-            easing = androidx.compose.animation.core.LinearEasing)), label = "Live code sweep")
-    val shape = androidx.compose.foundation.shape.RoundedCornerShape(radius)
-    return this.drawWithCache {
-        val w = size.width
-        val x = -w * 0.4f + sweep * w * 1.8f
-        val brush = androidx.compose.ui.graphics.Brush.linearGradient(
-            listOf(scheme.primary.copy(alpha = 0.18f), scheme.primary, scheme.tertiary, scheme.primary.copy(alpha = 0.18f)),
-            start = androidx.compose.ui.geometry.Offset(x - w * 0.35f, 0f), end = androidx.compose.ui.geometry.Offset(x + w * 0.35f, size.height),
-            tileMode = androidx.compose.ui.graphics.TileMode.Clamp)
-        val outline = shape.createOutline(size, layoutDirection, this)
-        onDrawWithContent {
-            drawContent()
-            drawOutline(outline, brush, style = androidx.compose.ui.graphics.drawscope.Stroke(1.6.dp.toPx()))
-        }
-    }
-}
-
-/** The last few generated lines, newest at the bottom with a blinking caret; each new line slides up into place. */
+/** Bounded live preview: newest lines at the bottom, rendered without entrance animation. */
 @Composable
 private fun LiveCodeTail(file: LiveCodeFile) {
     val scheme = MaterialTheme.colorScheme
@@ -263,12 +239,8 @@ private fun LiveCodeTail(file: LiveCodeFile) {
             Column(Modifier.fillMaxWidth().height(164.dp).padding(vertical = 6.dp), verticalArrangement = Arrangement.Bottom) {
                 tail.forEachIndexed { offset, line ->
                     key(firstIndex + offset) {
-                        // Older lines fade back so the eye stays on the one being written.
                         val age = tail.size - 1 - offset
-                        Box(Modifier.graphicsLayer {
-                            alpha = 1f
-                            translationY = 0f
-                        }) {
+                        Box {
                             CodePreviewLine(line, file.path, caret = if (age == 0) ({ caret }) else null)
                         }
                     }

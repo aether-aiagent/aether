@@ -474,7 +474,7 @@ private fun studioScheme(dark: Boolean): ColorScheme {
         surface = Color.White, onSurface = Color(0xFF0B0B0D),
         surfaceDim = Color(0xFFE7E7E7), surfaceBright = Color.White,
         surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFFAFAFA),
-        surfaceContainer = Color(0xFFF4F4F4), surfaceContainerHigh = Color(0xFF8CC8FF),
+        surfaceContainer = Color(0xFFF4F4F4), surfaceContainerHigh = Color(0xFFEDEDF1),
         surfaceContainerHighest = Color(0xFFE3E3E3), surfaceVariant = Color(0xFFE8E8E8),
         onSurfaceVariant = Color(0xFF545454), outline = Color(0xFF777777), outlineVariant = Color(0xFFD8D8D8),
         tertiary = Color(0xFF186B47), onTertiary = Color.White,

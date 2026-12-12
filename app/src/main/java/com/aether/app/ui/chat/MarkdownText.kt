@@ -886,8 +886,7 @@ private fun CodeBlock(code: String, language: String, copySource: (() -> String)
         }
     }
     // Live code fades in like the prose around it.
-    val fade = null as StreamFadeState? // Code must appear immediately, without per-glyph offscreen fades.
-    var codeLayout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
+    // Render received code immediately, without a separate offscreen fade layer.
 
     Surface(
         color = scheme.surfaceContainerLowest,
@@ -947,12 +946,10 @@ private fun CodeBlock(code: String, language: String, copySource: (() -> String)
                     fontFamily = AetherMono,
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurface,
-                    onTextLayout = { codeLayout = it },
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
-                        .horizontalScroll(rememberScrollState())
-                        .streamFade(fade) { codeLayout },
+                        .horizontalScroll(rememberScrollState()),
                 )
             }
             if (collapsed) {

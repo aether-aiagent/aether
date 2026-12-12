@@ -63,6 +63,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.offset
@@ -2992,6 +2994,7 @@ private fun ChatScreenContent(
                         }
                     }
                 }
+                Column(Modifier.onSizeChanged { glassComposerHeight = it.height }) {
                 MessageComposer(
                     contextRing = com.aether.app.ui.chat.components.rememberContextRing(
                         state = state,
@@ -3006,7 +3009,7 @@ private fun ChatScreenContent(
                             )
                         }
                     },
-                    modifier = Modifier.onSizeChanged { glassComposerHeight = it.height },
+                    modifier = Modifier,
                     chatOnly = state.conversation.isChat,
                     sendAllowed = viewModel.attachmentBlockReason() == null,
                     attachments = {
@@ -3215,6 +3218,26 @@ private fun ChatScreenContent(
                     },
                     onToggleAutoSend = { viewModel.toggleVoiceAutoSend() },
                 )
+                if (!desktopLayout && WindowInsets.ime.getBottom(density) == 0 && !suggestionsOpen) {
+                    com.aether.app.ui.chat.components.LiquidNavigationDock(
+                        isChat = state.conversation.isChat,
+                        onChat = {
+                            if (!state.conversation.isChat) viewModel.prepareSectionSwitch(composerValue.text) {
+                                sectionFocus.clearFocus(force = true)
+                                selectSection(com.aether.app.data.ConversationKind.CHAT)
+                            }
+                        },
+                        onCode = {
+                            if (state.conversation.isChat) viewModel.prepareSectionSwitch(composerValue.text) {
+                                sectionFocus.clearFocus(force = true)
+                                selectSection(com.aether.app.data.ConversationKind.CODE)
+                            }
+                        },
+                        onAgents = { showChatAgents = true },
+                        onMore = onOpenDrawer,
+                    )
+                }
+                }
             }
 
         }

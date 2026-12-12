@@ -154,9 +154,9 @@ private fun SettingsQuickConnections(onOpen: (SettingsPage, Int?) -> Unit) {
                         contentColor = scheme.onSurface,
                         border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = .35f)),
                     ) {
-                        Column(Modifier.padding(18.dp).height(78.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                        Column(Modifier.padding(16.dp).heightIn(min = 78.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             SettingsPageIcon(page, scheme.primary, Modifier.size(30.dp))
-                            Text(stringResource(page.title), style = MaterialTheme.typography.labelLarge)
+                            Text(stringResource(page.title), style = MaterialTheme.typography.titleSmall)
                         }
                     }
                 }

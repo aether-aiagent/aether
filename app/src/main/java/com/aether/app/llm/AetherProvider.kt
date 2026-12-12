@@ -23,6 +23,8 @@ object AetherProvider {
     const val ID = "aether"
     const val BASE_URL = "https://opencode.ai/zen/v1"
     const val KILO_BASE_URL = "https://api.kilo.ai/api/gateway"
+    const val ZEN_PREFIX = "opencode/"
+    const val ZEN_NOTE = "OpenCode Zen · promotional free · data may be retained · availability varies"
     const val KILO_NOTE = "Kilo · ~200 req/hour per IP"
     const val CATALOG_SOURCE = "kilo-free-v1"
     const val DEFAULT_MODEL = "kilo-auto/free"
@@ -42,6 +44,7 @@ object AetherProvider {
     val pooledModels: List<ModelEntry> get() = availableModels
     val pool: Map<String, Pool> get() = availableModels.associate { entry ->
         entry.id to if (entry.id == pollinations.id) Pool("https://text.pollinations.ai/openai", pollinations.note!!)
+        else if (entry.id.startsWith(ZEN_PREFIX) && entry.note == ZEN_NOTE) Pool(BASE_URL, ZEN_NOTE)
         else Pool(KILO_BASE_URL, KILO_NOTE)
     }
 
@@ -79,6 +82,14 @@ object AetherProvider {
         return models(entries)
     }
 
+    /** Public catalog IDs advertised as free; never send a paid API key for these entries. */
+    internal fun parseZenFreeCatalog(body: String): List<ModelEntry> =
+        ModelCatalog.parseCatalog(ProviderType.OPENAI_COMPAT, body)
+            .filter { it.id.matches(Regex("[a-z0-9][a-z0-9.-]*")) &&
+                (it.id.endsWith("-free") || it.id == "big-pickle") }
+            .map { it.copy(id = ZEN_PREFIX + it.id, note = ZEN_NOTE) }
+            .distinctBy { it.id }
+
     fun models(entries: List<ModelEntry>): List<ModelEntry> =
         (entries.filterNot { it.id == pollinations.id }.map { it.copy(note = KILO_NOTE) } + pollinations)
             .distinctBy { it.id }
@@ -111,7 +122,7 @@ object AetherProvider {
         .readTimeout(90, TimeUnit.SECONDS)
         .addInterceptor { chain ->
             chain.proceed(chain.request().newBuilder()
-                .header("HTTP-Referer", "https://github.com/Sanuu7/Aether")
+                .header("HTTP-Referer", "https://github.com/aether-aiagent/aether")
                 .header("X-Title", "Aether")
                 .build())
         }
@@ -180,7 +191,7 @@ object AetherProvider {
         val builder = request.newBuilder()
             .removeHeader("Authorization")
             .removeHeader("x-api-key")
-            .header("HTTP-Referer", "https://github.com/Sanuu7/Aether")
+            .header("HTTP-Referer", "https://github.com/aether-aiagent/aether")
             .header("X-Title", "Aether")
         withSession(builder, request.header(SESSION_HEADER))
         return builder.build()
@@ -222,6 +233,14 @@ object AetherProvider {
             // Pooled community upstreams route straight to their own endpoint
             // on the chat/completions wire, no zen probing or session header.
             pool[config.model]?.let { upstream ->
+                if (upstream.baseUrl == BASE_URL) {
+                    // Public promotional models only. Do not retry with a saved key:
+                    // a denial or quota limit must remain a denial, not a paid request.
+                    val routed = config.copy(type = ProviderType.OPENAI_COMPAT,
+                        baseUrl = BASE_URL, model = config.model.removePrefix(ZEN_PREFIX))
+                    return OpenAiCompatProvider(client, ProviderFactory.json)
+                        .streamChat(routed, KEYLESS, systemPrompt, messages, tools, options)
+                }
                 val routed = config.copy(type = ProviderType.OPENAI_COMPAT, baseUrl = upstream.baseUrl)
                 val stream = OpenAiCompatProvider(pooledClient, ProviderFactory.json)
                     .streamChat(routed, OpenAiCompatProvider.LOCAL_KEY, systemPrompt, messages, tools, options)

@@ -1,6 +1,6 @@
 name: CI
 
-# Builds and tests Aether on every push and pull request, and on demand from
+# Builds and tests Aether on main pushes and on demand from
 # the Actions tab. The debug APK is uploaded as a workflow artifact.
 
 on:
@@ -13,9 +13,6 @@ on:
       - "*.gradle.kts"
       - "gradle.properties"
       - ".github/workflows/ci.yml"
-  pull_request:
-    branches:
-      - main
   workflow_dispatch:
 
 permissions:
@@ -46,17 +43,10 @@ jobs:
         run: "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin/sdkmanager --install 'ndk;27.2.12479018'"
 
       - name: Install Vulkan shader compiler
-        run: sudo apt-get update && sudo apt-get install -y glslc
+        run: command -v glslc >/dev/null || (sudo apt-get update && sudo apt-get install -y glslc)
 
-      # Four tests (GitCommandTest x2, ProjectOverviewTest, UnboundedFileFsTest)
-      # shell out to git and assert the temp directory is not inside a
-      # repository. Gradle puts test scratch in <project>/build/tmp, which is
-      # inside this checkout, so they report the ambient repository. They need
-      # a test tmpdir outside the working tree, which the Test task cannot set
-      # on Gradle 9. Kept non-blocking so the APK build stays the gate.
-      - name: Run unit tests
-        continue-on-error: true
-        run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
+      - name: Test and assemble debug APK once
+        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --build-cache --parallel --profile --stacktrace
 
       - name: Upload test report
         if: always()
@@ -65,9 +55,14 @@ jobs:
           name: unit-test-report
           path: app/build/reports/tests/testDebugUnitTest
           retention-days: 14
+      - name: Upload build performance report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: gradle-build-profile
+          path: build/reports/profile/
+          if-no-files-found: ignore
 
-      - name: Build debug APK
-        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
 
       - name: Upload debug APK
         if: success()

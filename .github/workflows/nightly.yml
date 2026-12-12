@@ -1,6 +1,6 @@
 name: Debug build
 
-# Builds the debug APK on every push to main (app/ changes), nightly at
+# Builds the debug APK nightly at
 # 02:00 UTC, or on demand from the Actions tab. The APK is uploaded as a
 # workflow artifact (Actions tab, kept 30 days).
 
@@ -8,12 +8,6 @@ on:
   schedule:
     - cron: "0 2 * * *" # 02:00 UTC nightly
   workflow_dispatch: {}
-  push:
-    branches:
-      - main
-    paths:
-      - "app/**"
-      - ".github/workflows/nightly.yml"
 
 permissions:
   contents: write
@@ -44,21 +38,25 @@ jobs:
         run: "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin/sdkmanager --install 'ndk;27.2.12479018'"
 
       - name: Install Vulkan shader compiler
-        run: sudo apt-get update && sudo apt-get install -y glslc
+        run: command -v glslc >/dev/null || (sudo apt-get update && sudo apt-get install -y glslc)
 
-      - name: Run unit tests
-        continue-on-error: true
-        run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
+      - name: Test and assemble debug APK once
+        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --build-cache --parallel --profile --stacktrace
 
       - name: Upload test report (on failure)
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: unit-test-report
           path: app/build/reports/tests/testDebugUnitTest
+      - name: Upload build performance report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: gradle-build-profile
+          path: build/reports/profile/
+          if-no-files-found: ignore
 
-      - name: Build debug APK
-        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
 
       - name: Stamp APK with date + commit
         id: apk

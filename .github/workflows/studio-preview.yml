@@ -1,12 +1,13 @@
-name: Aether Studio preview
+name: Aether Studio v3.1
 
-# A release is explicit: this workflow runs when its definition changes on
-# the Studio branch, or when dispatched. No releases from arbitrary PRs.
+# Publish the versioned 3.1 preview from main after tests and APK compilation.
+# Never overwrite an existing versioned release.
 on:
   push:
     branches:
-      - improve/cli-performance
+      - main
     paths:
+      - "app/build.gradle.kts"
       - ".github/workflows/studio-preview.yml"
   workflow_dispatch:
 
@@ -14,18 +15,178 @@ permissions:
   contents: read
 
 concurrency:
-  group: aether-studio-preview
+  group: aether-studio-v3-1
   cancel-in-progress: false
 
 jobs:
   verify-and-build:
-    if: github.repository == 'aether-aiagent/aether' && github.ref == 'refs/heads/improve/cli-performance'
+    if: github.repository == 'aether-aiagent/aether' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: Verify release version
+        run: |
+          grep -Eq '^[[:space:]]*versionName = "3\.1"[[:space:]]*
+        run: |
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET
+          root = pathlib.Path("app/src/main/res")
+          groups = ("strings.xml", "ui_strings.xml", "ui_extra_strings.xml", "rich_strings.xml")
+          def keys(path):
+              return {n.attrib["name"] for n in ET.parse(path).getroot()
+                      if n.tag in ("string", "plurals") and n.get("translatable") != "false"}
+          locales = ET.parse(root / "xml/locales_config.xml").getroot()
+          for node in locales:
+              tag = node.get("{http://schemas.android.com/apk/res/android}name")
+              if tag == "en": continue
+              folder = {"zh-Hant":"b+zh+Hant", "fil":"b+fil", "id":"in"}.get(tag, tag.replace("-", "-r"))
+              for group in groups:
+                  expected = keys(root / "values" / group)
+                  actual = keys(root / ("values-" + folder) / group)
+                  if expected != actual:
+                      raise SystemExit(f"{tag}/{group}: missing={expected-actual}, extra={actual-expected}")
+          print("Localization coverage OK")
+          PY
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: false
+      - name: Install pinned NDK
+        run: "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin/sdkmanager --install 'ndk;27.2.12479018'"
+      - name: Install shader compiler
+        run: sudo apt-get update && sudo apt-get install -y glslc
+      - name: Test and assemble in one Gradle invocation
+        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon --build-cache --parallel --stacktrace
+      - name: Upload unit test report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: studio-test-report
+          path: app/build/reports/tests/testDebugUnitTest
+          if-no-files-found: ignore
+      - name: Stage APK
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/Aether-Studio-v3.1.apk
+          (cd dist && sha256sum Aether-Studio-v3.1.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: aether-studio-apk
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
+  publish:
+    needs: verify-and-build
+    if: github.repository == 'aether-aiagent/aether' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: aether-studio-apk
+          path: dist
+      - name: Verify release artifact
+        run: cd dist && sha256sum -c SHA256SUMS.txt
+      - name: Publish validated preview to this repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v3.1"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release v3.1 already exists; refusing to overwrite it."
+            exit 1
+          fi
+          gh release create "$tag" dist/Aether-Studio-v3.1.apk dist/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "Aether Studio v3.1" \
+            --notes "Aether Studio 3.1 (version code 43). Tested debug build from main. Includes the neutral design, CLI coding interface, free-model discovery, camera capture, voice input and agent library improvements. JVM tests and APK compilation must pass before publishing. Device UI and live provider availability are not verified. Debug signing may differ from existing installations."
+ app/build.gradle.kts
+          grep -Eq '^[[:space:]]*versionCode = 43[[:space:]]*
+        run: |
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET
+          root = pathlib.Path("app/src/main/res")
+          groups = ("strings.xml", "ui_strings.xml", "ui_extra_strings.xml", "rich_strings.xml")
+          def keys(path):
+              return {n.attrib["name"] for n in ET.parse(path).getroot()
+                      if n.tag in ("string", "plurals") and n.get("translatable") != "false"}
+          locales = ET.parse(root / "xml/locales_config.xml").getroot()
+          for node in locales:
+              tag = node.get("{http://schemas.android.com/apk/res/android}name")
+              if tag == "en": continue
+              folder = {"zh-Hant":"b+zh+Hant", "fil":"b+fil", "id":"in"}.get(tag, tag.replace("-", "-r"))
+              for group in groups:
+                  expected = keys(root / "values" / group)
+                  actual = keys(root / ("values-" + folder) / group)
+                  if expected != actual:
+                      raise SystemExit(f"{tag}/{group}: missing={expected-actual}, extra={actual-expected}")
+          print("Localization coverage OK")
+          PY
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: false
+      - name: Install pinned NDK
+        run: "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin/sdkmanager --install 'ndk;27.2.12479018'"
+      - name: Install shader compiler
+        run: sudo apt-get update && sudo apt-get install -y glslc
+      - name: Test and assemble in one Gradle invocation
+        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon --build-cache --parallel --stacktrace
+      - name: Upload unit test report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: studio-test-report
+          path: app/build/reports/tests/testDebugUnitTest
+          if-no-files-found: ignore
+      - name: Stage APK
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/Aether-Studio-v3.1.apk
+          (cd dist && sha256sum Aether-Studio-v3.1.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: aether-studio-apk
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
+  publish:
+    needs: verify-and-build
+    if: github.repository == 'aether-aiagent/aether' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: aether-studio-apk
+          path: dist
+      - name: Verify release artifact
+        run: cd dist && sha256sum -c SHA256SUMS.txt
+      - name: Publish validated preview to this repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="studio-preview-${GITHUB_SHA:0:12}"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Preview already published for this commit."
+            exit 0
+          fi
+          gh release create "$tag" dist/Aether-Studio-v3.1.apk dist/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "Aether Studio preview (${GITHUB_SHA:0:12})" \
+            --notes "Tested debug build of the Studio branch. Includes the neutral design, CLI coding interface, free-model discovery, camera capture, voice input and agent library improvements. JVM tests and APK compilation must pass before publishing. Device UI and live provider availability are not verified. Debug signing may differ from existing installations."
+ app/build.gradle.kts
       - name: Check localization before expensive Android compilation
         run: |
           python3 - <<'PY'
@@ -70,8 +231,8 @@ jobs:
       - name: Stage APK
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/Aether-Studio-preview.apk
-          (cd dist && sha256sum Aether-Studio-preview.apk > SHA256SUMS.txt)
+          cp app/build/outputs/apk/debug/app-debug.apk dist/Aether-Studio-v3.1.apk
+          (cd dist && sha256sum Aether-Studio-v3.1.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v7
         with:
           name: aether-studio-apk
@@ -80,7 +241,7 @@ jobs:
           retention-days: 30
   publish:
     needs: verify-and-build
-    if: github.repository == 'aether-aiagent/aether' && github.ref == 'refs/heads/improve/cli-performance'
+    if: github.repository == 'aether-aiagent/aether' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -100,7 +261,7 @@ jobs:
             echo "Preview already published for this commit."
             exit 0
           fi
-          gh release create "$tag" dist/Aether-Studio-preview.apk dist/SHA256SUMS.txt \
+          gh release create "$tag" dist/Aether-Studio-v3.1.apk dist/SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
             --title "Aether Studio preview (${GITHUB_SHA:0:12})" \
             --notes "Tested debug build of the Studio branch. Includes the neutral design, CLI coding interface, free-model discovery, camera capture, voice input and agent library improvements. JVM tests and APK compilation must pass before publishing. Device UI and live provider availability are not verified. Debug signing may differ from existing installations."

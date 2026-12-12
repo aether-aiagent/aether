@@ -16,7 +16,7 @@ class ProjectOverviewTest {
     }
 
     @Test fun localRepositoryWithoutOriginShowsItsBranchAndExcludesAppHistory(): Unit = runBlocking {
-        val root = Files.createTempDirectory("project-overview").toFile()
+        val root = Files.createTempDirectory(com.aether.app.testutil.externalTestTempParent().toPath(), "project-overview").toFile()
         try {
             assertEquals(0, git(root, listOf("init", "-b", "project-main")).code)
             File(root, "first file.txt").writeText("first")
@@ -38,7 +38,7 @@ class ProjectOverviewTest {
     }
 
     @Test fun unavailableStatusIsNeverReportedAsACleanTree(): Unit = runBlocking {
-        val root = Files.createTempDirectory("project-no-git").toFile()
+        val root = Files.createTempDirectory(com.aether.app.testutil.externalTestTempParent().toPath(), "project-no-git").toFile()
         try {
             val missing = readProjectGitOverview { git(root, it) }
             assertNull(missing.branch); assertNull(missing.changedFiles); assertEquals("No Git repository", missing.note)

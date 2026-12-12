@@ -38,6 +38,13 @@ jobs:
               gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$checksum_id"
             done < <(jq -r --arg name "$name.sha256" '.assets[] | select(.name == $name) | .id' release.json)
           done < old.tsv
+          # Remove the legacy sidecar, whose name omitted the .apk extension.
+          if [[ "$keep_name" == "Aether-v3.1.apk" ]]; then
+            while read -r stale_id; do
+              [[ -n "$stale_id" ]] || continue
+              gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$stale_id"
+            done < <(jq -r '.assets[] | select(.name == "Aether-v3.1-install.sha256") | .id' release.json)
+          fi
           printf '%s  %s\n' "$EXPECTED_SHA" "$keep_name" > SHA256SUMS.txt
           gh release upload v3.1 SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"
           gh release view v3.1 --repo "$GITHUB_REPOSITORY" --json url,assets --jq '{url,assets:[.assets[].name]}'

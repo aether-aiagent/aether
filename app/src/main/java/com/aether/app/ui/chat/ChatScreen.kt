@@ -1464,6 +1464,30 @@ private fun ChatScreenContent(
         ActivityResultContracts.PickMultipleVisualMedia()
     ) { uris: List<Uri> -> uris.forEach { viewModel.attachImage(it) } }
 
+    var pendingCameraUri by rememberSaveable { mutableStateOf<String?>(null) }
+    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+        val uri = pendingCameraUri?.let(Uri::parse)
+        pendingCameraUri = null
+        if (uri != null) {
+            if (success) viewModel.attachImage(uri)
+            else runCatching { uiContext.contentResolver.delete(uri, null, null) }
+        }
+    }
+    val takePhoto: () -> Unit = {
+        try {
+            val dir = java.io.File(uiContext.cacheDir, "shared/camera").apply { mkdirs() }
+            dir.listFiles()?.filter { it.lastModified() < System.currentTimeMillis() - 24 * 60 * 60 * 1000L }
+                ?.forEach { it.delete() }
+            val file = java.io.File.createTempFile("photo-", ".jpg", dir)
+            val uri = androidx.core.content.FileProvider.getUriForFile(uiContext, uiContext.packageName + ".update", file)
+            pendingCameraUri = uri.toString()
+            cameraLauncher.launch(uri)
+        } catch (_: Exception) {
+            pendingCameraUri = null
+            scope.launch { snackbar.showSnackbar(uiContext.getString(R.string.aether_camera_unavailable)) }
+        }
+    }
+
     val fileLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.GetMultipleContents()
     ) { uris: List<Uri> -> uris.forEach { viewModel.attachFile(it) } }
@@ -3065,6 +3089,7 @@ private fun ChatScreenContent(
                         }
                     } else null,
                     onPasteImages = { uris -> uris.forEach { viewModel.attachImage(it) } },
+                    onTakePhoto = takePhoto,
                     onAttachImage = { galleryLauncher.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                     onAttachFile = { fileLauncher.launch("*/*") },
                     onLiveMode = startLive,

@@ -1354,4 +1354,10 @@
     <string name="goal_set">"Naitakda ang layunin. Magpapatuloy ang agent hanggang may pagsusuring magsabing tapos na, hanggang %1$d turno. I-tap ang bar ng layunin sa itaas ng kahon ng mensahe para sundan ito."</string>
     <string name="goal_cleared">"Naalis ang layunin."</string>
     <string name="goal_none">"Walang layunin sa chat na ito. I-type ang /goal at kung ano ang tapos, hal. /goal pumasa lahat ng test."</string>
+    <string name="theme_palette_studio">Aether Studio</string>
+    <string name="aether_take_photo">Kumuha ng larawan</string>
+    <string name="aether_camera_unavailable">Hindi magamit ang camera</string>
+    <string name="aether_voice_unavailable">Hindi magagamit ang pagkilala sa pagsasalita sa device na ito.</string>
+    <string name="aether_voice_failed">Nabigo ang voice input. Suriin ang pahintulot sa mikropono o mga setting ng pagsasalita at subukan muli.</string>
+    <string name="aether_search_agents">Maghanap ng mga agent</string>
 </resources>

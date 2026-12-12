@@ -26,11 +26,34 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: Check localization before expensive Android compilation
+        run: |
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET
+          root = pathlib.Path("app/src/main/res")
+          groups = ("strings.xml", "ui_strings.xml", "ui_extra_strings.xml", "rich_strings.xml")
+          def keys(path):
+              return {n.attrib["name"] for n in ET.parse(path).getroot()
+                      if n.tag in ("string", "plurals") and n.get("translatable") != "false"}
+          locales = ET.parse(root / "xml/locales_config.xml").getroot()
+          for node in locales:
+              tag = node.get("{http://schemas.android.com/apk/res/android}name")
+              if tag == "en": continue
+              folder = {"zh-Hant":"b+zh+Hant", "fil":"b+fil", "id":"in"}.get(tag, tag.replace("-", "-r"))
+              for group in groups:
+                  expected = keys(root / "values" / group)
+                  actual = keys(root / ("values-" + folder) / group)
+                  if expected != actual:
+                      raise SystemExit(f"{tag}/{group}: missing={expected-actual}, extra={actual-expected}")
+          print("Localization coverage OK")
+          PY
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
       - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: false
       - name: Install pinned NDK
         run: "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin/sdkmanager --install 'ndk;27.2.12479018'"
       - name: Install shader compiler

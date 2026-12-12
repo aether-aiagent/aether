@@ -1354,4 +1354,10 @@
     <string name="goal_set">"Hedef belirlendi. Bir denetim bittiğini söyleyene kadar ajan devam eder, en fazla %1$d tur. Takip etmek için mesaj kutusunun üstündeki hedef çubuğuna dokun."</string>
     <string name="goal_cleared">"Hedef kaldırıldı."</string>
     <string name="goal_none">"Bu sohbette hedef yok. /goal ve bittiğinin nasıl anlaşılacağını yazın, örn. /goal tüm testler geçsin."</string>
+    <string name="theme_palette_studio">Aether Studio</string>
+    <string name="aether_take_photo">Fotoğraf çek</string>
+    <string name="aether_camera_unavailable">Kamera kullanılamıyor</string>
+    <string name="aether_voice_unavailable">Bu cihazda konuşma tanıma kullanılamıyor.</string>
+    <string name="aether_voice_failed">Sesli giriş başarısız oldu. Mikrofon iznini veya konuşma ayarlarını kontrol edip tekrar deneyin.</string>
+    <string name="aether_search_agents">Ajanları ara</string>
 </resources>

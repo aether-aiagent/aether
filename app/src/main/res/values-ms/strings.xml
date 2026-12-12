@@ -1341,4 +1341,10 @@
     <string name="goal_set">"Matlamat ditetapkan. Ejen terus berjalan sehingga semakan menyatakan siap, sehingga %1$d pusingan. Ketik bar matlamat di atas kotak mesej untuk mengikutinya."</string>
     <string name="goal_cleared">"Matlamat dikosongkan."</string>
     <string name="goal_none">"Tiada matlamat dalam sembang ini. Taip /goal dan rupa selesainya, cth. /goal semua ujian lulus."</string>
+    <string name="theme_palette_studio">Aether Studio</string>
+    <string name="aether_take_photo">Ambil foto</string>
+    <string name="aether_camera_unavailable">Kamera tidak tersedia</string>
+    <string name="aether_voice_unavailable">Pengecaman pertuturan tidak tersedia pada peranti ini.</string>
+    <string name="aether_voice_failed">Input suara gagal. Semak akses mikrofon atau tetapan pertuturan dan cuba lagi.</string>
+    <string name="aether_search_agents">Cari ejen</string>
 </resources>

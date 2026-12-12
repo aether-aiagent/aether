@@ -1341,4 +1341,10 @@
     <string name="goal_set">"已設定目標。代理會持續工作，直到檢查確認完成，最多 %1$d 輪。點按訊息框上方的目標列即可追蹤。"</string>
     <string name="goal_cleared">"目標已清除。"</string>
     <string name="goal_none">"此聊天沒有目標。輸入 /goal 和完成的樣子，例如 /goal 所有測試通過。"</string>
+    <string name="theme_palette_studio">Aether Studio</string>
+    <string name="aether_take_photo">拍照</string>
+    <string name="aether_camera_unavailable">相機無法使用</string>
+    <string name="aether_voice_unavailable">此裝置不支援語音辨識。</string>
+    <string name="aether_voice_failed">語音輸入失敗。請檢查麥克風權限或語音設定後再試一次。</string>
+    <string name="aether_search_agents">搜尋代理</string>
 </resources>

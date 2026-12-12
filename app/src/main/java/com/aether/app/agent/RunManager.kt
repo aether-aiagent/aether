@@ -1663,6 +1663,7 @@ class RunManager(
         apiKey: String,
         maxContextTokens: Int,
         access: com.aether.app.data.LiveModeAccess,
+        profile: com.aether.app.data.ChatAgentProfile? = null,
     ): Pair<SideContext, String?> = kotlinx.coroutines.withContext(Dispatchers.IO) {
         val runConfig = providers.resolveAetherConfig(config)
         val warm = engine.sideContexts[sessionId]
@@ -1670,6 +1671,7 @@ class RunManager(
         val sandboxOff = warm?.sandboxOff ?: false
         val registry = if (access == com.aether.app.data.LiveModeAccess.TALK) com.aether.app.tools.ToolRegistry(emptyList())
             else (warm?.registry?.filter(SideQuestion::allows) ?: engine.asideRegistry())
+                .restrictedTo(profile?.let(com.aether.app.data.ChatAgentPolicy::tools))
         val tools = registry.schemas(context = com.aether.app.tools.ToolContext(fs, sandboxOff, sessionId)) +
             listOfNotNull(LiveMode.startTaskSchema().takeIf { access == com.aether.app.data.LiveModeAccess.START_TASKS })
         val history = with(sessions) { RunRecovery.context(historyFor(sessionId).second.withoutSubagentTurns(), controls.flow(sessionId).value) }
@@ -1678,7 +1680,7 @@ class RunManager(
             ?.let { SideQuestion.coldMessages(it, chars).single().text }
         SideContext(
             sessionId = sessionId, turnId = "", config = runConfig, apiKey = apiKey,
-            systemPrompt = LiveMode.systemPrompt(access), tools = tools, messages = emptyList(),
+            systemPrompt = LiveMode.systemPrompt(access, profile), tools = tools, messages = emptyList(),
             options = RequestOptions(maxOutputTokens = LiveMode.MAX_OUTPUT_TOKENS, cacheKey = "live-$sessionId",
                 modelCatalogs = providers.catalogs.first()),
             registry = registry, workspace = fs, sandboxOff = sandboxOff,

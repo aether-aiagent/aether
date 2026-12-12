@@ -1385,4 +1385,5 @@
     <string name="aether_camera_unavailable">Camera unavailable</string>
     <string name="aether_voice_unavailable">Speech recognition is unavailable on this device.</string>
     <string name="aether_voice_failed">Voice input failed. Check microphone access or speech settings and try again.</string>
+    <string name="aether_search_agents">Search agents</string>
 </resources>

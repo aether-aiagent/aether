@@ -1381,4 +1381,6 @@
     <string name="stream_writes_desc">Some servers, including several NVIDIA models, only send a file write once it is finished. For those models the agent writes the file into its reply instead, so you can watch it being written.</string>
     <string name="stream_writes_detected">Models detected so far: %1$d</string>
     <string name="theme_palette_studio">Aether Studio</string>
+    <string name="aether_take_photo">Take a photo</string>
+    <string name="aether_camera_unavailable">Camera unavailable</string>
 </resources>

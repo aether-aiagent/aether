@@ -2129,6 +2129,7 @@ private fun ChatScreenContent(
                                                 imageDir = viewModel.container.images.imagesDir,
                                                 onOpenImage = { index -> imagePreview = message.images to index },
                                                 onLongPress = { actionsMessage = message },
+                                                terminalStyle = !state.conversation.isChat,
                                             )
                                             // The latest question gets a visible edit button; long-press still opens every action.
                                             AnimatedVisibility(state.conversation.isChat && message.turnId == latestUserTurnId && !state.busy,

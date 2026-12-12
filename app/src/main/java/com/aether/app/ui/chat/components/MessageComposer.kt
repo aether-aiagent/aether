@@ -411,7 +411,17 @@ internal fun MessageComposer(
                         Spacer(Modifier.width(6.dp))
                     }
 
+                    if (!chatOnly) {
+                        Text(
+                            text = "❯",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(end = 8.dp),
+                        )
+                    }
                     val inputTextStyle = MaterialTheme.typography.bodyLarge.copy(
+                        fontFamily = if (chatOnly) MaterialTheme.typography.bodyLarge.fontFamily
+                            else androidx.compose.ui.text.font.FontFamily.Monospace,
                         color = MaterialTheme.colorScheme.onSurface,
                         platformStyle = PlatformTextStyle(includeFontPadding = false),
                         lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
@@ -478,7 +488,7 @@ internal fun MessageComposer(
                                         isInbuiltListening -> uiContext.getString(R.string.ui_listening)
                                         !attachedSkill.isNullOrBlank() -> uiContext.getString(R.string.ui_add_a_note_or_send)
                                         busy -> uiContext.getString(R.string.ui_queue_message)
-                                        desktop && !chatOnly -> uiContext.getString(R.string.ui_describe_a_task)
+                                        !chatOnly -> uiContext.getString(R.string.ui_describe_a_task)
                                         else -> uiContext.getString(R.string.ui_message)
                                     },
                                     maxLines = 1,

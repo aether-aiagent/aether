@@ -3,6 +3,7 @@ package com.aether.app.llm
 import com.aether.app.agent.CustomReasoning
 import com.aether.app.llm.jsonArrayOrAbsent
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -87,7 +88,7 @@ object ModelCatalog {
         data class Failed(val message: String, val status: Int? = null) : Result
     }
 
-    suspend fun listModels(config: ProviderConfig, apiKey: String, httpClient: OkHttpClient = client): Result =
+    suspend fun listModels(config: ProviderConfig, apiKey: String, httpClient: OkHttpClient = client, zenClient: OkHttpClient? = if (httpClient === client) client else null): Result =
         withContext(Dispatchers.IO) {
             if (com.aether.app.chatgpt.ChatGptProtocol.isProvider(config.id)) {
                 return@withContext try {
@@ -100,6 +101,19 @@ object ModelCatalog {
             }
             val started = System.currentTimeMillis()
             try {
+                if (config.id == AetherProvider.ID && zenClient != null) {
+                    return@withContext kotlinx.coroutines.coroutineScope {
+                        val zen = async(Dispatchers.IO) { fetchZenFree(zenClient) }
+                        val kilo = async(Dispatchers.IO) { listModels(config, apiKey, httpClient, null) }
+                        val primary = kilo.await()
+                        val promotional = zen.await()
+                        when {
+                            primary is Result.Models -> Result.Models((primary.models + promotional).distinctBy { it.id }, System.currentTimeMillis() - started)
+                            promotional.isNotEmpty() -> Result.Models((AetherProvider.pooledModels.filterNot { it.id.startsWith(AetherProvider.ZEN_PREFIX) } + promotional).distinctBy { it.id }, System.currentTimeMillis() - started)
+                            else -> primary
+                        }
+                    }
+                }
                 val request = buildRequest(config, apiKey)
                 ProviderHeaders.client(config, httpClient).newCall(request).execute().use { resp ->
                     if (!resp.isSuccessful) {
@@ -116,6 +130,16 @@ object ModelCatalog {
                 Result.Failed(e.message ?: "Connection failed")
             }
         }
+
+    private fun fetchZenFree(http: OkHttpClient): List<ModelEntry> = try {
+        val request = Request.Builder().url(AetherProvider.BASE_URL + "/models")
+            .header("User-Agent", AetherProvider.USER_AGENT).build()
+        http.newBuilder().callTimeout(5, TimeUnit.SECONDS).build().newCall(request).execute().use { response ->
+            if (!response.isSuccessful) emptyList()
+            else AetherProvider.parseZenFreeCatalog(response.body?.string().orEmpty())
+        }
+    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+    catch (_: Exception) { emptyList() }
 
     internal fun buildRequest(config: ProviderConfig, apiKey: String): Request {
         if (config.id == AetherProvider.ID) return Request.Builder()

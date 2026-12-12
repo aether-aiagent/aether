@@ -1354,4 +1354,10 @@
     <string name="goal_set">"Objetivo definido. O agente continua até uma verificação dizer que terminou, por até %1$d turnos. Toque na barra do objetivo acima da caixa de mensagem para acompanhar."</string>
     <string name="goal_cleared">"Objetivo removido."</string>
     <string name="goal_none">"Não há objetivo neste chat. Digite /goal e como é o resultado final, por exemplo /goal todos os testes passam."</string>
+    <string name="theme_palette_studio">Aether Studio</string>
+    <string name="aether_take_photo">Tirar foto</string>
+    <string name="aether_camera_unavailable">Câmera indisponível</string>
+    <string name="aether_voice_unavailable">O reconhecimento de fala não está disponível neste dispositivo.</string>
+    <string name="aether_voice_failed">Falha na entrada por voz. Verifique a permissão do microfone ou as configurações de fala e tente novamente.</string>
+    <string name="aether_search_agents">Buscar agentes</string>
 </resources>

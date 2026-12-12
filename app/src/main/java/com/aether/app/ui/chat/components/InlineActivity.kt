@@ -92,10 +92,10 @@ internal fun InlineActivityRow(
         else -> scheme.onSurfaceVariant
     }
     val breathe = if (working) {
-        val pulse by rememberInfiniteTransition(label = "activity icon").animateFloat(0.45f, 1f,
+        val pulse = rememberInfiniteTransition(label = "activity icon").animateFloat(0.45f, 1f,
             infiniteRepeatable(tween(700, easing = LinearEasing), RepeatMode.Reverse), label = "activity icon pulse")
         pulse
-    } else 1f
+    } else null
     val turn by animateFloatAsState(if (expanded) 180f else 0f, bouncySpec(), label = "activity chevron")
     val status = when (state) {
         WorkState.Failed -> context.getString(R.string.ui_failed_64)
@@ -112,9 +112,12 @@ internal fun InlineActivityRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Icon(icon, null, Modifier.size(18.dp).graphicsLayer { alpha = breathe }, tint = tint)
+            Icon(icon, null, Modifier.size(18.dp).graphicsLayer { alpha = breathe?.value ?: 1f }, tint = tint)
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val titleStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
+                val titleStyle = MaterialTheme.typography.bodyMedium.copy(
+                    fontWeight = FontWeight.Medium,
+                    fontFamily = if (detailMono) FontFamily.Monospace else MaterialTheme.typography.bodyMedium.fontFamily,
+                )
                 Box(Modifier.weight(1f, fill = false)) {
                     if (animateTitle) AnimatedContent(title, transitionSpec = {
                         (slideInVertically(tween(260)) { it } + fadeIn(tween(220))) togetherWith

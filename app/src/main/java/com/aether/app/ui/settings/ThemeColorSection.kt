@@ -135,4 +135,5 @@ internal fun ThemePalette.labelRes(): Int = when (this) {
     ThemePalette.FOREST -> R.string.theme_palette_forest
     ThemePalette.TEAL -> R.string.theme_palette_teal
     ThemePalette.SLATE -> R.string.theme_palette_slate
+    ThemePalette.STUDIO -> R.string.theme_palette_studio
 }

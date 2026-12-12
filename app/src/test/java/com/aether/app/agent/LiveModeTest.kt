@@ -58,6 +58,18 @@ class LiveModeTest {
         assertFalse(LiveMode.systemPrompt(LiveModeAccess.TALK).contains(LiveMode.START_TASK_TOOL))
     }
 
+    @Test fun voicePromptPreservesSelectedAgentWithoutGrantingTools() {
+        val profile = com.aether.app.data.ChatAgentProfile(
+            name = "Study partner", instructions = "Explain maths simply.", persona = "Patient teacher",
+        )
+        val prompt = LiveMode.systemPrompt(LiveModeAccess.TALK, profile)
+        assertTrue(prompt.contains("Study partner"))
+        assertTrue(prompt.contains("Explain maths simply."))
+        assertTrue(prompt.contains("Patient teacher"))
+        assertTrue(prompt.contains("You have no tools"))
+        assertFalse(prompt.contains(LiveMode.START_TASK_TOOL))
+    }
+
     @Test fun liveModeIsNeverCarriedByASettingsBackup() {
         val optedIn = AppSettings(liveMode = LiveModeSettings(enabled = true, providerId = "api", access = LiveModeAccess.START_TASKS))
         assertEquals(LiveModeSettings(), SettingsBackupPolicy.exportSettings(optedIn, setOf("api")).liveMode)

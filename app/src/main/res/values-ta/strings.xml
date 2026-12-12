@@ -1354,4 +1354,10 @@
     <string name="goal_set">"இலக்கு அமைக்கப்பட்டது. ஒரு சரிபார்ப்பு முடிந்தது என்று சொல்லும் வரை முகவர் தொடர்ந்து வேலை செய்யும், %1$d சுற்றுகள் வரை. கண்காணிக்க, செய்திப் பெட்டிக்கு மேலே உள்ள இலக்குப் பட்டையைத் தட்டவும்."</string>
     <string name="goal_cleared">"இலக்கு நீக்கப்பட்டது."</string>
     <string name="goal_none">"இந்த அரட்டையில் இலக்கு இல்லை. /goal எனத் தட்டச்சு செய்து முடிந்ததன் அர்த்தத்தைச் சொல்லுங்கள், எ.கா. /goal எல்லா சோதனைகளும் வெற்றி."</string>
+    <string name="theme_palette_studio">Aether Studio</string>
+    <string name="aether_take_photo">படம் எடுக்கவும்</string>
+    <string name="aether_camera_unavailable">கேமரா கிடைக்கவில்லை</string>
+    <string name="aether_voice_unavailable">இந்தச் சாதனத்தில் பேச்சு அறிதல் கிடைக்கவில்லை.</string>
+    <string name="aether_voice_failed">குரல் உள்ளீடு தோல்வியடைந்தது. மைக்ரோஃபோன் அனுமதி அல்லது பேச்சு அமைப்புகளைச் சரிபார்த்து மீண்டும் முயலவும்.</string>
+    <string name="aether_search_agents">முகவர்களைத் தேடுங்கள்</string>
 </resources>

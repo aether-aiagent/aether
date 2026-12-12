@@ -158,43 +158,54 @@ class ReadFileTool : Tool {
                 val offset = (rawOffset ?: 1).coerceAtLeast(1)
                 val limit = (rawLimit ?: 2000).coerceIn(1, 4000)
 
-                // A UTF-8 BOM is encoding metadata, not content, never surface it
-                // to the model (it leaks into line 1 and breaks exact matching).
-                val raw = file.readText().removePrefix("\uFEFF")
-                if (raw.isEmpty()) return@withContext ToolResult(true, "(empty file)")
-                val all = splitLines(raw)
-                if (all.isEmpty()) return@withContext ToolResult(true, "(empty file)")
-                if (offset > all.size) {
-                    return@withContext ToolResult(true, "[offset $offset is beyond end of file: ${all.size} lines]")
-                }
-                val slice = all.drop(offset - 1).take(limit)
-                val sb = StringBuilder()
-                var truncated = false
-                for ((idx, line) in slice.withIndex()) {
-                    val prefix = "${offset + idx}\t"
-                    val remaining = MAX_READ_CHARS - sb.length
-                    if (remaining <= prefix.length) {
-                        truncated = true
-                        break
+                // Stream line pages instead of allocating the entire file and a second
+                // list of every line. Preserve POSIX line numbering and total-count receipts.
+                val input = file.openInputStream() ?: throw ToolFailure("Could not read: $path")
+                val job = kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]
+                val output = input.bufferedReader(Charsets.UTF_8).use { reader ->
+                    reader.mark(1)
+                    if (reader.read() != 0xFEFF) reader.reset()
+                    val sb = StringBuilder()
+                    var total = 0L
+                    var shown = 0
+                    var truncated = false
+                    while (true) {
+                        if (total % 256L == 0L) job?.let { if (!it.isActive) throw kotlinx.coroutines.CancellationException("Read cancelled") }
+                        val line = reader.readLine() ?: break
+                        total++
+                        if (total < offset.toLong() || shown >= limit || truncated) continue
+                        val prefix = "$total\t"
+                        val remaining = MAX_READ_CHARS - sb.length
+                        if (remaining <= prefix.length) {
+                            truncated = true
+                            continue
+                        }
+                        sb.append(prefix)
+                        val safeLine = if (line.length > MAX_READ_LINE_CHARS) {
+                            line.substring(0, MAX_READ_LINE_CHARS) + "... [line truncated at $MAX_READ_LINE_CHARS chars]"
+                        } else line
+                        val lineBudget = MAX_READ_CHARS - sb.length
+                        if (safeLine.length > lineBudget) {
+                            sb.append(safeLine, 0, lineBudget)
+                            truncated = true
+                            continue
+                        }
+                        sb.append(safeLine).append('\n')
+                        shown++
                     }
-                    sb.append(prefix)
-                    val safeLine = if (line.length > MAX_READ_LINE_CHARS) {
-                        line.substring(0, MAX_READ_LINE_CHARS) + "... [line truncated at $MAX_READ_LINE_CHARS chars]"
-                    } else line
-                    val lineBudget = MAX_READ_CHARS - sb.length
-                    if (safeLine.length > lineBudget) {
-                        sb.append(safeLine, 0, lineBudget)
-                        truncated = true
-                        break
+                    when {
+                        total == 0L -> "(empty file)"
+                        offset.toLong() > total -> "[offset $offset is beyond end of file: $total lines]"
+                        else -> {
+                            if (truncated) sb.append("\n[truncated: output exceeded $MAX_READ_CHARS chars]\n")
+                            else if (offset.toLong() + shown - 1 < total) {
+                                sb.append("[showing lines $offset..${offset.toLong() + shown - 1} of $total]\n")
+                            }
+                            sb.toString().trimEnd()
+                        }
                     }
-                    sb.append(safeLine).append('\n')
                 }
-                if (truncated) {
-                    sb.append("\n[truncated: output exceeded $MAX_READ_CHARS chars]\n")
-                } else if (offset + slice.size - 1 < all.size) {
-                    sb.append("[showing lines $offset..${offset + slice.size - 1} of ${all.size}]\n")
-                }
-                ToolResult(true, sb.toString().trimEnd())
+                ToolResult(true, output)
             } catch (e: Exception) {
                 if (e is ToolFailure) throw e
                 if (com.aether.app.workspace.isNameTooLong(e, path)) {

@@ -1447,6 +1447,7 @@ class ChatViewModel(
                 chatProvider = { _state.value.activeProvider?.let { it.copy(model = _state.value.effectiveModel ?: it.model) } },
                 maxContextTokens = current.maxContextTokens,
                 sendToAgent = ::send,
+                profile = current.conversation.agent?.takeIf { current.conversation.isChat },
             )
             _live.value = session
             session.start()

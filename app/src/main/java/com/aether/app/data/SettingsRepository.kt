@@ -497,8 +497,8 @@ class SettingsRepository(private val context: Context) {
             themeMode = prefs[Keys.THEME_MODE]
                 ?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }
                 ?: ThemeMode.SYSTEM,
-            dynamicColor = prefs[Keys.DYNAMIC_COLOR] ?: true,
-            colorPalette = ThemePalette.fromStored(prefs[Keys.COLOR_PALETTE]),
+            dynamicColor = prefs[Keys.DYNAMIC_COLOR] ?: (prefs[Keys.COLOR_PALETTE] != null),
+            colorPalette = prefs[Keys.COLOR_PALETTE]?.let { ThemePalette.fromStored(it) } ?: ThemePalette.STUDIO,
             customPalettes = runCatching { kotlinx.serialization.json.Json.decodeFromString<List<CustomThemePalette>>(prefs[Keys.CUSTOM_PALETTES] ?: "[]") }.getOrDefault(emptyList()),
             customSections = CustomSettingsSections.decode(prefs[Keys.CUSTOM_SECTIONS]),
             activeCustomPaletteId = prefs[Keys.ACTIVE_CUSTOM_PALETTE],

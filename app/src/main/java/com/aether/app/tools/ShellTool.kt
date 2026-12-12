@@ -120,9 +120,17 @@ class ShellTool(
             ToolResult(ok = !res.timedOut && res.exitCode == 0 && !hasSymlinkError, output = sb.toString().trimEnd())
         }
 
-    private fun String.truncated(): String =
-        if (length <= MAX_OUTPUT_CHARS) this
-        else substring(0, MAX_OUTPUT_CHARS) + "\n[truncated]"
+    private fun String.truncated(): String = compactShellOutput(this, MAX_OUTPUT_CHARS)
+}
+
+/** Keep the start and end of captured output: compiler summaries usually appear last. */
+internal fun compactShellOutput(text: String, limit: Int): String {
+    require(limit >= 128)
+    if (text.length <= limit) return text
+    val marker = "\n[truncated: middle of captured output omitted]\n"
+    val available = limit - marker.length
+    val head = available / 3
+    return text.take(head) + marker + text.takeLast(available - head)
 }
 
 /** A pinned Android transport must never silently execute on an SSH host. */

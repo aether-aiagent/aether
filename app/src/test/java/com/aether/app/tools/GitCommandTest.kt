@@ -30,7 +30,7 @@ class GitCommandTest {
     }
 
     @get:org.junit.Rule
-    val tmp = org.junit.rules.TemporaryFolder()
+    val tmp = org.junit.rules.TemporaryFolder(com.aether.app.testutil.externalTestTempParent())
 
     private fun shell(command: String): Pair<Int, String> = shellIn(tmp.root, command)
 

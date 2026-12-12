@@ -440,7 +440,46 @@ private val paletteSchemes = mapOf(
 );
 
 internal fun ThemePalette.colorScheme(dark: Boolean): ColorScheme {
+    if (this == ThemePalette.STUDIO) return studioScheme(dark)
     if (this == ThemePalette.BLUE) return if (dark) DarkColors else LightColors
     val pair = paletteSchemes.getValue(this)
     return if (dark) pair.second else pair.first
+}
+
+/** Neutral ink and paper surfaces; semantic accents remain distinct. */
+private fun studioScheme(dark: Boolean): ColorScheme {
+    val base = if (dark) DarkColors else LightColors
+    return if (dark) base.copy(
+        primary = Color(0xFFEDEDED), onPrimary = Color(0xFF171717),
+        primaryContainer = Color(0xFF363636), onPrimaryContainer = Color(0xFFF4F4F4),
+        secondary = Color(0xFFC7C7C7), onSecondary = Color(0xFF202020),
+        secondaryContainer = Color(0xFF303030), onSecondaryContainer = Color(0xFFE8E8E8),
+        background = Color(0xFF171717), onBackground = Color(0xFFF0F0F0),
+        surface = Color(0xFF171717), onSurface = Color(0xFFF0F0F0),
+        surfaceDim = Color(0xFF171717), surfaceBright = Color(0xFF3A3A3A),
+        surfaceContainerLowest = Color(0xFF101010), surfaceContainerLow = Color(0xFF1E1E1E),
+        surfaceContainer = Color(0xFF242424), surfaceContainerHigh = Color(0xFF2D2D2D),
+        surfaceContainerHighest = Color(0xFF383838), surfaceVariant = Color(0xFF383838),
+        onSurfaceVariant = Color(0xFFBDBDBD), outline = Color(0xFF858585), outlineVariant = Color(0xFF404040),
+        tertiary = Color(0xFF83D8AE), onTertiary = Color(0xFF103A28),
+        tertiaryContainer = Color(0xFF244C39), onTertiaryContainer = Color(0xFFC2F5D7),
+        surfaceTint = Color(0xFFEDEDED), inverseSurface = Color(0xFFF0F0F0),
+        inverseOnSurface = Color(0xFF202020), inversePrimary = Color(0xFF333333),
+    ) else base.copy(
+        primary = Color(0xFF202020), onPrimary = Color.White,
+        primaryContainer = Color(0xFFE5E5E5), onPrimaryContainer = Color(0xFF171717),
+        secondary = Color(0xFF555555), onSecondary = Color.White,
+        secondaryContainer = Color(0xFFECECEC), onSecondaryContainer = Color(0xFF272727),
+        background = Color.White, onBackground = Color(0xFF171717),
+        surface = Color.White, onSurface = Color(0xFF171717),
+        surfaceDim = Color(0xFFE7E7E7), surfaceBright = Color.White,
+        surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFFAFAFA),
+        surfaceContainer = Color(0xFFF4F4F4), surfaceContainerHigh = Color(0xFFEDEDED),
+        surfaceContainerHighest = Color(0xFFE3E3E3), surfaceVariant = Color(0xFFE8E8E8),
+        onSurfaceVariant = Color(0xFF545454), outline = Color(0xFF777777), outlineVariant = Color(0xFFD8D8D8),
+        tertiary = Color(0xFF186B47), onTertiary = Color.White,
+        tertiaryContainer = Color(0xFFD1F0DE), onTertiaryContainer = Color(0xFF104B30),
+        surfaceTint = Color(0xFF202020), inverseSurface = Color(0xFF242424),
+        inverseOnSurface = Color(0xFFF0F0F0), inversePrimary = Color(0xFFEDEDED),
+    )
 }

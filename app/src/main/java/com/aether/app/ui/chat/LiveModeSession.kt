@@ -64,6 +64,7 @@ class LiveModeSession(
     private val maxContextTokens: Int,
     /** Sends a message to the main agent exactly as the composer would. */
     private val sendToAgent: (String) -> Boolean,
+    private val profile: com.aether.app.data.ChatAgentProfile? = null,
 ) {
     private val liveId = UUID.randomUUID().toString()
     private val _state = MutableStateFlow(LiveUi())
@@ -99,7 +100,7 @@ class LiveModeSession(
                 check(key.isNotBlank() || com.aether.app.local.LocalModelCatalog.isLocal(provider.id)) {
                     c.appContext.getString(R.string.btw_error_no_key)
                 }
-                val (ctx, chat) = c.runManager.liveContext(sessionId, provider, key, maxContextTokens, live.access)
+                val (ctx, chat) = c.runManager.liveContext(sessionId, provider, key, maxContextTokens, live.access, profile)
                 if (closed) return@launch
                 context = ctx
                 transcript = chat

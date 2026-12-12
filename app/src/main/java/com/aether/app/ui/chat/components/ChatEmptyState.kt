@@ -16,6 +16,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -278,17 +279,14 @@ private fun ChatHeroMark(icon: ImageVector?, morph: LogoMorph, visible: Boolean)
             return@LaunchedEffect
         }
         if (plays == 0) delay(LOGO_FIRST_DELAY_MS)
-        while (true) {
-            progress.animateTo(1f, tween(LOGO_MORPH_MS, easing = FastOutSlowInEasing))
-            delay(LOGO_HOLD_MS)
-            progress.animateTo(0f, tween(LOGO_MORPH_MS, easing = FastOutSlowInEasing))
-            delay(LOGO_LOOP_MS)
-        }
+        progress.animateTo(1f, tween(LOGO_MORPH_MS, easing = FastOutSlowInEasing))
+        delay(LOGO_HOLD_MS)
+        progress.animateTo(0f, tween(LOGO_MORPH_MS, easing = FastOutSlowInEasing))
     }
-    val shape = MaterialShapes.Cookie9Sided.toShape()
+    val shape = RoundedCornerShape(24.dp)
     Box(
         Modifier
-            .size(80.dp)
+            .size(64.dp)
             .graphicsLayer {
                 rotationZ = spin + turn.value
                 scaleX = grow
@@ -376,22 +374,23 @@ private fun StarterCard(starter: ChatStarter, accent: StarterAccent, modifier: M
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.95f else 1f, expressiveSpatialSpec(), label = "starterScale")
-    val corner by animateDpAsState(if (pressed) 14.dp else 28.dp, expressiveSpatialSpec(), label = "starterCorner")
+    val corner by animateDpAsState(if (pressed) 12.dp else 16.dp, expressiveSpatialSpec(), label = "starterCorner")
     val shape = RoundedCornerShape(corner.coerceAtLeast(0.dp))
     Column(
         modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(shape)
-            .aetherGlass(scheme.surfaceContainerHigh, shape)
+            .aetherGlass(scheme.surfaceContainerLow, shape)
+            .then(Modifier.border(1.dp, scheme.outlineVariant, shape))
             .clickable(interactionSource = interaction, indication = ripple(), role = Role.Button) {
                 haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
                 onClick()
             }
-            .heightIn(min = 108.dp)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+            .heightIn(min = 92.dp)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Box(Modifier.size(40.dp).background(accent.container, accent.shape), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(32.dp).background(accent.container, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
             Icon(starter.icon, null, Modifier.size(20.dp), tint = accent.content)
         }
         Text(starter.label, style = MaterialTheme.typography.titleSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)

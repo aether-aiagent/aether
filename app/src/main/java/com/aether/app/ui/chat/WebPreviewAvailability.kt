@@ -30,7 +30,9 @@ internal fun webPreviewAvailability(
     refresh: Flow<Long> = flowOf(0L),
 ): Flow<Boolean> {
     val savedLinks = input.map { it.messages }.distinctUntilChanged().map { messages -> messages.any { hasPreviewLink(it.text) } }
-    val liveLinks = input.map { it.streamingText }.distinctUntilChanged().map { hasPreviewLink(it.orEmpty()) }
+    // Preview detection is auxiliary: conflate pending snapshots while scanning long answers.
+    val liveLinks = input.map { it.streamingText }.distinctUntilChanged()
+        .conflate().map { hasPreviewLink(it.orEmpty()) }.distinctUntilChanged()
     val links = combine(savedLinks, liveLinks) { saved, live -> saved || live }.distinctUntilChanged()
     val fileRefresh = combine(input.map { it.messages to it.editedPaths }.distinctUntilChanged(), refresh) { activity, revision -> activity to revision }
     val html = combine(workspace, fileRefresh) { fs, _ -> fs }

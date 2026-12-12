@@ -1380,4 +1380,10 @@
     <string name="stream_writes_title">Stream file writes as text</string>
     <string name="stream_writes_desc">Some servers, including several NVIDIA models, only send a file write once it is finished. For those models the agent writes the file into its reply instead, so you can watch it being written.</string>
     <string name="stream_writes_detected">Models detected so far: %1$d</string>
+    <string name="theme_palette_studio">Aether Studio</string>
+    <string name="aether_take_photo">Take a photo</string>
+    <string name="aether_camera_unavailable">Camera unavailable</string>
+    <string name="aether_voice_unavailable">Speech recognition is unavailable on this device.</string>
+    <string name="aether_voice_failed">Voice input failed. Check microphone access or speech settings and try again.</string>
+    <string name="aether_search_agents">Search agents</string>
 </resources>

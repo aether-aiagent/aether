@@ -124,8 +124,9 @@ internal fun ToolCallCard(
     val presentation = remember(call, result) { toolPresentation(call, result) }
     // Prepare large argument/patch payloads away from the animation's UI thread.
     // Keep raw arguments immediately readable while formatting is in flight.
-    val details by produceState<ToolCardDetails?>(null, call.name, call.argumentsJson) {
+    val details by produceState<ToolCardDetails?>(null, call.name, call.argumentsJson, expanded) {
         value = null
+        if (!expanded) return@produceState
         value = withContext(Dispatchers.Default) {
             val args = runCatching { Json.parseToJsonElement(call.argumentsJson).jsonObject }.getOrNull()
             ToolCardDetails(
@@ -138,7 +139,7 @@ internal fun ToolCallCard(
         }
     }
     val currentDetails = details?.takeIf { it.name == call.name && it.raw == call.argumentsJson }
-    val pretty = currentDetails?.arguments ?: call.argumentsJson.take(3000)
+    val pretty = currentDetails?.arguments ?: if (expanded) call.argumentsJson.take(3000) else ""
     val patchDiff = currentDetails?.patch
     val command = currentDetails?.command
     val active = running && result == null

@@ -1464,6 +1464,30 @@ private fun ChatScreenContent(
         ActivityResultContracts.PickMultipleVisualMedia()
     ) { uris: List<Uri> -> uris.forEach { viewModel.attachImage(it) } }
 
+    var pendingCameraUri by rememberSaveable { mutableStateOf<String?>(null) }
+    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+        val uri = pendingCameraUri?.let(Uri::parse)
+        pendingCameraUri = null
+        if (uri != null) {
+            if (success) viewModel.attachImage(uri)
+            else runCatching { uiContext.contentResolver.delete(uri, null, null) }
+        }
+    }
+    val takePhoto: () -> Unit = {
+        try {
+            val dir = java.io.File(uiContext.cacheDir, "shared/camera").apply { mkdirs() }
+            dir.listFiles()?.filter { it.lastModified() < System.currentTimeMillis() - 24 * 60 * 60 * 1000L }
+                ?.forEach { it.delete() }
+            val file = java.io.File.createTempFile("photo-", ".jpg", dir)
+            val uri = androidx.core.content.FileProvider.getUriForFile(uiContext, uiContext.packageName + ".update", file)
+            pendingCameraUri = uri.toString()
+            cameraLauncher.launch(uri)
+        } catch (_: Exception) {
+            pendingCameraUri = null
+            scope.launch { snackbar.showSnackbar(uiContext.getString(R.string.aether_camera_unavailable)) }
+        }
+    }
+
     val fileLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.GetMultipleContents()
     ) { uris: List<Uri> -> uris.forEach { viewModel.attachFile(it) } }
@@ -1667,6 +1691,59 @@ private fun ChatScreenContent(
                     pinnedToBottom = false
                 },
             )
+            if (!state.conversation.isChat) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text("›_ CODE", color = MaterialTheme.colorScheme.primary,
+                        fontFamily = com.aether.app.ui.theme.AetherMono,
+                        style = MaterialTheme.typography.labelMedium)
+                    Text(currentProject?.name ?: state.sessionTitle.orEmpty(),
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        fontFamily = com.aether.app.ui.theme.AetherMono,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (state.busy) "●" else "○",
+                        color = MaterialTheme.colorScheme.primary)
+                    Text(state.mode.name, style = MaterialTheme.typography.labelSmall,
+                        fontFamily = com.aether.app.ui.theme.AetherMono,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
+            if (state.conversation.isChat && !showChatStartControls && !state.messages.isEmpty()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    com.aether.app.ui.chat.components.ChatAgentDropdown(
+                        selected = state.conversation.agent,
+                        agents = globalSettings.chatAgents,
+                        enabled = !state.busy && !state.conversationSaving,
+                        onSelect = ::chooseChatAgent,
+                        onCreate = { newAgentId = java.util.UUID.randomUUID().toString() },
+                        onManage = { showChatAgents = true },
+                        modifier = Modifier.weight(1f),
+                    )
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = {
+                            if (startLive != null) startLive()
+                            else {
+                                viewModel.container.pendingSettingsScroll.value = "live-mode"
+                                onOpenSettings()
+                            }
+                        },
+                        enabled = !state.busy,
+                    ) {
+                        Text(uiContext.getString(R.string.live_start), maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    }
+                }
+            }
             if (showChatStartControls) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically) {
@@ -2129,6 +2206,7 @@ private fun ChatScreenContent(
                                                 imageDir = viewModel.container.images.imagesDir,
                                                 onOpenImage = { index -> imagePreview = message.images to index },
                                                 onLongPress = { actionsMessage = message },
+                                                terminalStyle = !state.conversation.isChat,
                                             )
                                             // The latest question gets a visible edit button; long-press still opens every action.
                                             AnimatedVisibility(state.conversation.isChat && message.turnId == latestUserTurnId && !state.busy,
@@ -3011,6 +3089,7 @@ private fun ChatScreenContent(
                         }
                     } else null,
                     onPasteImages = { uris -> uris.forEach { viewModel.attachImage(it) } },
+                    onTakePhoto = takePhoto,
                     onAttachImage = { galleryLauncher.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                     onAttachFile = { fileLauncher.launch("*/*") },
                     onLiveMode = startLive,

@@ -1341,4 +1341,10 @@
     <string name="goal_set">"ตั้งเป้าหมายแล้ว เอเจนต์จะทำต่อจนกว่าการตรวจจะบอกว่าเสร็จ สูงสุด %1$d เทิร์น แตะแถบเป้าหมายเหนือช่องข้อความเพื่อติดตาม"</string>
     <string name="goal_cleared">"ลบเป้าหมายแล้ว"</string>
     <string name="goal_none">"ไม่มีเป้าหมายในแชทนี้ พิมพ์ /goal และสิ่งที่หมายถึงเสร็จ เช่น /goal การทดสอบทั้งหมดผ่าน"</string>
+    <string name="theme_palette_studio">Aether Studio</string>
+    <string name="aether_take_photo">ถ่ายภาพ</string>
+    <string name="aether_camera_unavailable">ไม่สามารถใช้กล้องได้</string>
+    <string name="aether_voice_unavailable">อุปกรณ์นี้ไม่รองรับการรู้จำเสียงพูด</string>
+    <string name="aether_voice_failed">การป้อนข้อมูลด้วยเสียงล้มเหลว ตรวจสอบสิทธิ์ไมโครโฟนหรือการตั้งค่าเสียงพูดแล้วลองอีกครั้ง</string>
+    <string name="aether_search_agents">ค้นหาเอเจนต์</string>
 </resources>

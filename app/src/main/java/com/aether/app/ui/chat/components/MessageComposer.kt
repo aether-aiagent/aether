@@ -87,6 +87,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.text.TextRange
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AltRoute
 import androidx.compose.material.icons.rounded.HourglassTop
@@ -223,6 +224,7 @@ internal fun MessageComposer(
     onPasteImages: ((List<android.net.Uri>) -> Unit)? = null,
     /** Coding-only: holding send while the agent works picks when this one message is read. */
     onSendSteered: ((SteeringMode) -> Unit)? = null,
+    onTakePhoto: (() -> Unit)? = null,
 ) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     val desktop = com.aether.app.ui.LocalDesktopLayout.current
@@ -353,6 +355,7 @@ internal fun MessageComposer(
         } else {
             ComposerLeadingButton(
                 onPickImage = onAttachImage,
+                onTakePhoto = onTakePhoto,
                 onPickFile = onAttachFile,
                 onSchedule = onSchedule,
                 scheduleUnavailableReason = scheduleUnavailableReason,
@@ -411,7 +414,17 @@ internal fun MessageComposer(
                         Spacer(Modifier.width(6.dp))
                     }
 
+                    if (!chatOnly) {
+                        Text(
+                            text = "❯",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(end = 8.dp),
+                        )
+                    }
                     val inputTextStyle = MaterialTheme.typography.bodyLarge.copy(
+                        fontFamily = if (chatOnly) MaterialTheme.typography.bodyLarge.fontFamily
+                            else androidx.compose.ui.text.font.FontFamily.Monospace,
                         color = MaterialTheme.colorScheme.onSurface,
                         platformStyle = PlatformTextStyle(includeFontPadding = false),
                         lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
@@ -461,7 +474,8 @@ internal fun MessageComposer(
                         lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 1, maxHeightInLines = visibleLines),
                         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                         keyboardOptions = KeyboardOptions(
-                            capitalization = KeyboardCapitalization.Sentences,
+                            capitalization = if (chatOnly) KeyboardCapitalization.Sentences else KeyboardCapitalization.None,
+                            autoCorrectEnabled = chatOnly,
                             imeAction = ImeAction.Default,
                         ),
                         decorator = TextFieldDecorator { innerTextField ->
@@ -478,7 +492,7 @@ internal fun MessageComposer(
                                         isInbuiltListening -> uiContext.getString(R.string.ui_listening)
                                         !attachedSkill.isNullOrBlank() -> uiContext.getString(R.string.ui_add_a_note_or_send)
                                         busy -> uiContext.getString(R.string.ui_queue_message)
-                                        desktop && !chatOnly -> uiContext.getString(R.string.ui_describe_a_task)
+                                        !chatOnly -> uiContext.getString(R.string.ui_describe_a_task)
                                         else -> uiContext.getString(R.string.ui_message)
                                     },
                                     maxLines = 1,
@@ -696,9 +710,9 @@ internal fun MessageComposer(
     val glass = LocalAetherGlass.current.mode != AetherGlassMode.OFF
     if (!desktop) {
         val expanded = focused && !isGroqActive
-        val inset by animateDpAsState(if (glass) 16.dp else if (expanded) 10.dp else 16.dp,
+        val inset by animateDpAsState(if (glass) 16.dp else 12.dp,
             expressiveSpatialSpec(), label = "composerInset")
-        val pillCorner by animateDpAsState(if (glass || isGroqActive) 32.dp else if (expanded) 30.dp else 28.dp,
+        val pillCorner by animateDpAsState(if (glass || isGroqActive) 32.dp else if (chatOnly) 26.dp else 14.dp,
             expressiveSpatialSpec(), label = "composerCorner")
         val elevation by animateDpAsState(if (expanded && !glass) 2.dp else 0.dp,
             expressiveSpatialSpec(), label = "composerElevation")
@@ -711,7 +725,7 @@ internal fun MessageComposer(
         Column(modifier.fillMaxWidth().padding(horizontal = inset, vertical = 8.dp * com.aether.app.ui.theme.LocalChatLayout.current.density.scale)
             .testTag("message-composer")
             .shadow(elevation, RoundedCornerShape(pillCorner), clip = false)
-            .aetherGlassChrome(if (glass) Color.Transparent else if (isGroqActive) scheme.surfaceContainer else scheme.surfaceContainerHigh,
+            .aetherGlassChrome(if (glass) Color.Transparent else if (isGroqActive) scheme.surfaceContainer else scheme.surfaceContainerLow,
                 RoundedCornerShape(pillCorner), centerOpacityFloor = if (glass) .32f else 0f)
             .border(1.dp, outline, RoundedCornerShape(pillCorner))) { recorderContent() }
     } else {
@@ -998,6 +1012,7 @@ private fun ComposerLeadingButton(
     onToggleAutoSend: (() -> Unit)? = null,
     size: Dp = 52.dp,
     contextRing: ContextRing? = null,
+    onTakePhoto: (() -> Unit)? = null,
 ) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     val haptics = LocalHapticFeedback.current
@@ -1044,6 +1059,11 @@ private fun ComposerLeadingButton(
                 )
                 androidx.compose.material3.HorizontalDivider()
             }
+            if (onTakePhoto != null) DropdownMenuItem(
+                text = { Text(uiContext.getString(R.string.aether_take_photo)) },
+                leadingIcon = { Icon(androidx.compose.material.icons.Icons.Outlined.PhotoCamera, null, modifier = Modifier.size(20.dp)) },
+                onClick = { expanded = false; onTakePhoto() },
+            )
             DropdownMenuItem(
                 text = { Text(uiContext.getString(R.string.ui_photo_or_image)) },
                 leadingIcon = { ImageGlyph(color = MaterialTheme.colorScheme.onSurfaceVariant, size = 18.dp) },

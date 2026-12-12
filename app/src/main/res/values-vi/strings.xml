@@ -1341,4 +1341,10 @@
     <string name="goal_set">"Đã đặt mục tiêu. Tác nhân tiếp tục cho đến khi một bước kiểm tra nói xong, tối đa %1$d lượt. Chạm vào thanh mục tiêu phía trên ô tin nhắn để theo dõi."</string>
     <string name="goal_cleared">"Đã xóa mục tiêu."</string>
     <string name="goal_none">"Không có mục tiêu trong cuộc trò chuyện này. Nhập /goal và thế nào là xong, ví dụ /goal tất cả bài kiểm tra đều qua."</string>
+    <string name="theme_palette_studio">Aether Studio</string>
+    <string name="aether_take_photo">Chụp ảnh</string>
+    <string name="aether_camera_unavailable">Không thể sử dụng máy ảnh</string>
+    <string name="aether_voice_unavailable">Thiết bị này không hỗ trợ nhận dạng giọng nói.</string>
+    <string name="aether_voice_failed">Nhập liệu bằng giọng nói thất bại. Kiểm tra quyền truy cập micrô hoặc cài đặt giọng nói rồi thử lại.</string>
+    <string name="aether_search_agents">Tìm kiếm tác nhân</string>
 </resources>

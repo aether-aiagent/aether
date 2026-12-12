@@ -1341,4 +1341,10 @@
     <string name="goal_set">"ゴールを設定しました。チェックが完了と判断するまで、最大 %1$d ターン続けます。メッセージ欄の上のゴールバーをタップすると進捗を追えます。"</string>
     <string name="goal_cleared">"ゴールを解除しました。"</string>
     <string name="goal_none">"このチャットにゴールはありません。/goal の後に完了の条件を書きます。例: /goal すべてのテストに合格"</string>
+    <string name="theme_palette_studio">Aether Studio</string>
+    <string name="aether_take_photo">写真を撮る</string>
+    <string name="aether_camera_unavailable">カメラを利用できません</string>
+    <string name="aether_voice_unavailable">この端末では音声認識を利用できません。</string>
+    <string name="aether_voice_failed">音声入力に失敗しました。マイクの権限や音声設定を確認して、もう一度お試しください。</string>
+    <string name="aether_search_agents">エージェントを検索</string>
 </resources>

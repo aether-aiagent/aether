@@ -239,8 +239,8 @@ internal fun CodeCard(
     onClick: (() -> Unit)? = null,
     expanded: Boolean = false,
     accent: WorkState? = null,
-    collapsedRadius: Dp = 22.dp,
-    expandedRadius: Dp = 28.dp,
+    collapsedRadius: Dp = 8.dp,
+    expandedRadius: Dp = 12.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -364,7 +364,8 @@ internal fun CodePanel(
     val scheme = MaterialTheme.colorScheme
     Surface(
         color = if (tone == WorkState.Failed) scheme.errorContainer.copy(alpha = 0.45f) else scheme.surfaceContainerLowest,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(8.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, scheme.outlineVariant),
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
@@ -386,6 +387,7 @@ internal fun CodePanel(
                     )
                 }
             }
+            androidx.compose.foundation.text.selection.SelectionContainer {
             Text(
                 if (prompt != null) "$prompt $text" else text,
                 style = MaterialTheme.typography.bodySmall,
@@ -393,6 +395,7 @@ internal fun CodePanel(
                 color = if (tone == WorkState.Failed) scheme.onErrorContainer else scheme.onSurface,
                 modifier = Modifier.heightIn(max = maxHeight).verticalScroll(rememberScrollState()),
             )
+            }
         }
     }
 }

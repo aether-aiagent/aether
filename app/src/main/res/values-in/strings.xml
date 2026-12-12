@@ -1341,4 +1341,10 @@
     <string name="goal_set">"Tujuan ditetapkan. Agen terus berjalan sampai pemeriksaan menyatakan selesai, hingga %1$d putaran. Ketuk bilah tujuan di atas kotak pesan untuk mengikutinya."</string>
     <string name="goal_cleared">"Tujuan dihapus."</string>
     <string name="goal_none">"Tidak ada tujuan di obrolan ini. Ketik /goal dan seperti apa selesainya, mis. /goal semua tes lulus."</string>
+    <string name="theme_palette_studio">Aether Studio</string>
+    <string name="aether_take_photo">Ambil foto</string>
+    <string name="aether_camera_unavailable">Kamera tidak tersedia</string>
+    <string name="aether_voice_unavailable">Pengenalan suara tidak tersedia di perangkat ini.</string>
+    <string name="aether_voice_failed">Input suara gagal. Periksa izin mikrofon atau pengaturan ucapan, lalu coba lagi.</string>
+    <string name="aether_search_agents">Cari agen</string>
 </resources>

@@ -1354,4 +1354,10 @@
     <string name="goal_set">"लक्ष्य सेट हो गया। एजेंट तब तक चलता रहेगा जब तक कोई जाँच न कहे कि यह पूरा हो गया, अधिकतम %1$d बारियाँ। इसे ट्रैक करने के लिए संदेश बॉक्स के ऊपर लक्ष्य पट्टी दबाएँ।"</string>
     <string name="goal_cleared">"लक्ष्य हटा दिया गया।"</string>
     <string name="goal_none">"इस चैट में कोई लक्ष्य नहीं है। /goal और पूरा होने का मतलब लिखें, जैसे /goal सभी टेस्ट पास हों।"</string>
+    <string name="theme_palette_studio">Aether Studio</string>
+    <string name="aether_take_photo">फ़ोटो लें</string>
+    <string name="aether_camera_unavailable">कैमरा उपलब्ध नहीं है</string>
+    <string name="aether_voice_unavailable">इस डिवाइस पर वाक् पहचान उपलब्ध नहीं है।</string>
+    <string name="aether_voice_failed">वॉइस इनपुट विफल रहा। माइक्रोफ़ोन की अनुमति या वाक् सेटिंग जाँचें और फिर से कोशिश करें।</string>
+    <string name="aether_search_agents">एजेंट खोजें</string>
 </resources>

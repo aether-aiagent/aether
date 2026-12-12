@@ -1341,4 +1341,10 @@
     <string name="goal_set">"목표를 설정했습니다. 검사가 완료라고 할 때까지 최대 %1$d턴 계속합니다. 메시지 상자 위의 목표 막대를 눌러 진행을 따라가세요."</string>
     <string name="goal_cleared">"목표가 해제되었습니다."</string>
     <string name="goal_none">"이 채팅에는 목표가 없습니다. /goal 뒤에 완료의 모습을 적으세요. 예: /goal 모든 테스트 통과"</string>
+    <string name="theme_palette_studio">Aether Studio</string>
+    <string name="aether_take_photo">사진 촬영</string>
+    <string name="aether_camera_unavailable">카메라를 사용할 수 없습니다</string>
+    <string name="aether_voice_unavailable">이 기기에서 음성 인식을 사용할 수 없습니다.</string>
+    <string name="aether_voice_failed">음성 입력에 실패했습니다. 마이크 권한 또는 음성 설정을 확인한 후 다시 시도하세요.</string>
+    <string name="aether_search_agents">에이전트 검색</string>
 </resources>

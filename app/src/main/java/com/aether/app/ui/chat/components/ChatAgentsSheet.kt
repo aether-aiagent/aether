@@ -117,6 +117,13 @@ internal fun ChatAgentsSheet(
     var pendingDelete by remember { mutableStateOf<ChatAgentProfile?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val filtered = remember(settings.chatAgents, query) {
+        val words = query.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+        settings.chatAgents.filter { agent -> words.all { word ->
+            agent.name.contains(word, ignoreCase = true) || agent.description.contains(word, ignoreCase = true)
+        } }.sortedByDescending { it.updatedAt }
+    }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().heightIn(max = 760.dp).fillMaxHeight(.92f)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -129,6 +136,16 @@ internal fun ChatAgentsSheet(
                     Icon(Icons.Outlined.Add, stringResource(R.string.chat_agents_new))
                 }
             }
+            if (settings.chatAgents.isNotEmpty()) OutlinedTextField(
+                value = query, onValueChange = { query = it }, singleLine = true,
+                leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) {
+                    Icon(Icons.Outlined.Close, stringResource(R.string.settings_search_clear))
+                } },
+                placeholder = { Text(stringResource(R.string.aether_search_agents)) },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                shape = RoundedCornerShape(16.dp),
+            )
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 24.dp)) }
             LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (onRegularChat != null) item(key = "regular") {
@@ -156,9 +173,14 @@ internal fun ChatAgentsSheet(
                         }
                     }
                 }
-                items(settings.chatAgents.sortedByDescending { it.updatedAt }, key = { it.id }) { agent ->
+                if (query.isNotBlank() && filtered.isEmpty()) item(key = "no-results") {
+                    Text(stringResource(R.string.settings_search_empty_title), Modifier.padding(16.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                items(filtered, key = { it.id }) { agent ->
                     var menu by remember { mutableStateOf(false) }
-                    Surface(shape = RoundedCornerShape(26.dp), color = MaterialTheme.colorScheme.surfaceContainer,
+                    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.fillMaxWidth().animateItem()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

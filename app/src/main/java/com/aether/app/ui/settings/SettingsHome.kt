@@ -135,24 +135,27 @@ internal fun SettingsHome(
 private fun SettingsQuickConnections(onOpen: (SettingsPage, Int?) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val pairs = listOf(
-        SettingsPage.LIVE_MODE to SettingsPage.CHAT_OPTIONS,
+        SettingsPage.MODELS to SettingsPage.LIVE_MODE,
+        SettingsPage.CODING to SettingsPage.WORKSPACE,
+        SettingsPage.AGENT to SettingsPage.VOICE,
         SettingsPage.PLUGINS to SettingsPage.MCP,
         SettingsPage.CONNECTED_ACCOUNTS to SettingsPage.GITHUB,
-        SettingsPage.TELEGRAM to SettingsPage.APPEARANCE,
+        SettingsPage.PRIVACY to SettingsPage.APPEARANCE,
     )
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         for ((left, right) in pairs) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 for (page in listOf(left, right)) {
-                    androidx.compose.material3.Surface(
+                    com.aether.app.ui.theme.AetherGlassSurface(
                         onClick = { onOpen(page, null) },
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(14.dp),
-                        color = scheme.surfaceContainerLow,
-                        border = BorderStroke(1.dp, scheme.outlineVariant),
+                        shape = RoundedCornerShape(26.dp),
+                        color = scheme.surfaceContainerHigh,
+                        contentColor = scheme.onSurface,
+                        border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = .35f)),
                     ) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            SettingsPageIcon(page, scheme.primary, Modifier.size(24.dp))
+                        Column(Modifier.padding(18.dp).height(78.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                            SettingsPageIcon(page, scheme.primary, Modifier.size(30.dp))
                             Text(stringResource(page.title), style = MaterialTheme.typography.labelLarge)
                         }
                     }

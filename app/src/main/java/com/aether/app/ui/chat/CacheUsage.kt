@@ -146,12 +146,12 @@ internal fun CacheUsageFooter(rows: List<UsageEventEntity>, running: Boolean = f
     LaunchedEffect(rate) { ring.animateTo(rate, spring(dampingRatio = 0.7f, stiffness = 120f)) }
     val container by animateColorAsState(when {
         expanded -> scheme.secondaryContainer
-        missed -> scheme.errorContainer.copy(alpha = 0.6f)
+        missed -> scheme.surfaceContainerHigh
         else -> scheme.surfaceContainerHigh
     }, spring(stiffness = 500f), label = "Cache pill color")
     val onContainer = when {
         expanded -> scheme.onSecondaryContainer
-        missed -> scheme.onErrorContainer
+        missed -> scheme.onSurfaceVariant
         else -> scheme.onSurfaceVariant
     }
     val chevron by animateFloatAsState(if (expanded) 180f else 0f, spring(dampingRatio = 0.55f, stiffness = 500f), label = "Cache chevron")
@@ -186,7 +186,7 @@ internal fun CacheUsageFooter(rows: List<UsageEventEntity>, running: Boolean = f
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                if (indicator.rate != null) CacheRing({ ring.value }, if (hit) successColor else scheme.error, scheme.outlineVariant.copy(alpha = .5f),
+                if (indicator.rate != null) CacheRing({ ring.value }, if (hit) successColor else scheme.onSurfaceVariant, scheme.outlineVariant.copy(alpha = .5f),
                     hit, Modifier.size(20.dp).semantics {
                         contentDescription = uiContext.getString(if (hit) R.string.ui_cache_hit else R.string.ui_cache_missed)
                     })

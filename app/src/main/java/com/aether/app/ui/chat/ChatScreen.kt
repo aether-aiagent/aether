@@ -2365,11 +2365,6 @@ private fun ChatScreenContent(
                                                         used.forEach { SkillUsedBadge(it) }
                                                     }
                                                 }
-                                                if (message.text.isNotBlank()) {
-                                                    Text("AETHER", style = MaterialTheme.typography.labelSmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
-                                                }
                                                 AssistantText(
                                                     message.text,
                                                     showPreviewChip = isTurnFinal && !isTurnRunning,
@@ -2451,6 +2446,7 @@ private fun ChatScreenContent(
                                                                     style = MaterialTheme.typography.labelSmall,
                                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                                                                CacheUsageFooter(state.turnCacheUsage[message.turnId].orEmpty())
                                                             }
                                                         },
                                                     )
@@ -2489,10 +2485,7 @@ private fun ChatScreenContent(
                                                         }
                                                     }
                                                 }
-                                                if (isTurnFinal && !isTurnRunning) {
-                                                    CacheUsageFooter(state.turnCacheUsage[message.turnId].orEmpty(),
-                                                        speed = turnSpeeds[message.turnId])
-                                                }
+
                                             }
                                         }
                                     }
@@ -2709,8 +2702,8 @@ private fun ChatScreenContent(
                                 // Preserve the item identity and scroll offset when the same response is saved.
                                 val answerKey = if (state.conversation.isChat) "chat-$streamKey-answer" else "message-$streamKey-text"
                                 indexedItem(key = answerKey, contentType = ChatListContentType.AssistantText) {
-                                    // Chat paces bursty chunks into a steady flow; Code shows output as it lands.
-                                    val shownText = if (state.conversation.isChat) rememberPacedText(streaming, live = !state.streamingCommitted) else streaming
+                                    // Render actual received chunks immediately in both experiences.
+                                    val shownText = streaming
                                     Column(if (state.conversation.isChat) Modifier.keepLiveHeight(!state.streamingCommitted, shownText.length) else Modifier) {
                                     AssistantText(
                                         chatImages = responseImages,
@@ -2930,11 +2923,6 @@ private fun ChatScreenContent(
                 // of run details below the chat steps aside instead of showing between them.
                 val suggestionsOpen = !state.conversation.isChat && attachedSkill == null &&
                     ((slashExpanded && slashMenu != null) || MentionToken.parse(composerText) != null)
-                if (!state.conversation.isChat && state.busy && !suggestionsOpen) {
-                    Box(Modifier.padding(horizontal = 12.dp)) {
-                        CacheUsageFooter(state.turnCacheUsage[state.currentTurnId].orEmpty(), running = true)
-                    }
-                }
                 if (!suggestionsOpen) RunTipHost(
                     busy = state.busy,
                     isChat = state.conversation.isChat,

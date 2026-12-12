@@ -1,0 +1,3 @@
+# Aether Liquid Glass preview
+
+Android Jetpack Compose implementation, not a mockup. Uses the existing backdrop renderer and device API guards (liquid on API 33+, frosted on 31–32, opaque fallback on older devices). Existing preferences are respected. Settings > Appearance can disable glass. Code and prose render received chunks without artificial word pacing; long live code previews show the newest lines. Cache diagnostics are moved to response details in Code mode, not deleted. Settings shortcuts link to real existing configuration pages. No new integrations or permissions are implied. Native iOS APIs are not used. No new APK or device verification yet. Preserve the previous release and signing key.

@@ -38,8 +38,8 @@ data class AppSettings(
     val customSections: List<CustomSettingsSection> = emptyList(),
     val activeCustomPaletteId: String? = null,
     val aetherCanvas: AetherCanvasSettings = AetherCanvasSettings(),
-    val aetherGlassEnabled: Boolean = false,
-    val aetherLiquidGlass: Boolean = false,
+    val aetherGlassEnabled: Boolean = true,
+    val aetherLiquidGlass: Boolean = true,
     val aetherGlassTransparency: Float = 0.5f,
     /** Motion blur that follows fast vertical scrolling. Only drawn on Android 12+. */
     val motionBlurEnabled: Boolean = false,
@@ -196,7 +196,7 @@ data class AppSettings(
     /** What sending a message does while the agent works. */
     val steeringMode: SteeringMode = SteeringMode.AH_AUTO,
     /** Occasional tips about features and settings while the agent works. */
-    val runTipsEnabled: Boolean = true,
+    val runTipsEnabled: Boolean = false,
     /** What the agent may do when asked to change a setting from a conversation. */
     val agentSettingsAccess: AgentSettingsAccess = AgentSettingsAccess.ALLOWED,
     /** Position in the tip rotation, so tips do not repeat until all were shown. */
@@ -503,8 +503,8 @@ class SettingsRepository(private val context: Context) {
             customSections = CustomSettingsSections.decode(prefs[Keys.CUSTOM_SECTIONS]),
             activeCustomPaletteId = prefs[Keys.ACTIVE_CUSTOM_PALETTE],
             aetherCanvas = runCatching { kotlinx.serialization.json.Json.decodeFromString<AetherCanvasSettings>(prefs[Keys.AETHER_CANVAS] ?: "{}") }.getOrDefault(AetherCanvasSettings()),
-            aetherGlassEnabled = prefs[Keys.AETHER_GLASS_ENABLED] ?: false,
-            aetherLiquidGlass = prefs[Keys.AETHER_LIQUID_GLASS] ?: false,
+            aetherGlassEnabled = prefs[Keys.AETHER_GLASS_ENABLED] ?: true,
+            aetherLiquidGlass = prefs[Keys.AETHER_LIQUID_GLASS] ?: true,
             aetherGlassTransparency = (prefs[Keys.AETHER_GLASS_TRANSPARENCY] ?: .5f).let { if (it.isFinite()) it.coerceIn(0f, 1f) else .5f },
             motionBlurEnabled = prefs[Keys.MOTION_BLUR_ENABLED] ?: false,
             motionBlurIntensity = (prefs[Keys.MOTION_BLUR_INTENSITY] ?: .5f).let { if (it.isFinite()) it.coerceIn(0f, 1f) else .5f },
@@ -612,7 +612,7 @@ class SettingsRepository(private val context: Context) {
                 ?: if (prefs[Keys.RESUME_LAST_CHAT] ?: true) CodeStartMode.LAST_CODE else CodeStartMode.NEW_CODE,
             searchDepth = SearchDepth.fromStored(prefs[Keys.SEARCH_DEPTH]),
             steeringMode = SteeringMode.fromStored(prefs[Keys.STEERING_MODE]),
-            runTipsEnabled = prefs[Keys.RUN_TIPS_ENABLED] ?: true,
+            runTipsEnabled = prefs[Keys.RUN_TIPS_ENABLED] ?: false,
             agentSettingsAccess = AgentSettingsAccess.fromStored(prefs[Keys.AGENT_SETTINGS_ACCESS]),
             runTipCursor = prefs[Keys.RUN_TIP_CURSOR] ?: 0,
             chatMemoryEnabled = prefs[Keys.CHAT_MEMORY_ENABLED] ?: true,

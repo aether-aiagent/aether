@@ -861,9 +861,10 @@ private fun CodeBlock(code: String, language: String, copySource: (() -> String)
     // Layout cost scales with block size; giant pasted files render collapsed
     // (one Text of 40 lines) until the user asks for the rest.
     val lines = code.lines()
+    val live = LocalStreamFade.current
     val collapsed = !expanded && lines.size > CODE_BLOCK_COLLAPSED_LINES
     val shown = if (collapsed) {
-        lines.take(CODE_BLOCK_COLLAPSED_LINES).joinToString("\n")
+        (if (live) lines.takeLast(CODE_BLOCK_COLLAPSED_LINES) else lines.take(CODE_BLOCK_COLLAPSED_LINES)).joinToString("\n")
     } else code
     val hiddenCount = lines.size - CODE_BLOCK_COLLAPSED_LINES
 
@@ -878,14 +879,14 @@ private fun CodeBlock(code: String, language: String, copySource: (() -> String)
             highlightedCode(
                 code = shown,
                 language = language,
-                dark = CodeTokenColors.isDarkSurface(scheme.surface),
+                dark = CodeTokenColors.isDarkSurface(scheme.surfaceContainerLowest),
                 plain = scheme.onSurface,
                 cache = lineCache,
             )
         }
     }
     // Live code fades in like the prose around it.
-    val fade = rememberStreamFade(shown.length)
+    val fade = null as StreamFadeState? // Code must appear immediately, without per-glyph offscreen fades.
     var codeLayout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
 
     Surface(

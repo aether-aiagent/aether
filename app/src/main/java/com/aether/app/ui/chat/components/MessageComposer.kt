@@ -712,7 +712,7 @@ internal fun MessageComposer(
         val expanded = focused && !isGroqActive
         val inset by animateDpAsState(if (glass) 16.dp else 12.dp,
             expressiveSpatialSpec(), label = "composerInset")
-        val pillCorner by animateDpAsState(if (glass || isGroqActive) 32.dp else if (chatOnly) 26.dp else 14.dp,
+        val pillCorner by animateDpAsState(if (glass || isGroqActive) 32.dp else 28.dp,
             expressiveSpatialSpec(), label = "composerCorner")
         val elevation by animateDpAsState(if (expanded && !glass) 2.dp else 0.dp,
             expressiveSpatialSpec(), label = "composerElevation")
@@ -726,7 +726,7 @@ internal fun MessageComposer(
             .testTag("message-composer")
             .shadow(elevation, RoundedCornerShape(pillCorner), clip = false)
             .aetherGlassChrome(if (glass) Color.Transparent else if (isGroqActive) scheme.surfaceContainer else scheme.surfaceContainerLow,
-                RoundedCornerShape(pillCorner), centerOpacityFloor = if (glass) .32f else 0f)
+                RoundedCornerShape(pillCorner), centerOpacityFloor = if (glass) .52f else 0f)
             .border(1.dp, outline, RoundedCornerShape(pillCorner))) { recorderContent() }
     } else {
         Column(modifier.fillMaxWidth()

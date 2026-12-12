@@ -211,9 +211,9 @@ internal fun AetherGlassRoot(style: AetherGlassStyle, content: @Composable () ->
     Box(Modifier.fillMaxSize()) {
         if (backdrop != null) {
             Box(Modifier.fillMaxSize().layerBackdrop(backdrop).drawWithCache {
-                val primaryGlow = Brush.radialGradient(listOf(accent.copy(alpha = .27f), Color.Transparent),
+                val primaryGlow = Brush.radialGradient(listOf(accent.copy(alpha = .12f), Color.Transparent),
                     center = Offset(size.width * .12f, size.height * .12f), radius = size.maxDimension * .7f)
-                val secondaryGlow = Brush.radialGradient(listOf(secondary.copy(alpha = .21f), Color.Transparent),
+                val secondaryGlow = Brush.radialGradient(listOf(secondary.copy(alpha = .07f), Color.Transparent),
                     center = Offset(size.width * .95f, size.height * .7f), radius = size.maxDimension * .6f)
                 onDrawBehind { drawRect(surface); drawRect(primaryGlow); drawRect(secondaryGlow) }
             })
@@ -257,10 +257,10 @@ internal fun Modifier.aetherGlass(color: Color, shape: Shape = RoundedCornerShap
             exportedBackdrop = exportedBackdrop,
             shape = { outline },
             effects = {
-                if (!liquid) blur((blurRadius ?: 20.dp).toPx())
+                blur((blurRadius ?: if (liquid) 8.dp else 20.dp).toPx())
                 if (liquid && outline is CornerBasedShape) {
                     lens(minOf((if (overlay) 20.dp else 16.dp).toPx(), size.minDimension * .35f),
-                        minOf(32.dp.toPx(), size.minDimension * .65f), depthEffect = true, chromaticAberration = size.minDimension <= 44.dp.toPx())
+                        minOf(32.dp.toPx(), size.minDimension * .65f), depthEffect = true, chromaticAberration = false)
                 }
             },
             highlight = { Highlight(width = if (liquid) 1.dp else .75f.dp, alpha = if (liquid) .85f else .3f,

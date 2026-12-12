@@ -78,7 +78,7 @@ internal fun LiveCodeCard(draft: LiveCodeDraft, awaitingApproval: Boolean = fals
                 val streaming = !awaitingApproval && (draft.stage == CodeDraftStage.GENERATING || draft.stage == CodeDraftStage.WRITING)
                 CodeCard(onClick = { expanded = !expanded }, expanded = expanded,
                     accent = workState.takeIf { it == WorkState.Failed || it == WorkState.Waiting },
-                    modifier = Modifier.liveCodeGlow(streaming, if (expanded) 28.dp else 22.dp)
+                    modifier = Modifier
                         .semantics { stateDescription = uiContext.localizedOptionLabel(draft.stage.label) }) {
                     BoxWithConstraints(Modifier.padding(start = 10.dp, end = 12.dp, top = 10.dp, bottom = 10.dp)) {
                         val narrow = maxWidth < 360.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale
@@ -250,7 +250,7 @@ private fun Modifier.liveCodeGlow(active: Boolean, radius: androidx.compose.ui.u
 @Composable
 private fun LiveCodeTail(file: LiveCodeFile) {
     val scheme = MaterialTheme.colorScheme
-    val tail = file.lines.takeLast(4)
+    val tail = file.lines.takeLast(8)
     val firstIndex = file.lines.size - tail.size
     val caret by androidx.compose.animation.core.rememberInfiniteTransition(label = "Live code caret").animateFloat(
         1f, 0f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.keyframes {
@@ -260,16 +260,14 @@ private fun LiveCodeTail(file: LiveCodeFile) {
     Surface(color = scheme.surfaceContainerLowest, shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
         modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 10.dp)) {
         com.aether.app.ui.common.LeftToRightContent {
-            Column(Modifier.fillMaxWidth().height(86.dp).padding(vertical = 6.dp), verticalArrangement = Arrangement.Bottom) {
+            Column(Modifier.fillMaxWidth().height(164.dp).padding(vertical = 6.dp), verticalArrangement = Arrangement.Bottom) {
                 tail.forEachIndexed { offset, line ->
                     key(firstIndex + offset) {
-                        val enter = remember { androidx.compose.animation.core.Animatable(if (file.lines.size > 1) 0f else 1f) }
-                        LaunchedEffect(Unit) { enter.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 500f)) }
                         // Older lines fade back so the eye stays on the one being written.
                         val age = tail.size - 1 - offset
                         Box(Modifier.graphicsLayer {
-                            alpha = enter.value * (1f - age * 0.2f)
-                            translationY = (1f - enter.value) * 14.dp.toPx()
+                            alpha = 1f
+                            translationY = 0f
                         }) {
                             CodePreviewLine(line, file.path, caret = if (age == 0) ({ caret }) else null)
                         }
@@ -284,7 +282,7 @@ private fun LiveCodeTail(file: LiveCodeFile) {
 private fun CodePreviewLine(line: LiveCodeLine, path: String, caret: (() -> Float)? = null) {
     val scheme = MaterialTheme.colorScheme
     val tint = when (line.sign) { '+' -> LocalStatusColors.current.success; '-' -> scheme.error; else -> scheme.onSurface }
-    val dark = CodeTokenColors.isDarkSurface(scheme.surface)
+    val dark = CodeTokenColors.isDarkSurface(scheme.surfaceContainerLowest)
     val highlighted = remember(line.text, path, dark, scheme.onSurface) {
         AnnotatedString.Builder(line.text).apply {
             CodeTokenizer.tokenizeLine(CodeTokenizer.langFor(path.lowercase()), line.text).forEach { token ->

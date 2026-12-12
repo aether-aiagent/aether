@@ -226,7 +226,7 @@ private fun AnimatedLineCount(count: Int, sign: Char, color: Color) {
 @Composable
 private fun LiveCodeTail(file: LiveCodeFile) {
     val scheme = MaterialTheme.colorScheme
-    val tail = file.lines.takeLast(8)
+    val tail = file.lines.takeLast(10)
     val firstIndex = file.lines.size - tail.size
     val caret by androidx.compose.animation.core.rememberInfiniteTransition(label = "Live code caret").animateFloat(
         1f, 0f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.keyframes {
@@ -236,7 +236,7 @@ private fun LiveCodeTail(file: LiveCodeFile) {
     Surface(color = scheme.surfaceContainerLowest, shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
         modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 10.dp)) {
         com.aether.app.ui.common.LeftToRightContent {
-            Column(Modifier.fillMaxWidth().height(164.dp).padding(vertical = 6.dp), verticalArrangement = Arrangement.Bottom) {
+            Column(Modifier.fillMaxWidth().heightIn(min = 60.dp, max = 210.dp).horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), verticalArrangement = Arrangement.Bottom) {
                 tail.forEachIndexed { offset, line ->
                     key(firstIndex + offset) {
                         val age = tail.size - 1 - offset

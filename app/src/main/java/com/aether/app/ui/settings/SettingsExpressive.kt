@@ -85,9 +85,9 @@ import com.aether.app.ui.theme.LocalStatusColors
  */
 
 /** Outer corner of a panel or group, and the small corner between two segments of one group. */
-internal val SettingsOuterCorner = 24.dp
-internal val SettingsInnerCorner = 6.dp
-internal val SettingsSegmentGap = 2.dp
+internal val SettingsOuterCorner = 28.dp
+internal val SettingsInnerCorner = 10.dp
+internal val SettingsSegmentGap = 1.dp
 
 /** Rounder than the app scale, so stock cards, dialogs, sheets, menus and fields match the panels. */
 private val SettingsShapes = Shapes(
@@ -104,7 +104,7 @@ internal val LocalSettingsBackdrop = staticCompositionLocalOf { Color.Unspecifie
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun SettingsExpressiveTheme(content: @Composable () -> Unit) {
-    MaterialTheme(motionScheme = MotionScheme.expressive(), shapes = SettingsShapes) {
+    MaterialTheme(motionScheme = MotionScheme.standard(), shapes = SettingsShapes) {
         val glass = LocalAetherGlass.current.mode != AetherGlassMode.OFF
         CompositionLocalProvider(
             LocalSettingsBackdrop provides if (glass) Color.Unspecified else MaterialTheme.colorScheme.surface,
@@ -117,8 +117,7 @@ internal fun SettingsExpressiveTheme(content: @Composable () -> Unit) {
 @Composable
 internal fun settingsPanelBorder(): androidx.compose.foundation.BorderStroke? {
     val scheme = MaterialTheme.colorScheme
-    return if (scheme.surfaceContainer.luminance() < 0.01f)
-        androidx.compose.foundation.BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.6f)) else null
+    return androidx.compose.foundation.BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.28f))
 }
 
 /** Shape of row [index] of [count] in a segmented group: big corners outside, small ones between rows. */

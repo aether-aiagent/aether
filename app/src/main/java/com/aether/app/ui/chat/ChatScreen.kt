@@ -2917,7 +2917,7 @@ private fun ChatScreenContent(
                     state.sessionId, viewModel.container.runManager, onOpenSubagent,
                     composerText = composerText)
 
-                if (!state.conversation.isChat && state.showTodoList) {
+                if (!state.conversation.isChat && state.showTodoList && desktopLayout) {
                     com.aether.app.ui.chat.components.FloatingTaskDock(state.sessionId, state.todos)
                 }
 
@@ -2925,6 +2925,9 @@ private fun ChatScreenContent(
                 // of run details below the chat steps aside instead of showing between them.
                 val suggestionsOpen = !state.conversation.isChat && attachedSkill == null &&
                     ((slashExpanded && slashMenu != null) || MentionToken.parse(composerText) != null)
+                if (!desktopLayout && !suggestionsOpen && state.showTodoList && state.todos.isNotEmpty()) {
+                    com.aether.app.ui.chat.components.LiquidTaskCard(state.sessionId, state.todos)
+                }
                 if (!suggestionsOpen) RunTipHost(
                     busy = state.busy,
                     isChat = state.conversation.isChat,

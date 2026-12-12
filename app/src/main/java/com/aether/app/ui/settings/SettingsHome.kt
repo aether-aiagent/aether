@@ -70,9 +70,6 @@ internal fun SettingsHome(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        if (query.isBlank()) item(key = "learn") {
-            com.aether.app.ui.learn.LearnEntryCard(onClick = { onOpen(SettingsPage.LEARN, null) }, modifier = Modifier.settingsEntrance(0))
-        }
         item(key = "search") {
             OutlinedTextField(
                 value = query,
@@ -126,6 +123,9 @@ internal fun SettingsHome(
                 SettingsHomeGroup(group, entries, SettingsTone.entries[groupIndex % 3], onOpen, Modifier.settingsEntrance(groupIndex + 1))
             }
         }
+        if (query.isBlank()) item(key = "learn") {
+            com.aether.app.ui.learn.LearnEntryCard(onClick = { onOpen(SettingsPage.LEARN, null) })
+        }
         item(key = "end") { Spacer(Modifier.height(12.dp)) }
     }
 }
@@ -144,11 +144,11 @@ private fun SettingsQuickConnections(onOpen: (SettingsPage, Int?) -> Unit) {
     )
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         for ((left, right) in pairs) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 for (page in listOf(left, right)) {
                     com.aether.app.ui.theme.AetherGlassSurface(
                         onClick = { onOpen(page, null) },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
                         shape = RoundedCornerShape(26.dp),
                         color = scheme.surfaceContainerHigh,
                         contentColor = scheme.onSurface,

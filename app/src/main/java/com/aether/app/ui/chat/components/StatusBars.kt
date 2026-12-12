@@ -93,8 +93,9 @@ internal fun AgentStatusBar(action: String?, busy: Boolean, shape: LogoShape = L
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .background(scheme.surface)
-                .padding(horizontal = 14.dp, vertical = 6.dp),
+                .padding(horizontal = 16.dp, vertical = 4.dp)
+                .background(scheme.surfaceContainer, androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
+                .padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
             AetherActivityLogo(shape, scheme.primary, Modifier.size(18.dp), animate = motion)
             Spacer(Modifier.width(10.dp))

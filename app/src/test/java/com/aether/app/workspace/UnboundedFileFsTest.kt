@@ -15,7 +15,7 @@ import kotlin.io.path.createTempDirectory
  */
 class UnboundedFileFsTest {
 
-    private fun tempRoot(): File = createTempDirectory("aether-unbounded").toFile()
+    private fun tempRoot(): File = createTempDirectory(com.aether.app.testutil.externalTestTempParent().toPath(), "aether-unbounded").toFile()
 
     @Test
     fun `relative path still resolves inside workspace root`() {
@@ -32,7 +32,7 @@ class UnboundedFileFsTest {
     @Test
     fun `dotdot escape resolves to real location instead of throwing`() {
         val root = tempRoot()
-        val outsideDir = createTempDirectory("aether-outside").toFile()
+        val outsideDir = createTempDirectory(com.aether.app.testutil.externalTestTempParent().toPath(), "aether-outside").toFile()
         try {
             val outside = File(outsideDir, "secret.txt")
             outside.writeText("outside content")
@@ -51,7 +51,7 @@ class UnboundedFileFsTest {
     @Test
     fun `absolute path resolves through`() {
         val root = tempRoot()
-        val outsideDir = createTempDirectory("aether-outside2").toFile()
+        val outsideDir = createTempDirectory(com.aether.app.testutil.externalTestTempParent().toPath(), "aether-outside2").toFile()
         try {
             val outside = File(outsideDir, "data.bin")
             outside.writeText("abc")
@@ -79,7 +79,7 @@ class UnboundedFileFsTest {
     @Test
     fun `walk applies ignore rules and can traverse upward`() {
         val root = tempRoot()
-        val outsideDir = createTempDirectory("aether-walkout").toFile()
+        val outsideDir = createTempDirectory(com.aether.app.testutil.externalTestTempParent().toPath(), "aether-walkout").toFile()
         try {
             File(root, "in.txt").writeText("a")
             File(outsideDir, "node_modules/pkg.js").apply { parentFile.mkdirs(); writeText("junk") }
@@ -108,7 +108,7 @@ class UnboundedFileFsTest {
     @Test
     fun `relpath of external node renders without crashing`() {
         val root = tempRoot()
-        val outsideDir = createTempDirectory("aether-rel").toFile()
+        val outsideDir = createTempDirectory(com.aether.app.testutil.externalTestTempParent().toPath(), "aether-rel").toFile()
         try {
             val f = File(outsideDir, "x.txt"); f.writeText("n")
             val node = UnboundedFileFs(root).resolve(f.absolutePath)

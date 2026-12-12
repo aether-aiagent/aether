@@ -1761,10 +1761,21 @@ class AgentEngine(
         val command = if (com.aether.app.tools.ShellPolicy.isShellTool(call.name)) {
             com.aether.app.tools.ShellPolicy.commandOf(call.argumentsJson)
         } else null
-        val root = workspace.shellRoot
+        val remoteWorkspace = workspace as? com.aether.app.workspace.SshFs
+        val root = remoteWorkspace?.root?.let { java.io.File(it) } ?: workspace.shellRoot
+        // Remote commands use the captured remote scope, not the phone's null shellRoot.
+        val policyCwd = if (remoteWorkspace != null && call.name == "shell") {
+            val requestedCwd = runCatching {
+                kotlinx.serialization.json.Json.parseToJsonElement(call.argumentsJson)
+                    .let { it as? kotlinx.serialization.json.JsonObject }?.get("cwd")
+                    .let { it as? kotlinx.serialization.json.JsonPrimitive }?.content
+            }.getOrNull()
+            try { java.io.File(remoteWorkspace.commandPath(requestedCwd ?: ".")) }
+            catch (e: IllegalArgumentException) { return ToolResult(false, e.message ?: "Invalid SSH working directory") }
+        } else root
         // Full access skips the shell denylist entirely, that is the point of the mode.
         if (mode != PermissionMode.FULL_ACCESS) {
-            com.aether.app.tools.ShellPolicy.denyReason(command.orEmpty(), root, root, runConfig?.skills?.folders().orEmpty())?.let { reason ->
+            com.aether.app.tools.ShellPolicy.denyReason(command.orEmpty(), root, policyCwd, runConfig?.skills?.folders().orEmpty())?.let { reason ->
                 if (com.aether.app.tools.ShellPolicy.isShellTool(call.name)) {
                     return ToolResult(false, reason)
                 }
@@ -2848,7 +2859,10 @@ ${if (appSettings.subagentsEnabled) "- For broad exploration whose raw output wo
                 append("; access: ").append(if (binding.canEdit) "can edit" else "read only")
                 append("; location: ").append(AetherEnvironmentPrompt.value(fs.displayPath)).append('\n')
                 when {
-                    fs is com.aether.app.workspace.SshFs -> append("SSH workspace: commands, Git, packages and builds run on that host. Local Android root/Shizuku/Linux paths do not apply. Inspect host tools through the workspace's tools; no local fallback is implied.\n")
+                    fs is com.aether.app.workspace.SshFs -> {
+                        append("SSH workspace: commands, Git, packages and builds run on that host. Local Android root/Shizuku/Linux paths do not apply. Inspect host tools through the workspace's tools; no local fallback is implied.\n")
+                        if (fs.root == "/") append("The user selected the entire remote filesystem (/). Use file-tool paths relative to / (e.g. root/project, etc/nginx); shell cwd may be an absolute remote path. Respect remote OS permissions and tool approvals. Work on requested paths only; use background jobs for long commands.\n")
+                    }
                     fs.shellRoot == null -> append("Document-tree workspace: file tools operate through Android's folder grant. No shell cwd exists; shell, background commands and Git cannot execute in this tree.\n")
                     else -> {
                         val device = deviceAccess?.environmentForAgent(binding.id.ifBlank { null }, sessionId)

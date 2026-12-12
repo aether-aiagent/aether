@@ -28,6 +28,9 @@ fun SshWorkspaceDialog(container: AppContainer, existing: SshFs? = null, onSelec
     var observed by remember { mutableStateOf<String?>(null) }
     var verified by remember { mutableStateOf(false) }
     var folder by remember { mutableStateOf(existing?.root ?: "") }
+    var pathInput by remember { mutableStateOf(folder) }
+    var wholeServerConfirmed by remember { mutableStateOf(false) }
+    val russian = uiContext.resources.configuration.locales[0].language == "ru"
     var folders by remember { mutableStateOf<List<String>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -47,7 +50,8 @@ fun SshWorkspaceDialog(container: AppContainer, existing: SshFs? = null, onSelec
                             .map { it.filename }.sorted()
                     }
                 }
-                folder = result.first; folders = result.second; verified = true; observed = null
+                folder = result.first; pathInput = result.first; folders = result.second; verified = true; observed = null
+                wholeServerConfirmed = false
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { error = e.message }
             finally { busy = false }
@@ -94,7 +98,33 @@ fun SshWorkspaceDialog(container: AppContainer, existing: SshFs? = null, onSelec
                     }
                 } else {
                     Text(uiContext.getString(R.string.ui_choose_a_project_folder))
-                    SelectionContainer { Text(folder) }
+                    SelectionContainer { Text(folder, style = MaterialTheme.typography.titleMedium) }
+                    if (existing == null) {
+                        OutlinedTextField(
+                            value = pathInput, onValueChange = { pathInput = it },
+                            modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !busy,
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+                            label = { Text(if (russian) "Путь на сервере" else "Remote directory") },
+                            placeholder = { Text("/root") },
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilledTonalButton(onClick = { browse(pathInput.trim()) },
+                                enabled = !busy && pathInput.startsWith('/')) {
+                                Text(if (russian) "Открыть" else "Open")
+                            }
+                            FilledTonalButton(onClick = { browse("/") }, enabled = !busy) {
+                                Text(if (russian) "Весь сервер /" else "Whole server /")
+                            }
+                        }
+                    }
+                    if (folder == "/" && existing == null) {
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Checkbox(checked = wholeServerConfirmed, onCheckedChange = { wholeServerConfirmed = it }, enabled = !busy)
+                            Text(if (russian) "Разрешить доступ ко всему дереву сервера в пределах прав SSH-пользователя. Изменения системных файлов могут нарушить работу сервера."
+                                else "Allow the entire remote filesystem within the SSH account's permissions. Changing system files may break the server.",
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                     if (existing == null && folder != "/") TextButton(enabled = !busy, onClick = { browse(folder.substringBeforeLast('/').ifEmpty { "/" }) }) { Text(uiContext.getString(R.string.ui_parent_folder)) }
                     if (existing == null) folders.forEach { name -> TextButton(enabled = !busy, onClick = { browse(folder.trimEnd('/') + "/" + name) }, modifier = Modifier.fillMaxWidth()) { Text(name) } }
                     if (folders.isEmpty()) Text(uiContext.getString(R.string.ui_no_subfolders_you_can_use_this_folder))
@@ -105,7 +135,7 @@ fun SshWorkspaceDialog(container: AppContainer, existing: SshFs? = null, onSelec
             }
         },
         confirmButton = {
-            Button(enabled = !busy && observed == null, onClick = {
+            Button(enabled = !busy && observed == null && (!verified || folder != "/" || existing != null || wholeServerConfirmed), onClick = {
                 error = null
                 if (verified) {
                     busy = true

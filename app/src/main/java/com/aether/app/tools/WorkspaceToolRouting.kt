@@ -87,7 +87,7 @@ object WorkspaceToolRouting {
                 .append(binding.name.replace('\n', ' ')).append(if (binding.id == workspace.primaryId) " (primary)" else "")
                 .append(if (binding.canEdit) " — can edit" else " — read only").append('\n')
             append("  ").append(when {
-                binding.fs is com.aether.app.workspace.SshFs -> "SSH host: ${binding.fs.displayPath}; commands run remotely."
+                binding.fs is com.aether.app.workspace.SshFs -> "SSH host: ${binding.fs.displayPath}; commands run remotely." + if (binding.fs.root == "/") " Whole-server scope: use relative paths such as root/project or etc/nginx, subject to remote OS permissions and user approvals." else ""
                 binding.fs.shellRoot != null -> "Device folder: ${binding.fs.displayPath}; commands run on the device."
                 else -> "Folder access: file tools only; commands are unavailable for this workspace."
             }).append('\n')

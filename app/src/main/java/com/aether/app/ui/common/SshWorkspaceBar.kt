@@ -37,6 +37,9 @@ fun SshWorkspaceBar(container: AppContainer, workspace: SshFs?, includeStatusBar
                 Text(if (status.connected) uiContext.getString(R.string.ui_ssh_connected) else uiContext.getString(R.string.ui_ssh_disconnected), modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.labelMedium,
                     color = if (status.connected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+                Text(workspace.root, style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 8.dp))
                 if (!status.connected) TextButton(enabled = !checking, onClick = {
                     checking = true
                     scope.launch {

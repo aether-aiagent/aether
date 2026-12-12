@@ -295,7 +295,7 @@ object ShellPolicy {
         val canon = try { File(path).canonicalPath } catch (_: Exception) { path }
         if (workspaceRoot != null) {
             val rootCanon = workspaceRoot.canonicalPath
-            if (canon == rootCanon || canon.startsWith("$rootCanon/")) {
+            if (rootCanon == "/" || canon == rootCanon || canon.startsWith("$rootCanon/")) {
                 return null // In workspace
             }
         }
@@ -325,7 +325,7 @@ object ShellPolicy {
             val base = cwd ?: workspaceRoot
             val resolved = try { File(base, path).canonicalFile } catch (_: Exception) { null }
             val rootPath = workspaceRoot.canonicalPath
-            if (resolved == null || (!resolved.path.startsWith("$rootPath/") && resolved.path != rootPath)) {
+            if (resolved == null || (rootPath != "/" && !resolved.path.startsWith("$rootPath/") && resolved.path != rootPath)) {
                 if (isSymlink) {
                     return "Blocked: symlink target is outside the workspace sandbox: $path (symlink not supported/allowed)"
                 }

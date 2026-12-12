@@ -31,6 +31,7 @@ val distributionChannel = providers.gradleProperty("distribution").getOrElse("gi
 require(distributionChannel in setOf("github", "play")) { "distribution must be github or play" }
 require(githubClientId.matches(Regex("[A-Za-z0-9]*"))) { "Invalid GitHub OAuth Client ID" }
 val hasNdk: Boolean = run {
+    if (providers.gradleProperty("phoneNoNative").isPresent) return@run false
     val sdk = System.getenv("ANDROID_HOME")?.takeIf { it.isNotBlank() }?.let { File(it) }
         ?: rootProject.file("local.properties").takeIf { it.exists() }
             ?.readLines()?.firstOrNull { it.trim().startsWith("sdk.dir=") }

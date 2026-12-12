@@ -4,11 +4,17 @@ set -euo pipefail
 cd "$(dirname "$0")"
 umask 077
 export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/android-sdk}}"
+# Some SDK archives extract into an extra android-sdk directory.
+if [ ! -f "$ANDROID_HOME/platforms/android-37.0/android.jar" ] && [ ! -f "$ANDROID_HOME/platforms/android-37/android.jar" ]; then
+  if [ -f "$ANDROID_HOME/android-sdk/platforms/android-37.0/android.jar" ] || [ -f "$ANDROID_HOME/android-sdk/platforms/android-37/android.jar" ]; then
+    export ANDROID_HOME="$ANDROID_HOME/android-sdk"
+  fi
+fi
 export ANDROID_SDK_ROOT="$ANDROID_HOME"
 for tool in java keytool; do
   command -v "$tool" >/dev/null || { echo "Missing $tool (install JDK 21)" >&2; exit 1; }
 done
-if [ ! -f "$ANDROID_HOME/platforms/android-37/android.jar" ]; then
+if [ ! -f "$ANDROID_HOME/platforms/android-37.0/android.jar" ] && [ ! -f "$ANDROID_HOME/platforms/android-37/android.jar" ]; then
   echo "Android SDK platform 37 not found at $ANDROID_HOME. Install the full platform first." >&2
   exit 1
 fi
@@ -28,6 +34,33 @@ args=(:app:assembleRelease -PfastApk -Pandroid.injected.testOnly=false --build-c
 if [ -n "${TERMUX_VERSION:-}" ] || [[ "${PREFIX:-}" == */com.termux/* ]]; then
   aapt=$(command -v aapt2) || { echo "Install the Termux-native aapt2 package first." >&2; exit 1; }
   "$aapt" version
+  command -v aidl >/dev/null || { echo "Install the Termux-native aidl package first." >&2; exit 1; }
+  # AGP selects SDK build-tools aidl by absolute path, not PATH.
+  # Preserve original host binaries so they can be restored.
+  shopt -s nullglob
+  build_tools=("$ANDROID_HOME"/build-tools/*)
+  if [ "${#build_tools[@]}" -eq 0 ]; then
+    echo "Install Android SDK build-tools first (36.0.0 was used for the working phone build)." >&2
+    exit 1
+  fi
+  for bt in "${build_tools[@]}"; do
+    [ -d "$bt" ] || continue
+    for tool in aidl aapt aapt2 zipalign apksigner dexdump; do
+      native=$(command -v "$tool" || true)
+      [ -n "$native" ] && [ -x "$native" ] || continue
+      dest="$bt/$tool"
+      if [ -L "$dest" ] && [ "$(readlink "$dest")" = "$native" ]; then continue; fi
+      if [ -e "$dest" ] || [ -L "$dest" ]; then
+        if [ -e "$dest.orig" ] || [ -L "$dest.orig" ]; then
+          echo "Refusing to overwrite an existing backup: $dest.orig" >&2
+          exit 1
+        fi
+        mv "$dest" "$dest.orig"
+      fi
+      ln -s "$native" "$dest"
+    done
+  done
+  shopt -u nullglob
   # Google's Linux NDK binaries are not Android/Termux executables.
   # Native local inference is omitted for this phone-only build.
   args+=("-Pandroid.aapt2FromMavenOverride=$aapt" -PphoneNoNative
@@ -37,6 +70,11 @@ if [ -n "${TERMUX_VERSION:-}" ] || [[ "${PREFIX:-}" == */com.termux/* ]]; then
 else
   args+=(--parallel)
 fi
+# Keep any existing OAuth or other local settings while correcting sdk.dir.
+if [ -f local.properties ]; then
+  sed -i '/^[[:space:]]*sdk\.dir[[:space:]]*=/d' local.properties
+fi
+printf '\nsdk.dir=%s\n' "$ANDROID_HOME" >> local.properties
 bash gradlew "${args[@]}" 2>&1 | tee build-phone.log
 apk=app/build/outputs/apk/release/app-release.apk
 test -s "$apk"

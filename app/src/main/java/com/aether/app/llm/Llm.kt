@@ -249,14 +249,14 @@ object ProviderFactory {
         val reader = launch(Dispatchers.IO) {
             try {
                 val response = kotlinx.coroutines.suspendCancellableCoroutine<Response> { continuation ->
+                    continuation.invokeOnCancellation { call.cancel() }
                     call.enqueue(object : Callback {
                         override fun onFailure(call: Call, e: IOException) {
                             if (continuation.isActive) continuation.resumeWith(Result.failure(e))
                         }
 
                         override fun onResponse(call: Call, response: Response) {
-                            if (continuation.isActive) continuation.resumeWith(Result.success(response))
-                            else response.close()
+                            continuation.resume(response) { _, undelivered, _ -> undelivered.close() }
                         }
                     })
                 }
@@ -295,7 +295,7 @@ object ProviderFactory {
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                close(e)
+                if (call.isCanceled()) close() else close(e)
             }
         }
         awaitClose {

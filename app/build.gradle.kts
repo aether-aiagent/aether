@@ -80,6 +80,9 @@ android {
 
     signingConfigs {
         getByName("debug") {
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
             // Prefer the stable debug key kept in the gitignored signing-keys/
             // folder. AGP's default path is machine-dependent (it resolved to
             // ~/.config/.android on this box and silently generated a fresh

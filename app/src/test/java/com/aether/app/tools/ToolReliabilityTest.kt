@@ -44,6 +44,30 @@ class ToolReliabilityTest {
         error("unreachable")
     }
 
+    @Test fun `read file pages preserve mixed newline counts and strip BOM`() = runBlocking {
+        val file = tmp.root.resolve("page.txt")
+        file.writeText("\uFEFFfirst\r\nsecond\rthird\n\nlast\n")
+        val tool = ReadFileTool()
+        assertEquals("2\tsecond\n3\tthird\n[showing lines 2..3 of 5]",
+            tool.execute(args("path" to file.name, "offset" to 2, "limit" to 2), ctx()).output)
+        assertEquals("1\tfirst\n[showing lines 1..1 of 5]",
+            tool.execute(args("path" to file.name, "limit" to 1), ctx()).output)
+        assertEquals("[offset 6 is beyond end of file: 5 lines]",
+            tool.execute(args("path" to file.name, "offset" to 6), ctx()).output)
+        file.writeText("\uFEFF")
+        assertEquals("(empty file)", tool.execute(args("path" to file.name), ctx()).output)
+    }
+
+    @Test fun `large paged reads keep exact line numbers and total`() = runBlocking {
+        val file = tmp.root.resolve("large.txt")
+        file.bufferedWriter().use { writer ->
+            repeat(50_000) { writer.append("line-").append(it.toString()).append(" ").append("x".repeat(40)).append('\n') }
+        }
+        val output = ReadFileTool().execute(args("path" to file.name, "offset" to 49_999, "limit" to 1), ctx()).output
+        assertTrue(output.startsWith("49999\tline-49998 "))
+        assertTrue(output.endsWith("[showing lines 49999..49999 of 50000]"))
+    }
+
     @Test fun `both edit tools preserve CRLF bytes through the full write path`() = runBlocking {
         val file = tmp.root.resolve("f.txt")
         file.writeText("one\r\ntwo\r\nthree\r\nfour\r\n")

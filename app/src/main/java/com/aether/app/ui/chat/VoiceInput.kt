@@ -111,7 +111,10 @@ class VoiceInputController(
     // -----------------------------------------------------------------------
 
     fun startNativeListening(onResult: (text: String, isFinal: Boolean) -> Unit, silenceTimeoutMs: Long? = null) {
-        if (!isNativeAvailable) return
+        if (!isNativeAvailable) {
+            errorMessage = context.getString(R.string.aether_voice_unavailable)
+            return
+        }
         stopNativeListening()
         errorMessage = null
         nativeHasSpoken = false
@@ -144,12 +147,14 @@ class VoiceInputController(
             recognizer = sr
             sr.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
+                    if (recognizer !== sr) return
                     isListeningInbuilt = true
                 }
 
                 override fun onBeginningOfSpeech() {}
 
                 override fun onRmsChanged(rmsdB: Float) {
+                    if (recognizer !== sr) return
                     rmsDb = rmsdB
                     // SpeechRecognizer rms is dB (typically ~0 silence, >10 speech).
                     if (rmsdB > 8f) {
@@ -161,25 +166,30 @@ class VoiceInputController(
                 override fun onBufferReceived(buffer: ByteArray?) {}
 
                 override fun onEndOfSpeech() {
+                    if (recognizer !== sr) return
                     isListeningInbuilt = false
                 }
 
                 override fun onError(error: Int) {
+                    if (recognizer !== sr) return
                     isListeningInbuilt = false
-                    cleanupNative()
-                }
-
-                override fun onResults(results: Bundle?) {
-                    isListeningInbuilt = false
-                    val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    val text = matches?.firstOrNull()?.trim()
-                    if (!text.isNullOrBlank()) {
-                        onResult(text, true)
+                    if (error !in setOf(SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT, SpeechRecognizer.ERROR_CLIENT)) {
+                        errorMessage = context.getString(R.string.aether_voice_failed)
                     }
                     cleanupNative()
                 }
 
+                override fun onResults(results: Bundle?) {
+                    if (recognizer !== sr) return
+                    isListeningInbuilt = false
+                    val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    val text = matches?.firstOrNull()?.trim()
+                    cleanupNative()
+                    if (!text.isNullOrBlank()) onResult(text, true)
+                }
+
                 override fun onPartialResults(partialResults: Bundle?) {
+                    if (recognizer !== sr) return
                     val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     val text = matches?.firstOrNull()?.trim()
                     if (!text.isNullOrBlank()) {
@@ -189,6 +199,7 @@ class VoiceInputController(
 
                 override fun onEvent(eventType: Int, params: Bundle?) {}
             })
+            isListeningInbuilt = true
             sr.startListening(intent)
             // Client-side silence fallback: many devices ignore the EXTRA_SILENCE*
             // intents, so the recognizer never finishes on its own. Watch rmsDb and
@@ -197,7 +208,7 @@ class VoiceInputController(
                 ?.takeIf { it > 0 }
                 ?.let { timeout ->
                     nativeSilenceJob = scope.launch {
-                        while (isActive && isListeningInbuilt) {
+                        while (isActive && recognizer === sr && isListeningInbuilt) {
                             if (nativeHasSpoken && SystemClock.elapsedRealtime() - nativeLastSpeechTime >= timeout) {
                                 runCatching { recognizer?.stopListening() }
                                 break
@@ -208,6 +219,7 @@ class VoiceInputController(
                 }
         } catch (e: Exception) {
             isListeningInbuilt = false
+            errorMessage = context.getString(R.string.aether_voice_failed)
             cleanupNative()
         }
     }
@@ -230,7 +242,9 @@ class VoiceInputController(
         nativeSilenceJob?.cancel()
         nativeSilenceJob = null
         try {
-            recognizer?.destroy()
+            val old = recognizer
+            recognizer = null
+            old?.destroy()
         } catch (e: Exception) {
             android.util.Log.w("VoiceInput", "recognizer destroy failed: ${e.message}")
         }

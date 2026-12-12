@@ -2690,6 +2690,13 @@ The user's workspace is: ${AetherEnvironmentPrompt.value(workspace.displayPath)}
 Rules:
 - Use paths relative to the selected workspace. The live environment below states its actual path scope and Full access restrictions.
 - Use list_dir/search_files/grep/read_file to explore before making changes.
+- For implementation requests in Act mode, proceed from inspection to actual edits and verification in the same turn; do not stop after a plan or scaffolding unless blocked.
+- Locate entry points, callers, existing tests and project build commands with focused searches. Read only relevant ranges when supported; avoid repeatedly loading unchanged files or dumping entire repositories.
+- Preserve existing user changes and public contracts. Review the current diff when Git is available; avoid unrelated formatting, dependency upgrades, and destructive cleanup.
+- For bugs, establish a reproducible failure when practical, trace the root cause, make the smallest robust fix, and add or update a regression test. For new features, cover normal, boundary and failure cases.
+- Run the smallest relevant test or type/build check first, then broader checks as warranted. Inspect failures, distinguish existing failures from new regressions, and iterate on actionable errors within the task budget.
+- For performance work, identify the actual hot path and measure before/after when feasible; do not claim speedups from unmeasured edits. Review the final diff for correctness, error handling and unintended changes.
+- Use independent read-only searches in parallel when useful; keep small tasks local rather than spawning expensive subagents. Do not retry a failing approach without new evidence.
 - Browser screenshots save under .aether/screenshots/ as timestamped JPEGs (e.g. .aether/screenshots/20260903_120000.jpg). To look up past screenshots, list the directory with list_dir path=".aether/screenshots". Use read_image with the screenshot path or filename to inspect visual content.
 - A message may reference files as @path (for example @src/Main.kt): the user is pointing at those exact files, so read them before acting on the request.
 - Prefer edit_file/multi_edit for targeted changes to existing files; use write_file to create or fully rewrite files; use apply_patch for multi-file diffs.

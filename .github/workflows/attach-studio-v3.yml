@@ -1,34 +1,20 @@
-name: Rename existing Studio release to v3.1 (no build)
+name: Mark v3.1 as release
 on:
   push:
     branches: [improve/cli-performance]
     paths: ['.github/workflows/attach-studio-v3.yml']
 permissions:
-  actions: write
   contents: write
 jobs:
-  rename:
+  publish:
     if: github.repository == 'aether-aiagent/aether' && github.ref == 'refs/heads/improve/cli-performance'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Cancel unnecessary rebuilds
-        run: |
-          for id in 49008514302 49008469362 49008469406; do
-            state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq .status)
-            if [ "$state" != completed ]; then
-              gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$id/cancel" || true
-            fi
-          done
-      - name: Rename published preview without rebuilding or modifying the APK
+      - name: Mark existing v3.1 as a regular release
         run: |
           set -euo pipefail
-          source=studio-preview-57fee099b0b5
-          if gh release view v3.1 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "v3.1 already exists; refusing to overwrite."
-            exit 1
-          fi
-          gh release edit "$source" --repo "$GITHUB_REPOSITORY" --tag v3.1 --target 57fee099b0b585f3a82c1454285dab589c798227 --title "Aether Studio v3.1" --prerelease --notes "Existing verified Studio APK, renamed for distribution as v3.1. No rebuild or binary modification. The APK retains internal versionName 3.0 and versionCode 42; debug signing and application ID are unchanged. Unit tests and compilation passed."
-          gh release view v3.1 --repo "$GITHUB_REPOSITORY" --json url,tagName,name,assets --jq '{url,tagName,name,assets:[.assets[].name]}'
+          gh release edit v3.1 --repo "$GITHUB_REPOSITORY" --prerelease=false --draft=false --latest --title "Aether Studio v3.1"
+          gh release view v3.1 --repo "$GITHUB_REPOSITORY" --json url,name,tagName,isPrerelease,isDraft,assets --jq '{url,name,tagName,isPrerelease,isDraft,assets:[.assets[].name]}'

@@ -78,15 +78,16 @@ internal fun UserBubble(
     imageDir: java.io.File? = null,
     onOpenImage: ((Int) -> Unit)? = null,
     onLongPress: (() -> Unit)? = null,
+    terminalStyle: Boolean = false,
 ) {
     val press = remember { MutableInteractionSource() }
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     val scheme = MaterialTheme.colorScheme
-    val bubbleShape = RoundedCornerShape(18.dp, 18.dp, 5.dp, 18.dp)
+    val bubbleShape = if (terminalStyle) RoundedCornerShape(8.dp) else RoundedCornerShape(18.dp, 18.dp, 5.dp, 18.dp)
     val hasBubble = text.isNotBlank() || fileChips.isNotEmpty() || (images.isNotEmpty() && imageDir == null)
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val bubbleMaxWidth = minOf(560.dp, maxWidth * 0.88f)
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End,
+        val bubbleMaxWidth = if (terminalStyle) maxWidth else minOf(560.dp, maxWidth * 0.88f)
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = if (terminalStyle) Alignment.Start else Alignment.End,
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             // Photos sit above the bubble as their own media block, like a messaging app,
             // instead of stacking full-width rows inside the text bubble.
@@ -100,7 +101,8 @@ internal fun UserBubble(
                 )
             }
             if (hasBubble) Surface(
-                color = scheme.surfaceContainerHigh,
+                color = if (terminalStyle) scheme.surfaceContainerLow else scheme.surfaceContainerHigh,
+                border = if (terminalStyle) BorderStroke(1.dp, scheme.outlineVariant) else null,
                 contentColor = scheme.onSurface,
                 shape = bubbleShape,
                 modifier = Modifier.widthIn(max = bubbleMaxWidth).let { m ->
@@ -130,7 +132,12 @@ internal fun UserBubble(
                         )
                     }
                     if (text.isNotBlank()) {
-                        Text(text, style = MaterialTheme.typography.bodyLarge)
+                        if (terminalStyle) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("❯", color = scheme.primary, fontFamily = AetherMono)
+                                Text(text, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, fontFamily = AetherMono)
+                            }
+                        } else Text(text, style = MaterialTheme.typography.bodyLarge)
                     }
                 }
             }

@@ -1,42 +1,34 @@
-name: Attach Studio APK to v3.0
+name: Rename existing Studio release to v3.1 (no build)
 on:
   push:
     branches: [improve/cli-performance]
     paths: ['.github/workflows/attach-studio-v3.yml']
-  workflow_dispatch:
 permissions:
+  actions: write
   contents: write
-concurrency:
-  group: attach-studio-v3
-  cancel-in-progress: false
 jobs:
-  attach:
+  rename:
     if: github.repository == 'aether-aiagent/aether' && github.ref == 'refs/heads/improve/cli-performance'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
     env:
       GH_TOKEN: ${{ github.token }}
-      SOURCE_TAG: studio-preview-57fee099b0b5
-      TARGET_TAG: v3.0
     steps:
-      - name: Download existing verified APK and attach it to v3.0
-        shell: bash
+      - name: Cancel unnecessary rebuilds
         run: |
-          set -euo pipefail
-          gh release view "$TARGET_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
-          mkdir -p dist
-          gh release download "$SOURCE_TAG" --repo "$GITHUB_REPOSITORY" --pattern Aether-Studio-preview.apk --pattern SHA256SUMS.txt --dir dist
-          cd dist
-          sha256sum -c SHA256SUMS.txt
-          mv SHA256SUMS.txt Aether-Studio-preview.sha256
-          # Never overwrite an existing asset or change the v3.0 tag.
-          for asset in Aether-Studio-preview.apk Aether-Studio-preview.sha256; do
-            if gh release view "$TARGET_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -Fxq "$asset"; then
-              echo "Asset already exists: $asset"
-              gh release download "$TARGET_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --dir existing
-              cmp "$asset" "existing/$asset"
-            else
-              gh release upload "$TARGET_TAG" "$asset" --repo "$GITHUB_REPOSITORY"
+          for id in 49008514302 49008469362 49008469406; do
+            state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq .status)
+            if [ "$state" != completed ]; then
+              gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$id/cancel" || true
             fi
           done
-          gh release view "$TARGET_TAG" --repo "$GITHUB_REPOSITORY" --json url,assets --jq '{url, assets: [.assets[] | {name, url}]}'
+      - name: Rename published preview without rebuilding or modifying the APK
+        run: |
+          set -euo pipefail
+          source=studio-preview-57fee099b0b5
+          if gh release view v3.1 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "v3.1 already exists; refusing to overwrite."
+            exit 1
+          fi
+          gh release edit "$source" --repo "$GITHUB_REPOSITORY" --tag v3.1 --target 57fee099b0b585f3a82c1454285dab589c798227 --title "Aether Studio v3.1" --prerelease --notes "Existing verified Studio APK, renamed for distribution as v3.1. No rebuild or binary modification. The APK retains internal versionName 3.0 and versionCode 42; debug signing and application ID are unchanged. Unit tests and compilation passed."
+          gh release view v3.1 --repo "$GITHUB_REPOSITORY" --json url,tagName,name,assets --jq '{url,tagName,name,assets:[.assets[].name]}'

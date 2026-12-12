@@ -47,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -83,7 +84,7 @@ internal fun LiveModeOverlay(session: LiveModeSession, onClose: () -> Unit) {
                 LiveHeader(ui, onClose)
                 LiveConversation(ui, Modifier.weight(1f))
                 LiveStatus(ui, listener)
-                LiveControls(ui, listener, session)
+                LiveControls(ui, listener, session, onClose)
             }
         }
     }
@@ -186,7 +187,7 @@ private fun statusLabel(ui: LiveUi, hearing: LiveHearing): Int = when (ui.phase)
 }
 
 @Composable
-private fun LiveControls(ui: LiveUi, listener: LiveListener, session: LiveModeSession) {
+private fun LiveControls(ui: LiveUi, listener: LiveListener, session: LiveModeSession, onClose: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 20.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceEvenly) {
         val paused = ui.phase == LivePhase.PAUSED
@@ -199,7 +200,14 @@ private fun LiveControls(ui: LiveUi, listener: LiveListener, session: LiveModeSe
             FilledTonalIconButton(onClick = session::sendPlan, enabled = ui.exchanges.isNotEmpty(), modifier = Modifier.size(56.dp)) {
                 Icon(Icons.Outlined.Send, stringResource(R.string.live_send_plan))
             }
-        } else Spacer(Modifier.size(56.dp))
+        } else {
+            FilledTonalIconButton(onClick = onClose, modifier = Modifier.size(56.dp),
+                colors = androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer)) {
+                Icon(Icons.Filled.Close, stringResource(R.string.live_end))
+            }
+        }
     }
 }
 
@@ -213,10 +221,9 @@ private fun LiveOrb(ui: LiveUi, listener: LiveListener, onTap: () -> Unit) {
         else -> scheme.outline
     }, label = "orbColor")
     val level by animateFloatAsState(if (ui.phase == LivePhase.LISTENING) listener.level else 0f, tween(90), label = "orbLevel")
-    val breathing = rememberInfiniteTransition(label = "orbBreath")
-    val breath by breathing.animateFloat(0.96f, 1.04f,
-        infiniteRepeatable(tween(if (ui.phase == LivePhase.THINKING) 520 else 1_400), RepeatMode.Reverse), label = "breath")
     val busy = ui.phase == LivePhase.THINKING || ui.phase == LivePhase.SPEAKING
+    val breath = if (busy) rememberInfiniteTransition(label = "orbBreath").animateFloat(0.96f, 1.04f,
+        infiniteRepeatable(tween(if (ui.phase == LivePhase.THINKING) 520 else 1_400), RepeatMode.Reverse), label = "breath") else null
     val description = stringResource(when (ui.phase) {
         LivePhase.LISTENING -> R.string.live_pause
         LivePhase.PAUSED -> R.string.live_resume
@@ -225,7 +232,7 @@ private fun LiveOrb(ui: LiveUi, listener: LiveListener, onTap: () -> Unit) {
     Box(Modifier.size(132.dp), contentAlignment = Alignment.Center) {
         Box(Modifier.size(132.dp).scale(0.72f + level * 0.28f).clip(CircleShape).background(color.copy(alpha = 0.18f)))
         Box(
-            Modifier.size(92.dp).scale(if (busy) breath else 1f).clip(CircleShape)
+            Modifier.size(92.dp).then(Modifier.graphicsLayer { val pulse = breath?.value ?: 1f; scaleX = pulse; scaleY = pulse }).clip(CircleShape)
                 .background(Brush.radialGradient(listOf(color.copy(alpha = 0.95f), color.copy(alpha = 0.7f))))
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onTap)
                 .semantics { contentDescription = description },

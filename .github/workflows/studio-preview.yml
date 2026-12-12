@@ -1,13 +1,12 @@
-name: Aether Studio v3.1
+name: Aether Studio preview
 
-# Publish the versioned 3.1 preview from main after tests and APK compilation.
-# Never overwrite an existing versioned release.
+# A release is explicit: this workflow runs when its definition changes on
+# the Studio branch, or when dispatched. No releases from arbitrary PRs.
 on:
   push:
     branches:
-      - main
+      - improve/cli-performance
     paths:
-      - "app/build.gradle.kts"
       - ".github/workflows/studio-preview.yml"
   workflow_dispatch:
 
@@ -15,22 +14,18 @@ permissions:
   contents: read
 
 concurrency:
-  group: aether-studio-v3-1
+  group: aether-studio-preview
   cancel-in-progress: false
 
 jobs:
   verify-and-build:
-    if: github.repository == 'aether-aiagent/aether' && github.ref == 'refs/heads/main'
+    if: github.repository == 'aether-aiagent/aether' && github.ref == 'refs/heads/improve/cli-performance'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Verify release version
-        run: |
-          grep -Eq '^[[:space:]]*versionName = "3\.1"[[:space:]]*$' app/build.gradle.kts
-          grep -Eq '^[[:space:]]*versionCode = 43[[:space:]]*$' app/build.gradle.kts
       - name: Check localization before expensive Android compilation
         run: |
           python3 - <<'PY'
@@ -75,8 +70,8 @@ jobs:
       - name: Stage APK
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/Aether-Studio-v3.1.apk
-          (cd dist && sha256sum Aether-Studio-v3.1.apk > SHA256SUMS.txt)
+          cp app/build/outputs/apk/debug/app-debug.apk dist/Aether-Studio-preview.apk
+          (cd dist && sha256sum Aether-Studio-preview.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v7
         with:
           name: aether-studio-apk
@@ -85,7 +80,7 @@ jobs:
           retention-days: 30
   publish:
     needs: verify-and-build
-    if: github.repository == 'aether-aiagent/aether' && github.ref == 'refs/heads/main'
+    if: github.repository == 'aether-aiagent/aether' && github.ref == 'refs/heads/improve/cli-performance'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -100,12 +95,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="v3.1"
+          tag="studio-preview-${GITHUB_SHA:0:12}"
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Release v3.1 already exists; refusing to overwrite it."
-            exit 1
+            echo "Preview already published for this commit."
+            exit 0
           fi
-          gh release create "$tag" dist/Aether-Studio-v3.1.apk dist/SHA256SUMS.txt \
+          gh release create "$tag" dist/Aether-Studio-preview.apk dist/SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
-            --title "Aether Studio v3.1" \
-            --notes "Aether Studio 3.1 (version code 43). Tested debug build from main. Includes the neutral design, CLI coding interface, free-model discovery, camera capture, voice input and agent library improvements. JVM tests and APK compilation must pass before publishing. Device UI and live provider availability are not verified. Debug signing may differ from existing installations."
+            --title "Aether Studio preview (${GITHUB_SHA:0:12})" \
+            --notes "Tested debug build of the Studio branch. Includes the neutral design, CLI coding interface, free-model discovery, camera capture, voice input and agent library improvements. JVM tests and APK compilation must pass before publishing. Device UI and live provider availability are not verified. Debug signing may differ from existing installations."

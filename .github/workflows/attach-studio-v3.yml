@@ -1,4 +1,4 @@
-name: Mark v3.1 as release
+name: Keep verified phone APK in v3.1
 on:
   push:
     branches: [improve/cli-performance]
@@ -6,15 +6,38 @@ on:
 permissions:
   contents: write
 jobs:
-  publish:
+  cleanup:
     if: github.repository == 'aether-aiagent/aether' && github.ref == 'refs/heads/improve/cli-performance'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
       GH_TOKEN: ${{ github.token }}
+      EXPECTED_SHA: a3f1e56a35480f69ecdc47084ba2292595f768edde88476b2889d70bd9f42f1a
     steps:
-      - name: Mark existing v3.1 as a regular release
+      - name: Verify new APK before removing older builds
+        shell: bash
         run: |
           set -euo pipefail
-          gh release edit v3.1 --repo "$GITHUB_REPOSITORY" --prerelease=false --draft=false --latest --title "Aether Studio v3.1"
-          gh release view v3.1 --repo "$GITHUB_REPOSITORY" --json url,name,tagName,isPrerelease,isDraft,assets --jq '{url,name,tagName,isPrerelease,isDraft,assets:[.assets[].name]}'
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/v3.1" > release.json
+          jq -c '[.assets[] | {id,name,state,size,digest}]' release.json
+          keep=$(jq -r --arg sha "sha256:$EXPECTED_SHA" '[.assets[] | select(.state == "uploaded" and (.name | endswith(".apk")) and .digest == $sha)] | sort_by(.name != "Aether-v3.1.apk") | .[0].id // empty' release.json)
+          if [[ -z "$keep" ]]; then
+            echo "No verified matching APK in v3.1. No assets deleted."
+            exit 0
+          fi
+          keep_name=$(jq -r --argjson id "$keep" '.assets[] | select(.id == $id) | .name' release.json)
+          echo "Keeping verified uploaded APK: $keep_name ($keep)"
+          # Remove only older APK assets and their dedicated checksum files from v3.1.
+          jq -r --argjson id "$keep" '.assets[] | select(.id != $id and (.name | endswith(".apk"))) | [.id,.name] | @tsv' release.json > old.tsv
+          while IFS=$'\t' read -r id name; do
+            [[ -n "$id" ]] || continue
+            echo "Deleting old APK: $name"
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$id"
+            while read -r checksum_id; do
+              [[ -n "$checksum_id" ]] || continue
+              gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$checksum_id"
+            done < <(jq -r --arg name "$name.sha256" '.assets[] | select(.name == $name) | .id' release.json)
+          done < old.tsv
+          printf '%s  %s\n' "$EXPECTED_SHA" "$keep_name" > SHA256SUMS.txt
+          gh release upload v3.1 SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"
+          gh release view v3.1 --repo "$GITHUB_REPOSITORY" --json url,assets --jq '{url,assets:[.assets[].name]}'

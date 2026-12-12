@@ -1,0 +1,83 @@
+name: Aether Studio preview
+
+# A release is explicit: this workflow runs when its definition changes on
+# the Studio branch, or when dispatched. No releases from arbitrary PRs.
+on:
+  push:
+    branches:
+      - improve/cli-performance
+    paths:
+      - ".github/workflows/studio-preview.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aether-studio-preview
+  cancel-in-progress: false
+
+jobs:
+  verify-and-build:
+    if: github.repository == 'aether-aiagent/aether' && github.ref == 'refs/heads/improve/cli-performance'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Install pinned NDK
+        run: "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin/sdkmanager --install 'ndk;27.2.12479018'"
+      - name: Install shader compiler
+        run: sudo apt-get update && sudo apt-get install -y glslc
+      - name: Test and assemble in one Gradle invocation
+        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon --build-cache --parallel --stacktrace
+      - name: Upload unit test report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: studio-test-report
+          path: app/build/reports/tests/testDebugUnitTest
+          if-no-files-found: ignore
+      - name: Stage APK
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/Aether-Studio-preview.apk
+          (cd dist && sha256sum Aether-Studio-preview.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: aether-studio-apk
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
+  publish:
+    needs: verify-and-build
+    if: github.repository == 'aether-aiagent/aether' && github.ref == 'refs/heads/improve/cli-performance'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: aether-studio-apk
+          path: dist
+      - name: Verify release artifact
+        run: cd dist && sha256sum -c SHA256SUMS.txt
+      - name: Publish validated preview to this repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="studio-preview-${GITHUB_SHA:0:12}"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Preview already published for this commit."
+            exit 0
+          fi
+          gh release create "$tag" dist/Aether-Studio-preview.apk dist/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "Aether Studio preview (${GITHUB_SHA:0:12})" \
+            --notes "Tested debug build of the Studio branch. Includes the neutral design, CLI coding interface, free-model discovery, camera capture, voice input and agent library improvements. JVM tests and APK compilation must pass before publishing. Device UI and live provider availability are not verified. Debug signing may differ from existing installations."

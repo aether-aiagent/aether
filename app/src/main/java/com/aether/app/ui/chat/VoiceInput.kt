@@ -1,4 +1,6 @@
 package com.aether.app.ui.chat
+
+import com.aether.app.R
 import android.util.Log
 
 import android.content.Context

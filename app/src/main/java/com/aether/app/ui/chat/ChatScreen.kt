@@ -61,7 +61,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
@@ -82,7 +81,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
@@ -634,7 +632,12 @@ private fun ChatScreenContent(
         onMenu = { showFeatureHub = false; onOpenDrawer() },
         onSettings = { showFeatureHub = false; onOpenSettings() },
         onAgents = { showFeatureHub = false; showChatAgents = true },
-        onDot = { showFeatureHub = false; viewModel.startDotChat(composerValue.text) },
+        onDot = {
+            showFeatureHub = false
+            if (!isDot) viewModel.prepareSectionSwitch(composerValue.text) {
+                onSelectSection(com.aether.app.data.ConversationKind.CODE)
+            }
+        },
         onCode = {
             showFeatureHub = false
             if (isDot) viewModel.prepareSectionSwitch(composerValue.text, onNewChat)
@@ -2207,11 +2210,13 @@ private fun ChatScreenContent(
                                     Box(Modifier.animateItem(fadeInSpec = null, placementSpec = null, fadeOutSpec = null)) {
                                         Column(horizontalAlignment = Alignment.End) {
                                             val goalText = remember(message.text) { com.aether.app.agent.GoalJudge.kickoffGoal(message.text) }
-                                            val (visibleText, fileChips) = FileAttachments.splitForDisplay(
-                                                goalText ?: slashSkillInstruction(UserMessageContent.visibleText(message.text))
-                                                    ?.ifBlank { "/${slashInvokedSkillName(UserMessageContent.visibleText(message.text))}" }
-                                                    ?: UserMessageContent.visibleText(message.text),
-                                            )
+                                            val (visibleText, fileChips) = remember(message.text, goalText) {
+                                                FileAttachments.splitForDisplay(
+                                                    goalText ?: slashSkillInstruction(UserMessageContent.visibleText(message.text))
+                                                        ?.ifBlank { "/${slashInvokedSkillName(UserMessageContent.visibleText(message.text))}" }
+                                                        ?: UserMessageContent.visibleText(message.text),
+                                                )
+                                            }
                                             if (goalText != null) com.aether.app.ui.chat.components.GoalBadge()
                                             slashInvokedSkillName(UserMessageContent.visibleText(message.text))?.let { skillName ->
                                                 SkillUsedBadge(skillName)
@@ -3238,7 +3243,12 @@ private fun ChatScreenContent(
                                 selectSection(com.aether.app.data.ConversationKind.CHAT)
                             }
                         },
-                        onDot = { viewModel.startDotChat(composerValue.text) },
+                        onDot = {
+                            if (!isDot) viewModel.prepareSectionSwitch(composerValue.text) {
+                                sectionFocus.clearFocus(force = true)
+                                selectSection(com.aether.app.data.ConversationKind.CODE)
+                            }
+                        },
                         onMore = { showFeatureHub = true },
                     )
                 }

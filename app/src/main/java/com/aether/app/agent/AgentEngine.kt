@@ -1438,8 +1438,13 @@ class AgentEngine(
     }
 
     private fun toolCallSignature(call: ToolCallData): String {
+        fun canonical(value: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonElement = when (value) {
+            is kotlinx.serialization.json.JsonObject -> kotlinx.serialization.json.JsonObject(value.toSortedMap().mapValues { canonical(it.value) })
+            is kotlinx.serialization.json.JsonArray -> kotlinx.serialization.json.JsonArray(value.map { canonical(it) })
+            else -> value
+        }
         val normalized = runCatching {
-            Json.parseToJsonElement(call.argumentsJson).toString()
+            canonical(Json.parseToJsonElement(call.argumentsJson)).toString()
         }.getOrDefault(call.argumentsJson.trim())
         return "${call.name}:$normalized"
     }

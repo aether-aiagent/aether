@@ -97,9 +97,8 @@ private fun LiveHeader(ui: LiveUi, onClose: () -> Unit) {
         Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.live_title), style = MaterialTheme.typography.titleMedium)
-                ExperimentalTag()
             }
-            if (ui.model.isNotBlank()) Text(ui.model, style = MaterialTheme.typography.bodySmall,
+            if (ui.model.isNotBlank()) Text(com.aether.app.ui.chat.components.compactAgentModelLabel(ui.model), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
@@ -127,7 +126,7 @@ internal fun accessLabel(access: LiveModeAccess): Int = when (access) {
 private fun LiveConversation(ui: LiveUi, modifier: Modifier) {
     val list = rememberLazyListState()
     val count = ui.exchanges.size + if (ui.asking != null) 1 else 0
-    LaunchedEffect(count, ui.streaming.length / 80) { if (count > 0) list.animateScrollToItem(count - 1) }
+    LaunchedEffect(count) { if (count > 0) list.scrollToItem(count - 1) }
     if (count == 0) {
         Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Text(stringResource(R.string.live_empty_hint), style = MaterialTheme.typography.bodyLarge,
@@ -203,8 +202,8 @@ private fun LiveControls(ui: LiveUi, listener: LiveListener, session: LiveModeSe
         } else {
             FilledTonalIconButton(onClick = onClose, modifier = Modifier.size(56.dp),
                 colors = androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.errorContainer,
-                    contentColor = MaterialTheme.colorScheme.onErrorContainer)) {
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError)) {
                 Icon(Icons.Filled.Close, stringResource(R.string.live_end))
             }
         }

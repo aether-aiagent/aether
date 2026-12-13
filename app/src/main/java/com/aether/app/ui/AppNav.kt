@@ -450,7 +450,9 @@ fun AppNav(container: AppContainer) {
         }
         val last = sessions.firstOrNull { sessionKinds[it.id] == kind && it.id !in settings.archivedSessions }
             ?.takeIf { resume }
-        val availablePrevious = previous?.takeIf { route -> sessions.any { "chat/${it.id}" == route && it.id !in settings.archivedSessions } }
+        val availablePrevious = previous?.takeIf { route ->
+            route == "chat?kind=${kind.name}" || sessions.any { "chat/${it.id}" == route && it.id !in settings.archivedSessions }
+        }
         val target = availablePrevious ?: last?.let { "chat/${it.id}" } ?: "chat?kind=${kind.name}"
         nav.navigateToConversation(target)
     }

@@ -98,7 +98,7 @@ internal fun InlineActivityRow(
             infiniteRepeatable(tween(700, easing = LinearEasing), RepeatMode.Reverse), label = "activity icon pulse")
         pulse
     } else null
-    val turn by animateFloatAsState(if (expanded) 180f else 0f, bouncySpec(), label = "activity chevron")
+    val turn by animateFloatAsState(if (expanded) 180f else 0f, tween(if (lite) 0 else 150), label = "activity chevron")
     val status = when (state) {
         WorkState.Failed -> context.getString(R.string.ui_failed_64)
         WorkState.Waiting, WorkState.Running -> context.getString(R.string.chat_working)
@@ -106,11 +106,12 @@ internal fun InlineActivityRow(
     }
     Column(modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(14.dp))
+            Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(16.dp))
+                .background(if (working || expanded) scheme.surfaceContainerLow else androidx.compose.ui.graphics.Color.Transparent)
                 .then(if (content != null) Modifier.clickable(role = Role.Button,
                     onClickLabel = context.getString(if (expanded) R.string.ui_collapse else R.string.ui_expand), onClick = onToggle) else Modifier)
                 .semantics { status?.let { stateDescription = it } }
-                .padding(horizontal = 6.dp, vertical = 6.dp),
+                .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -146,8 +147,8 @@ internal fun InlineActivityRow(
         if (always != null) Column(Modifier.padding(start = 34.dp, top = 2.dp, bottom = 4.dp), content = always)
         if (content != null) AnimatedVisibility(
             expanded,
-            enter = expandVertically(animationSpec = bouncySpec()) + fadeIn(defaultEffectsSpec()),
-            exit = shrinkVertically(animationSpec = expressiveSpatialSpec()) + fadeOut(fastEffectsSpec()),
+            enter = expandVertically(animationSpec = tween(if (lite) 0 else 180)) + fadeIn(tween(if (lite) 0 else 140)),
+            exit = shrinkVertically(animationSpec = tween(if (lite) 0 else 140)) + fadeOut(tween(if (lite) 0 else 100)),
         ) {
             // The guide line is drawn behind the content, not sized from it: asking the content for
             // its intrinsic height crashes as soon as it holds a lazy list (an expanded activity card).

@@ -54,3 +54,41 @@ internal fun DotIdentityBar(workspace: String, busy: Boolean, enabled: Boolean, 
         }
     }
 }
+
+/** Optional starters only fill the composer; no commands run until the user sends. */
+@Composable
+internal fun AetherStartPanel(modifier: Modifier, showStarters: Boolean, onPrefill: (String) -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val ru = context.resources.configuration.locales[0].language == "ru"
+    val scheme = MaterialTheme.colorScheme
+    val starters = if (ru) listOf(
+        "Разобраться в проекте" to "Изучи текущий проект и кратко объясни его структуру и важные проблемы. Пока ничего не меняй.",
+        "Проверить сервер" to "Проверь состояние выбранного сервера или рабочего окружения только командами чтения. Покажи результаты и предложи дальнейшие действия.",
+        "Создать интерфейс" to "Помоги создать интерактивный HTML-интерфейс. Сначала уточни назначение, затем покажи рабочее превью в чате."
+    ) else listOf(
+        "Explore project" to "Inspect the current project and briefly explain its structure and important issues. Do not change files yet.",
+        "Check server" to "Inspect the selected server or workspace with read-only commands. Report results and suggest next steps.",
+        "Create interface" to "Help me create an interactive HTML interface. Clarify its purpose, then show a working preview in chat."
+    )
+    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        if (showStarters) Column(
+            Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(if (ru) "С чего начнём?" else "What shall we work on?",
+                style = MaterialTheme.typography.titleLarge, color = scheme.onSurface)
+            Spacer(Modifier.height(8.dp))
+            starters.forEach { (label, prompt) ->
+                Surface(onClick = { onPrefill(prompt) }, shape = RoundedCornerShape(22.dp),
+                    color = scheme.surfaceContainerHigh, contentColor = scheme.onSurface,
+                    modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.padding(horizontal = 16.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        Icon(Icons.Default.Add, null, Modifier.size(18.dp), tint = scheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+}

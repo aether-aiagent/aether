@@ -862,18 +862,20 @@ private fun CodeBlock(code: String, language: String, copySource: (() -> String)
     // (one Text of 40 lines) until the user asks for the rest.
     val lines = code.lines()
     val live = LocalStreamFade.current
-    val collapsed = !expanded && lines.size > CODE_BLOCK_COLLAPSED_LINES
+    val lite = com.aether.app.ui.theme.LocalLiteEffects.current
+    val lineLimit = if (lite) 20 else CODE_BLOCK_COLLAPSED_LINES
+    val collapsed = !expanded && lines.size > lineLimit
     val shown = if (collapsed) {
-        (if (live) lines.takeLast(CODE_BLOCK_COLLAPSED_LINES) else lines.take(CODE_BLOCK_COLLAPSED_LINES)).joinToString("\n")
+        (if (live) lines.takeLast(lineLimit) else lines.take(lineLimit)).joinToString("\n")
     } else code
-    val hiddenCount = lines.size - CODE_BLOCK_COLLAPSED_LINES
+    val hiddenCount = lines.size - lineLimit
 
     // Highlighting runs on the main thread, so it stays off past a few hundred
     // lines: an expanded multi-thousand-line dump renders plain rather than
     // tokenizing every line to draw it once.
     val lineCache = remember(language, scheme.surface, scheme.onSurface) { CodeLineCache() }
-    val highlighted = remember(shown, language, scheme.surface) {
-        if (lines.size > CODE_BLOCK_HIGHLIGHT_LIMIT) {
+    val highlighted = remember(shown, language, scheme.surface, lite) {
+        if (lines.size > CODE_BLOCK_HIGHLIGHT_LIMIT || (lite && shown.length > 4000)) {
             null
         } else {
             highlightedCode(

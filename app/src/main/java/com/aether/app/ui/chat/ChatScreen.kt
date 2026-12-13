@@ -2079,7 +2079,13 @@ private fun ChatScreenContent(
                                     val emptyHeightPx by remember(listState) { derivedStateOf {
                                         listState.layoutInfo.let { it.viewportSize.height - it.beforeContentPadding - it.afterContentPadding }
                                     } }
-                                    EmptyState(
+                                    if (isDot && state.activeProvider != null) {
+                                        com.aether.app.ui.chat.components.AetherStartPanel(
+                                            modifier = if (emptyHeightPx > 0) Modifier.height(with(density) { emptyHeightPx.toDp() }) else Modifier.fillParentMaxHeight(),
+                                            showStarters = composerText.isBlank(),
+                                            onPrefill = { prefill -> setComposerText(prefill); quoteComposerFocus?.requestFocus(); scheduleKeyboard?.show() },
+                                        )
+                                    } else EmptyState(
                                         // Fade out under the first message instead of vanishing in one frame.
                                         modifier = (if (emptyHeightPx > 0) Modifier.height(with(density) { emptyHeightPx.toDp() })
                                             else Modifier.fillParentMaxHeight()).animateItem(
@@ -2373,7 +2379,7 @@ private fun ChatScreenContent(
                                                     }
                                                 }
                                                 AssistantText(
-                                                    message.text,
+                                                    if (isDot) com.aether.app.core.response.ChatRichResponse.normalize(message.text) else message.text,
                                                     showPreviewChip = isTurnFinal && !isTurnRunning,
                                                     onFollowUp = { action ->
                                                         attachedConceptJson = null
@@ -2711,10 +2717,10 @@ private fun ChatScreenContent(
                                 indexedItem(key = answerKey, contentType = ChatListContentType.AssistantText) {
                                     // Render actual received chunks immediately in both experiences.
                                     val shownText = streaming
-                                    Column(if (state.conversation.isChat) Modifier.keepLiveHeight(!state.streamingCommitted, shownText.length) else Modifier) {
+                                    Column(if (state.conversation.isChat || isDot) Modifier.keepLiveHeight(!state.streamingCommitted, shownText.length) else Modifier) {
                                     AssistantText(
                                         chatImages = responseImages,
-                                        text = if (state.conversation.isChat) com.aether.app.core.response.ChatRichResponse.normalize(shownText, !state.streamingCommitted) else shownText,
+                                        text = if (state.conversation.isChat || isDot) com.aether.app.core.response.ChatRichResponse.normalize(shownText, !state.streamingCommitted) else shownText,
                                         streaming = !state.streamingCommitted,
                                         onOpenUrl = { url ->
                                             webPreviewUrl = url

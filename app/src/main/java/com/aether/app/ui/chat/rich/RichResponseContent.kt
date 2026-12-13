@@ -29,6 +29,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
@@ -66,7 +67,18 @@ internal fun RichResponseContent(text: String, streaming: Boolean, onOpenUrl: ((
                 is RichResponse.Part.Markdown -> SelectionContainer {
                     MarkdownText(part.text, streaming && index == parts.lastIndex, onOpenUrl)
                 }
-                is RichResponse.Part.Content -> ResponseNode(part.node, onOpenUrl, if (streaming) null else onFollowUp)
+                is RichResponse.Part.Content -> {
+                    // Only animate the arrival of a complete visual, never restart on token updates.
+                    val lite = com.aether.app.ui.theme.LocalLiteEffects.current
+                    var entered by remember { mutableStateOf(!streaming || lite) }
+                    LaunchedEffect(Unit) { entered = true }
+                    val opacity by androidx.compose.animation.core.animateFloatAsState(
+                        if (entered || lite) 1f else .72f,
+                        androidx.compose.animation.core.tween(if (lite) 0 else 150), label = "response visual arrival")
+                    Box(Modifier.fillMaxWidth().graphicsLayer { alpha = opacity }) {
+                        ResponseNode(part.node, onOpenUrl, if (streaming) null else onFollowUp)
+                    }
+                }
                 RichResponse.Part.Pending -> Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.width(10.dp)); Text(uiContext.getString(R.string.ui_preparing_visual), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -103,8 +115,8 @@ private fun PendingVisualCard(title: String, loading: String) {
 
 @Composable
 internal fun ResponsePanel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+    Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .65f))) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
     }
 }
@@ -131,7 +143,7 @@ internal fun ResponseNode(node: RichResponse.Node, onOpenUrl: ((String) -> Unit)
             node.children.forEachIndexed { index, child -> key(index) { ResponseNode(child, onOpenUrl, onFollowUp) } }
             if (node.actions.isNotEmpty() && onFollowUp != null) {
                 // Stack at narrow widths and large text rather than squeezing action labels.
-                node.actions.forEach { action -> OutlinedButton(onClick = { onFollowUp(RichResponse.followUp(action.prompt, node.title, RichResponse.describe(node))) }, modifier = Modifier.fillMaxWidth().aetherGlassControl()) { Text(action.label) } }
+                node.actions.forEach { action -> Surface(onClick = { onFollowUp(RichResponse.followUp(action.prompt, node.title, RichResponse.describe(node))) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = colors.surfaceContainerHigh, contentColor = colors.onSurface) { Text(action.label, Modifier.padding(horizontal = 16.dp, vertical = 13.dp), style = MaterialTheme.typography.titleSmall) } }
             }
         }
         is RichResponse.Node.Metrics -> AdaptiveItems(node.items.size) { index ->

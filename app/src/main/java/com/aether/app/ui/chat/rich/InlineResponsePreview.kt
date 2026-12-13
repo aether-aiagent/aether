@@ -35,7 +35,16 @@ import com.aether.app.ui.common.TextButton
 internal fun InlineResponsePreview(node: RichResponse.Node.Preview, onFollowUp: ((RichResponse.FollowUp) -> Unit)?) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     val context = LocalContext.current
-    val dark = MaterialTheme.colorScheme.surface.luminance() < .5f
+    val dark = MaterialTheme.colorScheme.surfaceContainerLow.luminance() < .5f
+    val lite = com.aether.app.ui.theme.LocalLiteEffects.current
+    var loadPreview by rememberSaveable(node) { mutableStateOf(!lite) }
+    if (!loadPreview) {
+        ResponsePanel {
+            Text(node.title, style = MaterialTheme.typography.titleMedium)
+            TextButton(onClick = { loadPreview = true }) { Text(uiContext.getString(R.string.ui_expand_response_preview)) }
+        }
+        return
+    }
     val theme = rememberArtifactTheme()
     val artifact = remember(node) { ChatArtifact.create(node.title, node.html) }
     var height by remember(node) { mutableIntStateOf(220) }
@@ -82,7 +91,7 @@ internal fun InlineResponsePreview(node: RichResponse.Node.Preview, onFollowUp: 
             TextButton(onClick = { expanded = false; follow(RichResponse.followUp("Help me explore this further.", node.title, summary)) }, Modifier.padding(horizontal = 2.dp)) { Text(uiContext.getString(R.string.ui_ask_about_this)) }
         }
     }
-    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface,
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
         Column {
             controls(false)

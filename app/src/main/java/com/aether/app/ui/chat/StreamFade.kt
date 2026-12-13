@@ -23,7 +23,7 @@ import kotlinx.coroutines.flow.first
 /** True inside the live (still streaming) part of an answer. */
 internal val LocalStreamFade = compositionLocalOf { false }
 
-private const val FADE_MS = 260L
+private const val FADE_MS = 140L
 private const val MERGE_MS = 50L
 
 /**
@@ -72,7 +72,7 @@ internal class StreamFadeState {
 /** Null when this text is not live or the user turned animations off. */
 @Composable
 internal fun rememberStreamFade(length: Int): StreamFadeState? {
-    if (!LocalStreamFade.current) return null
+    if (!LocalStreamFade.current || com.aether.app.ui.theme.LocalLiteEffects.current || length > 1400) return null
     val context = LocalContext.current
     val motion = remember(context) {
         android.provider.Settings.Global.getFloat(context.contentResolver,

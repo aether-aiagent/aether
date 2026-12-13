@@ -230,7 +230,7 @@ internal fun AssistantText(
                 CompositionLocalProvider(LocalChatResponseImages provides (chatImages ?: LocalChatResponseImages.current)) {
                     com.aether.app.ui.chat.rich.RichResponseContent(text, streaming, onOpenUrl, onFollowUp)
                 }
-                if (streaming) BlinkingCursor(Modifier.align(Alignment.TopEnd).offset(x = 12.dp))
+                // Text is already revealed as chunks arrive. Avoid a blinking overlay over the response.
             }
 
             if (showPreviewChip && primaryTarget != null && targetLive == true && onOpenUrl != null) {

@@ -156,8 +156,8 @@ internal fun ToolCallCard(
     val images = result?.images?.takeIf { call.name != "read_image" && it.isNotEmpty() }
     InlineActivityRow(
         icon = toolIcon(call.name),
-        title = presentation.title,
-        detail = presentation.detail,
+        title = (if (active) presentation.action else presentation.title).take(100),
+        detail = presentation.detail?.lineSequence()?.firstOrNull()?.take(160),
         detailMono = call.name in shellTools || call.name in pathTools,
         state = state,
         expanded = expanded,

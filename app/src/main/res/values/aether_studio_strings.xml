@@ -34,4 +34,10 @@
     <string name="studio_chat_code_hint">Generate or debug code in chat</string>
     <string name="studio_chat_research">Research</string>
     <string name="studio_chat_research_hint">Use available sources and tools</string>
+    <string name="studio_fix">Fix a bug</string>
+    <string name="studio_fix_hint">Diagnose, correct and verify</string>
+    <string name="studio_tests">Regression tests</string>
+    <string name="studio_tests_hint">Cover edge cases and failures</string>
+    <string name="studio_refactor">Refactor code</string>
+    <string name="studio_refactor_hint">Improve structure without changing behavior</string>
 </resources>

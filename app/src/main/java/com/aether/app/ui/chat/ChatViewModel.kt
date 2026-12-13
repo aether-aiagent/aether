@@ -2153,7 +2153,7 @@ class ChatViewModel(
     }
 
     /** Start a distinct Dot conversation using the existing workspace-bound Code engine. */
-    fun startDotChat(draft: String) {
+    fun startDotChat(draft: String, resumeExisting: Boolean = false) {
         if (!_state.value.conversationReady || _state.value.conversationSaving || startingRun || _state.value.busy) return
         if (pendingAttachments.isNotEmpty() || pendingFileAttachments.isNotEmpty() || _state.value.attachmentImports.isNotEmpty()) {
             _state.update { it.copy(error = c.appContext.getString(R.string.chat_switch_attachments)) }
@@ -2167,6 +2167,17 @@ class ChatViewModel(
                     val sid = ensureSession()
                     val config = com.aether.app.data.ConversationConfig.decode(c.sessions.session(sid)?.conversationJson)
                     c.sessions.saveConversation(sid, config.copy(draftText = draft))
+                }
+                if (resumeExisting) {
+                    val archived = c.settings.settings.first().archivedSessions
+                    val existing = c.sessions.sessions.first().firstOrNull {
+                        it.id !in archived && com.aether.app.data.ConversationConfig.decode(it.conversationJson).isDot
+                    }
+                    if (existing != null) {
+                        c.settings.setLastActiveSessionId(existing.id)
+                        _navEvents.emit(NavEvent.OpenSession(existing.id))
+                        return@launch
+                    }
                 }
                 val workspaceId = sessionId?.let { c.sessions.session(it)?.projectId } ?: c.workspace.currentProjectOnce().id
                 val id = c.sessions.createSession("Aether", workspaceId,

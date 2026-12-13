@@ -147,6 +147,9 @@ private fun slashEntries(state: ChatUiState): List<SlashEntry> {
                 Triple("/chart", R.string.aether_studio_chart, R.string.aether_studio_chart_hint),
                 Triple("/code", R.string.studio_chat_code, R.string.studio_chat_code_hint),
                 Triple("/research", R.string.studio_chat_research, R.string.studio_chat_research_hint),
+                Triple("/fix", R.string.studio_fix, R.string.studio_fix_hint),
+                Triple("/tests", R.string.studio_tests, R.string.studio_tests_hint),
+                Triple("/refactor", R.string.studio_refactor, R.string.studio_refactor_hint),
             )
             visualCommands.forEach { (command, title, hint) ->
                 val name = command.removePrefix("/")

@@ -34,4 +34,10 @@
     <string name="studio_chat_code_hint">Создать или исправить код в чате</string>
     <string name="studio_chat_research">Исследование</string>
     <string name="studio_chat_research_hint">Использовать доступные источники и инструменты</string>
+    <string name="studio_fix">Исправить ошибку</string>
+    <string name="studio_fix_hint">Найти причину, исправить и проверить</string>
+    <string name="studio_tests">Тесты</string>
+    <string name="studio_tests_hint">Проверить граничные случаи и ошибки</string>
+    <string name="studio_refactor">Рефакторинг</string>
+    <string name="studio_refactor_hint">Улучшить структуру без изменения поведения</string>
 </resources>

@@ -634,9 +634,7 @@ private fun ChatScreenContent(
         onAgents = { showFeatureHub = false; showChatAgents = true },
         onDot = {
             showFeatureHub = false
-            if (!isDot) viewModel.prepareSectionSwitch(composerValue.text) {
-                onSelectSection(com.aether.app.data.ConversationKind.CODE)
-            }
+            if (!isDot) viewModel.startDotChat(composerValue.text, resumeExisting = true)
         },
         onCode = {
             showFeatureHub = false
@@ -3244,9 +3242,9 @@ private fun ChatScreenContent(
                             }
                         },
                         onDot = {
-                            if (!isDot) viewModel.prepareSectionSwitch(composerValue.text) {
+                            if (!isDot) {
                                 sectionFocus.clearFocus(force = true)
-                                selectSection(com.aether.app.data.ConversationKind.CODE)
+                                viewModel.startDotChat(composerValue.text, resumeExisting = true)
                             }
                         },
                         onMore = { showFeatureHub = true },

@@ -211,7 +211,7 @@ data class AppSettings(
     val codeRecallChatMemory: Boolean = false,
     /** Device-local section selection, including an empty Chat or Code draft. */
     val lastConversationKind: ConversationKind = ConversationKind.CODE,
-    val showLiveCode: Boolean = true,
+    val showLiveCode: Boolean = false,
     /**
      * A Code question nobody answers continues with its recommended option after five minutes.
      * Off, every question waits for the user, including one already on screen.
@@ -624,7 +624,7 @@ class SettingsRepository(private val context: Context) {
             memoryEntryUnlimited = prefs[Keys.MEMORY_ENTRY_UNLIMITED] ?: false,
             memoryEntryMaxChars = prefs[Keys.MEMORY_ENTRY_MAX_CHARS]?.takeIf { it > 0 } ?: MemoryText.DEFAULT_MAX_ENTRY_CHARS,
             lastConversationKind = ConversationKind.entries.firstOrNull { it.name == prefs[Keys.LAST_CONVERSATION_KIND] } ?: ConversationKind.CODE,
-            showLiveCode = prefs[Keys.SHOW_LIVE_CODE] ?: true,
+            showLiveCode = prefs[Keys.SHOW_LIVE_CODE] ?: false,
             autoContinueQuestions = prefs[Keys.AUTO_CONTINUE_QUESTIONS] ?: true,
             showTodoList = prefs[Keys.SHOW_TODO_LIST] ?: true,
             subagentsEnabled = prefs[Keys.SUBAGENTS_ENABLED] ?: true,

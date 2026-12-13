@@ -362,10 +362,11 @@ internal fun StudioAgentStartPanel(
     )
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Column(
-            Modifier.widthIn(max = 380.dp).fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
+            Modifier.widthIn(max = 380.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            Icon(painterResource(R.drawable.ic_dot_agent), contentDescription = null, modifier = Modifier.size(42.dp), tint = scheme.onSurface)
             Text("Aether", style = MaterialTheme.typography.headlineMedium, color = scheme.onSurface)
             Text(stringResource(R.string.studio_start_subtitle), style = MaterialTheme.typography.bodyMedium,
                 color = scheme.onSurfaceVariant, textAlign = TextAlign.Center)

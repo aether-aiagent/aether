@@ -1,4 +1,0 @@
-#ifndef AETHER_ADB_PAIRING_H
-#define AETHER_ADB_PAIRING_H
-
-#endif

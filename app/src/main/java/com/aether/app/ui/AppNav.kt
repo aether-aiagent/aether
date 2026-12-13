@@ -660,37 +660,12 @@ fun AppNav(container: AppContainer) {
             modifier = Modifier.weight(1f).recordAetherGlassScene(LocalAetherGlassScene.current),
             navController = nav,
             startDestination = startDestination,
-            // Section changes share an expressive fade-through and a short directional move.
-            enterTransition = {
-                val direction = sectionMotion(initialState, targetState)
-                if (direction == 0) fadeIn(tween(220, easing = FastOutSlowInEasing)) +
-                    slideInVertically(tween(240, easing = FastOutSlowInEasing)) { it / 28 }
-                // The new section fades in on top right away while the old one stays solid
-                // underneath, so the window background never shows through mid-switch.
-                else fadeIn(tween(200, easing = FastOutSlowInEasing)) +
-                    androidx.compose.animation.slideInHorizontally(com.aether.app.ui.theme.defaultSpatialSpec()) { it / 14 * direction }
-            },
-            exitTransition = {
-                val direction = sectionMotion(initialState, targetState)
-                if (direction == 0) fadeOut(tween(180, easing = FastOutSlowInEasing))
-                else fadeOut(tween(100, delayMillis = 200)) +
-                    androidx.compose.animation.slideOutHorizontally(com.aether.app.ui.theme.defaultSpatialSpec()) { -it / 24 * direction }
-            },
-            popEnterTransition = {
-                val direction = sectionMotion(initialState, targetState)
-                if (direction == 0) fadeIn(tween(220, easing = FastOutSlowInEasing))
-                // The new section fades in on top right away while the old one stays solid
-                // underneath, so the window background never shows through mid-switch.
-                else fadeIn(tween(200, easing = FastOutSlowInEasing)) +
-                    androidx.compose.animation.slideInHorizontally(com.aether.app.ui.theme.defaultSpatialSpec()) { it / 14 * direction }
-            },
-            popExitTransition = {
-                val direction = sectionMotion(initialState, targetState)
-                if (direction == 0) fadeOut(tween(180, easing = FastOutSlowInEasing)) +
-                    slideOutVertically(tween(200, easing = FastOutSlowInEasing)) { it / 28 }
-                else fadeOut(tween(100, delayMillis = 200)) +
-                    androidx.compose.animation.slideOutHorizontally(com.aether.app.ui.theme.defaultSpatialSpec()) { -it / 24 * direction }
-            },
+            // Phone screens host expensive lazy lists and WebViews. Never compose two destinations
+            // during a transition: the old surface must not overlay the new tab.
+            enterTransition = { androidx.compose.animation.EnterTransition.None },
+            exitTransition = { androidx.compose.animation.ExitTransition.None },
+            popEnterTransition = { androidx.compose.animation.EnterTransition.None },
+            popExitTransition = { androidx.compose.animation.ExitTransition.None },
         ) {
             composable("chat?kind={kind}", arguments = listOf(navArgument("kind") { defaultValue = "CODE" })) { entry ->
                 val kind = runCatching { com.aether.app.data.ConversationKind.valueOf(entry.arguments?.getString("kind").orEmpty()) }

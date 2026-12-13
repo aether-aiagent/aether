@@ -1651,6 +1651,8 @@ private fun ChatScreenContent(
             MainHeader(
                 conversation = state.conversation,
                 modelInComposer = compactAgentChrome,
+                onNewAgentChat = if (isDot) ({ viewModel.startDotChat(composerValue.text) }) else null,
+                newAgentChatEnabled = !state.busy && !state.conversationSaving,
                 sessionTitle = state.sessionTitle,
                 workspaceName = currentProject?.name,
                 workspaceControl = if (compactAgentChrome && showCodeWorkspacePicker) {
@@ -1737,7 +1739,7 @@ private fun ChatScreenContent(
                     pinnedToBottom = false
                 },
             )
-            if (isDot) {
+            if (isDot && desktopLayout) {
                 com.aether.app.ui.chat.components.DotIdentityBar(
                     workspace = currentProject?.name.orEmpty(), busy = state.busy,
                     enabled = !state.busy && !state.conversationSaving,
@@ -2201,19 +2203,8 @@ private fun ChatScreenContent(
                                 if (message.turnId != null && message.turnId == latestUserTurnId) latestTurnStarted = true
                                 val userIndex = nextItemIndex
                                 indexedItem(key = "message-$messageKey-user", contentType = ChatListContentType.User) {
-                                    // A message the user just sent rises out of the composer instead of appearing in place.
-                                    val justSent = message.turnId == latestUserTurnId &&
-                                        (message.createdAt == 0L || System.currentTimeMillis() - message.createdAt < 2_000)
-                                    val rise = remember(messageKey) { androidx.compose.animation.core.Animatable(if (justSent) 0f else 1f) }
-                                    LaunchedEffect(messageKey) { rise.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 360f)) }
-                                    Box(Modifier.animateItem(fadeInSpec = fastEffectsSpec(), placementSpec = null, fadeOutSpec = null).graphicsLayer {
-                                        val p = rise.value
-                                        translationY = (1f - p) * 72.dp.toPx()
-                                        scaleX = 0.92f + 0.08f * p
-                                        scaleY = 0.92f + 0.08f * p
-                                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 1f)
-                                        alpha = (0.3f + 0.7f * p).coerceIn(0f, 1f)
-                                    }) {
+                                    // Stable message position; avoid a spring and a second lazy-list animation.
+                                    Box(Modifier.animateItem(fadeInSpec = null, placementSpec = null, fadeOutSpec = null)) {
                                         Column(horizontalAlignment = Alignment.End) {
                                             val goalText = remember(message.text) { com.aether.app.agent.GoalJudge.kickoffGoal(message.text) }
                                             val (visibleText, fileChips) = FileAttachments.splitForDisplay(
@@ -2234,10 +2225,10 @@ private fun ChatScreenContent(
                                                 imageDir = viewModel.container.images.imagesDir,
                                                 onOpenImage = { index -> imagePreview = message.images to index },
                                                 onLongPress = { actionsMessage = message },
-                                                terminalStyle = !state.conversation.isChat,
+                                                terminalStyle = false,
                                             )
                                             // The latest question gets a visible edit button; long-press still opens every action.
-                                            AnimatedVisibility(state.conversation.isChat && message.turnId == latestUserTurnId && !state.busy,
+                                            AnimatedVisibility(message.turnId == latestUserTurnId && !state.busy,
                                                 enter = fadeIn(fastEffectsSpec()) + scaleIn(initialScale = 0.8f, animationSpec = fastEffectsSpec()),
                                                 exit = fadeOut(fastEffectsSpec())) {
                                                 com.aether.app.ui.common.FilledTonalIconButton(onClick = { viewModel.beginEdit(message) },
@@ -2478,40 +2469,7 @@ private fun ChatScreenContent(
                                                             }
                                                         },
                                                     )
-                                                    if (isTurnFinal && !isTurnRunning) {
-                                                        val duration = turnFirstUserTimes[message.turnId]?.let {
-                                                            message.createdAt - it
-                                                        }
-                                                        val timestamp = message.createdAt.takeIf { it > 0 }?.let {
-                                                            android.text.format.DateFormat.getTimeFormat(toastContext)
-                                                                .format(java.util.Date(it))
-                                                        }
-                                                        val models = turnModels[message.turnId].orEmpty()
-                                                        val label = listOfNotNull(
-                                                            duration?.let { formatDuration(it.coerceAtLeast(0)) },
-                                                            timestamp,
-                                                        ).joinToString(" · ")
-                                                        if (label.isNotBlank() || models.isNotEmpty()) {
-                                                            Spacer(Modifier.weight(1f))
-                                                            // The model sits on its own quieter line, so a long id never squeezes the time.
-                                                            Column(Modifier.weight(1f, fill = false), horizontalAlignment = Alignment.End) {
-                                                                if (label.isNotBlank()) Text(
-                                                                    label,
-                                                                    style = MaterialTheme.typography.labelSmall,
-                                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                                    maxLines = 1,
-                                                                    overflow = TextOverflow.Ellipsis,
-                                                                )
-                                                                if (models.isNotEmpty()) Text(
-                                                                    models.joinToString(", "),
-                                                                    style = MaterialTheme.typography.labelSmall,
-                                                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                                                                    maxLines = 1,
-                                                                    overflow = TextOverflow.MiddleEllipsis,
-                                                                )
-                                                            }
-                                                        }
-                                                    }
+                                                    // Timing and model details remain in ResponseActions, not the message surface.
                                                 }
 
                                             }
@@ -2732,7 +2690,7 @@ private fun ChatScreenContent(
                                 indexedItem(key = answerKey, contentType = ChatListContentType.AssistantText) {
                                     // Render actual received chunks immediately in both experiences.
                                     val shownText = streaming
-                                    Column(if (state.conversation.isChat || isDot) Modifier.keepLiveHeight(!state.streamingCommitted, shownText.length) else Modifier) {
+                                    Column(Modifier.keepLiveHeight(!state.streamingCommitted, shownText.length)) {
                                     AssistantText(
                                         chatImages = responseImages,
                                         text = if (state.conversation.isChat || isDot) com.aether.app.core.response.ChatRichResponse.normalize(shownText, !state.streamingCommitted) else shownText,

@@ -259,7 +259,8 @@ internal fun ProjectNavigationSidebar(
             .focusable().semantics { contentDescription = uiContext.getString(R.string.ui_project_and_chat_sidebar) }) {
         CompositionLocalProvider(LocalAetherGlassBackdrop provides (panelBackdrop ?: LocalAetherGlassBackdrop.current)) {
         BoxWithConstraints(Modifier.fillMaxSize().then(if (fullScreenMenu) Modifier.statusBarsPadding().navigationBarsPadding().imePadding() else Modifier)) {
-            val short = maxHeight < 440.dp
+            val menuHeight = maxHeight
+            val short = menuHeight < 440.dp
             val narrow = maxWidth < 280.dp
             val stackTabs = maxWidth < 180.dp * density.fontScale
             @Composable fun Header() {
@@ -287,7 +288,7 @@ internal fun ProjectNavigationSidebar(
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.End) {
                             ExpressiveIconButton(onClick = onCollapse) { Icon(Icons.AutoMirrored.Outlined.MenuOpen, uiContext.getString(R.string.ui_collapse_sidebar)) }
                         }
-                        if (!short && !searchOpen) Spacer(Modifier.height((maxHeight * .17f).coerceIn(28.dp, 140.dp)))
+                        if (!short && !searchOpen) Spacer(Modifier.height((menuHeight * .17f).coerceIn(28.dp, 140.dp)))
                         MenuNavigationRow(uiContext.getString(R.string.memory_section_chat), Icons.Outlined.Home, chatOnly, sectionSwitchEnabled) { if (chatOnly) onCollapse() else onSelectSection(com.aether.app.data.ConversationKind.CHAT) }
                         MenuNavigationRow(uiContext.getString(R.string.memory_section_code), Icons.Outlined.Code, !chatOnly, sectionSwitchEnabled) { if (!chatOnly) onCollapse() else onSelectSection(com.aether.app.data.ConversationKind.CODE) }
                         MenuNavigationRow(uiContext.getString(R.string.settings_providers_title), Icons.Outlined.Hub, false, true, onProviders)

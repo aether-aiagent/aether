@@ -158,6 +158,12 @@ internal fun MorphingStatusBadge(
     size: Dp = 38.dp,
     showOutcome: Boolean = true,
 ) {
+    if (com.aether.app.ui.theme.LocalLiteEffects.current) {
+        Box(modifier.size(size).background(workContainer(state), CircleShape), contentAlignment = Alignment.Center) {
+            Icon(painter, null, Modifier.size(size * .48f), tint = onWorkContainer(state))
+        }
+        return
+    }
     var from by remember { mutableStateOf(polygonFor(state)) }
     var to by remember { mutableStateOf(polygonFor(state)) }
     val progress = remember { Animatable(1f) }

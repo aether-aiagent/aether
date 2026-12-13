@@ -3236,7 +3236,7 @@ private fun ChatScreenContent(
                                 selectSection(com.aether.app.data.ConversationKind.CHAT)
                             }
                         },
-                        onDot = { if (!isDot) viewModel.startDotChat(composerValue.text) },
+                        onDot = { viewModel.startDotChat(composerValue.text) },
                         onMore = { showFeatureHub = true },
                     )
                 }

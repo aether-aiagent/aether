@@ -6,6 +6,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ConversationConfigTest {
+    @Test fun dotModePersistsWithoutUnlockingOrdinaryChatTools() {
+        val dot = ConversationConfig(kind = ConversationKind.CODE, dotMode = true)
+        val restored = ConversationConfig.decode(ConversationConfig.encode(dot))
+        assertTrue(restored.isDot)
+        assertFalse(restored.isChat)
+        assertNull(restored.allowedTools)
+        val chat = ConversationConfig(kind = ConversationKind.CHAT, dotMode = true)
+        assertFalse(chat.isDot)
+        assertEquals(com.aether.app.core.ChatExperience.tools, chat.allowedTools)
+        assertFalse(ConversationConfig.decode("""{"kind":"CODE"}""").isDot)
+        assertFalse(ConversationConfig.decode("broken").isDot)
+    }
+
     @Test fun globalInstructionsAreInheritedUnlessReplacedAndAreExcludedFromCodeAndUnpersonalizedChat() {
         val chat = ConversationConfig(ConversationKind.CHAT)
         assertEquals("global", chat.effectiveInstructions("global"))

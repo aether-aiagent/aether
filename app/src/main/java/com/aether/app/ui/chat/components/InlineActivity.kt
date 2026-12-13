@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -85,13 +86,14 @@ internal fun InlineActivityRow(
     val context = androidx.compose.ui.platform.LocalContext.current
     val scheme = MaterialTheme.colorScheme
     val working = state == WorkState.Running || state == WorkState.Waiting
+    val lite = com.aether.app.ui.theme.LocalLiteEffects.current
     val tint = when (state) {
         WorkState.Failed -> scheme.error
         WorkState.Waiting -> scheme.tertiary
         WorkState.Running -> scheme.primary
         else -> scheme.onSurfaceVariant
     }
-    val breathe = if (working) {
+    val breathe = if (working && !lite) {
         val pulse = rememberInfiniteTransition(label = "activity icon").animateFloat(0.45f, 1f,
             infiniteRepeatable(tween(700, easing = LinearEasing), RepeatMode.Reverse), label = "activity icon pulse")
         pulse
@@ -104,7 +106,7 @@ internal fun InlineActivityRow(
     }
     Column(modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 40.dp).clip(RoundedCornerShape(12.dp))
+            Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(14.dp))
                 .then(if (content != null) Modifier.clickable(role = Role.Button,
                     onClickLabel = context.getString(if (expanded) R.string.ui_collapse else R.string.ui_expand), onClick = onToggle) else Modifier)
                 .semantics { status?.let { stateDescription = it } }
@@ -119,7 +121,7 @@ internal fun InlineActivityRow(
                     fontFamily = if (detailMono) FontFamily.Monospace else MaterialTheme.typography.bodyMedium.fontFamily,
                 )
                 Box(Modifier.weight(1f, fill = false)) {
-                    if (animateTitle) AnimatedContent(title, transitionSpec = {
+                    if (animateTitle && !lite) AnimatedContent(title, transitionSpec = {
                         (slideInVertically(tween(260)) { it } + fadeIn(tween(220))) togetherWith
                             (slideOutVertically(tween(200)) { -it } + fadeOut(tween(140))) using SizeTransform(clip = true)
                     }, label = "activity title") { text -> InlineTitle(text, working, state, titleStyle) }
@@ -134,6 +136,7 @@ internal fun InlineActivityRow(
             if (count != null && count > 1) Text("$count", style = MaterialTheme.typography.labelSmall,
                 color = scheme.onSurfaceVariant, modifier = Modifier.clip(RoundedCornerShape(50))
                     .background(scheme.surfaceContainerHigh).padding(horizontal = 7.dp, vertical = 2.dp))
+            if (state == WorkState.Done) Icon(Icons.Filled.Check, null, Modifier.size(15.dp), tint = com.aether.app.ui.theme.LocalStatusColors.current.success)
             if (state == WorkState.Failed) Text(context.getString(R.string.ui_failed_64),
                 style = MaterialTheme.typography.labelSmall, color = scheme.error)
             trailing?.invoke()
@@ -165,7 +168,7 @@ internal fun InlineActivityRow(
 
 @Composable
 private fun InlineTitle(text: String, working: Boolean, state: WorkState, style: androidx.compose.ui.text.TextStyle) {
-    if (working) ChatShimmerText(text, running = true, style = style)
+    if (working && !com.aether.app.ui.theme.LocalLiteEffects.current) ChatShimmerText(text, running = true, style = style)
     else Text(text, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis,
         color = if (state == WorkState.Failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
 }

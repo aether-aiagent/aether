@@ -83,7 +83,7 @@ internal fun UserBubble(
     val press = remember { MutableInteractionSource() }
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     val scheme = MaterialTheme.colorScheme
-    val bubbleShape = if (terminalStyle) RoundedCornerShape(8.dp) else RoundedCornerShape(18.dp, 18.dp, 5.dp, 18.dp)
+    val bubbleShape = if (terminalStyle) RoundedCornerShape(8.dp) else RoundedCornerShape(20.dp, 20.dp, 12.dp, 20.dp)
     val hasBubble = text.isNotBlank() || fileChips.isNotEmpty() || (images.isNotEmpty() && imageDir == null)
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
         val bubbleMaxWidth = if (terminalStyle) maxWidth else minOf(560.dp, maxWidth * 0.88f)

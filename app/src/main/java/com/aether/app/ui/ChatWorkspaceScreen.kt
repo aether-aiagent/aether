@@ -52,6 +52,7 @@ fun ChatWorkspaceScreen(
     searchMessageId: String? = null,
     onSelectSection: (com.aether.app.data.ConversationKind) -> Unit = {},
     onNavigateToMessage: (String, String?) -> Unit = { sid, _ -> onNavigateToSession(sid) },
+    onOpenStudioPage: ((String) -> Unit)? = null,
 ) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     val container = viewModel.container
@@ -85,7 +86,7 @@ fun ChatWorkspaceScreen(
 
     if (chatState.conversation.isChat) {
         ChatScreen(viewModel, onOpenDrawer, onOpenFile, onNewChat, onOpenTerminal, onOpenFiles,
-            onOpenSubagent, onOpenSettings, onNavigateToSession, searchMessageId, onSelectSection, onNavigateToMessage)
+            onOpenSubagent, onOpenSettings, onNavigateToSession, searchMessageId, onSelectSection, onNavigateToMessage, onOpenStudioPage)
         return
     }
 
@@ -195,7 +196,8 @@ fun ChatWorkspaceScreen(
                             onOpenSubagent = { guard.navigate { onOpenSubagent(it) } },
                             onOpenSettings = { guard.navigate(onOpenSettings) },
                             onNavigateToSession = { guard.navigate { onNavigateToSession(it) } }, searchMessageId = searchMessageId, onSelectSection = { kind -> guard.navigate { onSelectSection(kind) } },
-                            onNavigateToMessage = { sid, mid -> guard.navigate { onNavigateToMessage(sid, mid) } })
+                            onNavigateToMessage = { sid, mid -> guard.navigate { onNavigateToMessage(sid, mid) } },
+                            onOpenStudioPage = onOpenStudioPage?.let { open -> { page -> guard.navigate { open(page) } } })
                     }, panel = {
                         if (desktop || toolsUsed) Box(Modifier.fillMaxSize()) {
                             if (file != null) WorkspaceEditorScreen(container, file!!, initialLine = line.takeIf { it > 0 }, requestId = fileRequest,

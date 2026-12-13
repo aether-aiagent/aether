@@ -14,5 +14,8 @@ object VisualCommands {
         "/refactor" to "Improve structure while preserving behavior. Inspect callers and tests, make incremental changes and verify them if workspace tools are available. In chat provide a concrete refactoring example.",
         "/chart" to "Create an appropriate interactive native aether-ui chart or a self-contained aether-html chart. Use supplied or verified data only; clearly label illustrative data. Include units and readable labels."
     )
-    fun instruction(command: String): String? = instructions[command.lowercase()]
+    fun instruction(command: String): String? = instructions[command.lowercase()] ?: CodingWorkflows.instruction(command)
+    fun defaultRequest(command: String): String = if (CodingWorkflows.instruction(command) != null)
+        "Use the current project or the code supplied in this chat; do not assume files or execution access. Follow the workflow and report actual findings."
+    else "Choose a useful example."
 }

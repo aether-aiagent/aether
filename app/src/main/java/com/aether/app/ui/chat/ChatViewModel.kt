@@ -109,7 +109,7 @@ data class ChatUiState(
     /** Models that cannot see images get their text instead, so pictures are not blocked. */
     val readImageText: Boolean = true,
     val packageProgress: Map<String, com.aether.app.data.env.PackageInstallStatus> = emptyMap(),
-    val showLiveCode: Boolean = true,
+    val showLiveCode: Boolean = false,
     val showTodoList: Boolean = true,
     val pendingApproval: ApprovalRequest? = null,
     val pendingQuestion: QuestionRequest? = null,
@@ -2154,7 +2154,7 @@ class ChatViewModel(
 
     /** Start a distinct Dot conversation using the existing workspace-bound Code engine. */
     fun startDotChat(draft: String, resumeExisting: Boolean = false) {
-        if (!_state.value.conversationReady || _state.value.conversationSaving || startingRun || _state.value.busy) return
+        if (!_state.value.conversationReady || _state.value.conversationSaving || startingRun || (_state.value.busy && !resumeExisting)) return
         if (pendingAttachments.isNotEmpty() || pendingFileAttachments.isNotEmpty() || _state.value.attachmentImports.isNotEmpty()) {
             _state.update { it.copy(error = c.appContext.getString(R.string.chat_switch_attachments)) }
             return

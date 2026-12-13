@@ -467,6 +467,7 @@ class AgentEngine(
             .effectiveImageFrequency(conversation.imageFrequency, chatImageFrequency) == com.aether.app.data.ImageFrequency.ALWAYS
         val firstChatAnswer = history.count { it.role == Role.USER } <= 1
         var roundsWithoutTodoUpdate = 0
+        var repeatedBlockedRounds = 0
         suspend fun takeSteering(): Boolean {
             val messages = steering?.take().orEmpty()
             for (message in messages) {
@@ -877,6 +878,12 @@ class AgentEngine(
                 val result = results.getValue(call.id)
                 working += toolMessage(call, result).withImagesResolved().let { if (visionAvailable) it else it.withImageText() }
                 emit(AgentEvent.ToolFinished(call.id, result))
+            }
+            val allBlocked = calls.isNotEmpty() && calls.all { results[it.id]?.output?.startsWith("Blocked unchanged retry:") == true }
+            repeatedBlockedRounds = if (allBlocked) repeatedBlockedRounds + 1 else 0
+            if (repeatedBlockedRounds >= 3) {
+                emit(AgentEvent.Error("Stopped repeated identical failed tool calls. Inspect the error, change the request or inputs, and retry."))
+                break
             }
             // Tell the model what the answer still needs before it writes one.
             // These checks used to run only after a finished answer, so a whole

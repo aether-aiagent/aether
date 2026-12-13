@@ -137,6 +137,8 @@ internal fun MainHeader(
     modelInComposer: Boolean = false,
     onNewAgentChat: (() -> Unit)? = null,
     newAgentChatEnabled: Boolean = true,
+    onLive: (() -> Unit)? = null,
+    onOpenWorkflows: (() -> Unit)? = null,
 ) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     var menu by remember { mutableStateOf(false) }
@@ -214,11 +216,18 @@ internal fun MainHeader(
                         SearchDepthControl(searchDepth, onSetSearchDepth, iconOnly = true)
                         Spacer(Modifier.width(2.dp))
                     }
+                    if (onLive != null) androidx.compose.material3.IconButton(onClick = onLive) {
+                        LiveGlyph(color = scheme.onSurface, size = 21.dp)
+                    }
                     Box {
                         ExpressiveIconButton(glassChrome = conversation.isChat, glassDecoration = conversation.isChat, onClick = { menu = true }) {
                             Icon(painterResource(R.drawable.ic_chat_ellipsis_vertical), contentDescription = uiContext.getString(R.string.ui_more_options), modifier = Modifier.size(18.dp))
                         }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            onOpenWorkflows?.let { open -> DropdownMenuItem(
+                                text = { Text(uiContext.getString(R.string.studio_workflows)) },
+                                onClick = { menu = false; open() },
+                            ) }
                             if (!conversation.isChat) {
                                 DropdownMenuItem(
                                     text = { Text(uiContext.getString(R.string.ui_open_navigation)) },

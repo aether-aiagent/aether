@@ -151,7 +151,7 @@ private fun slashEntries(state: ChatUiState): List<SlashEntry> {
                 Triple("/tests", R.string.studio_tests, R.string.studio_tests_hint),
                 Triple("/refactor", R.string.studio_refactor, R.string.studio_refactor_hint),
             )
-            visualCommands.forEach { (command, title, hint) ->
+            (visualCommands + com.aether.app.ui.chat.CodingWorkflows.entries.map { Triple(it.command, it.title, it.hint) }).forEach { (command, title, hint) ->
                 val name = command.removePrefix("/")
                 if (state.conversation.isChat || (state.skills.none { it.enabled && it.name == name } && state.snippets.none { it.name.equals(name, true) }))
                     add(SlashEntry(command, s(title), s(hint), SlashCommands.Kind.VISUAL, Icons.Outlined.AutoAwesome, s(R.string.aether_studio_request)))

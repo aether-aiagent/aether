@@ -205,6 +205,7 @@ internal fun MessageComposer(
     onAskAside: (() -> Unit)? = null,
     /** Opens hands-free Live Mode; null while the experiment is switched off. */
     onLiveMode: (() -> Unit)? = null,
+    onOpenWorkflows: (() -> Unit)? = null,
     /** When true, send `onSilenceDetected` to auto-transcribe an idle locked recording. */
     autoSendEnabled: Boolean = false,
     /** Silence before auto-send in milliseconds (1000..5000, 100ms steps). */
@@ -362,6 +363,7 @@ internal fun MessageComposer(
                 onSchedule = onSchedule,
                 scheduleUnavailableReason = scheduleUnavailableReason,
                 onLiveMode = onLiveMode,
+                onOpenWorkflows = onOpenWorkflows,
                 autoSendEnabled = autoSendEnabled,
                 autoSendShowInPlus = autoSendShowInPlus,
                 onToggleAutoSend = onToggleAutoSend,
@@ -1015,6 +1017,7 @@ private fun ComposerLeadingButton(
     onSchedule: (() -> Unit)?,
     scheduleUnavailableReason: String?,
     onLiveMode: (() -> Unit)?,
+    onOpenWorkflows: (() -> Unit)? = null,
     autoSendEnabled: Boolean = false,
     autoSendShowInPlus: Boolean = true,
     onToggleAutoSend: (() -> Unit)? = null,
@@ -1067,6 +1070,11 @@ private fun ComposerLeadingButton(
                 )
                 androidx.compose.material3.HorizontalDivider()
             }
+            if (onOpenWorkflows != null) DropdownMenuItem(
+                text = { Text(uiContext.getString(R.string.studio_workflows)) },
+                leadingIcon = { Icon(painterResource(R.drawable.ic_chat_plus), null, Modifier.size(18.dp)) },
+                onClick = { expanded = false; onOpenWorkflows() },
+            )
             if (onTakePhoto != null) DropdownMenuItem(
                 text = { Text(uiContext.getString(R.string.aether_take_photo)) },
                 leadingIcon = { Icon(androidx.compose.material.icons.Icons.Outlined.PhotoCamera, null, modifier = Modifier.size(20.dp)) },

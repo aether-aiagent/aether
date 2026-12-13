@@ -165,7 +165,7 @@ object SlashCommands {
         val visualInstruction = VisualCommands.instruction(command)
         if (visualInstruction != null && command.removePrefix("/") !in skillNames &&
             snippetBodies.keys.none { it.equals(command.removePrefix("/"), ignoreCase = true) }) {
-            return Result(Kind.VISUAL, agentText = "$visualInstruction\n\nUser request: ${argument.ifBlank { "Choose a useful example." }}")
+            return Result(Kind.VISUAL, agentText = "$visualInstruction\n\nUser request: ${argument.ifBlank { VisualCommands.defaultRequest(command) }}")
         }
         return when (command) {
             "/clear" -> Result(Kind.CLEAR)

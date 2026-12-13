@@ -702,6 +702,15 @@ fun AppNav(container: AppContainer) {
                         }
                     },
                     onOpenSettings = { nav.navigate("settings") },
+                    onOpenStudioPage = { page ->
+                        val sid = vm.state.value.sessionId.orEmpty()
+                        when (page) {
+                            "projects" -> nav.navigate("work-projects") { launchSingleTop = true }
+                            "tasks" -> nav.navigate("automation") { launchSingleTop = true }
+                            "build" -> nav.navigate("build-test?session=${encode(sid)}&project=") { launchSingleTop = true }
+                            "changes" -> if (sid.isNotBlank()) nav.navigate("changes/${encode(sid)}") { launchSingleTop = true } else nav.navigate("work-projects") { launchSingleTop = true }
+                        }
+                    },
                     onNavigateToSession = { sid ->
                         nav.navigateToConversation("chat/$sid")
                     },
@@ -753,6 +762,15 @@ fun AppNav(container: AppContainer) {
                         }
                     },
                     onOpenSettings = { nav.navigate("settings") },
+                    onOpenStudioPage = { page ->
+                        val sid = vm.state.value.sessionId.orEmpty()
+                        when (page) {
+                            "projects" -> nav.navigate("work-projects") { launchSingleTop = true }
+                            "tasks" -> nav.navigate("automation") { launchSingleTop = true }
+                            "build" -> nav.navigate("build-test?session=${encode(sid)}&project=") { launchSingleTop = true }
+                            "changes" -> if (sid.isNotBlank()) nav.navigate("changes/${encode(sid)}") { launchSingleTop = true } else nav.navigate("work-projects") { launchSingleTop = true }
+                        }
+                    },
                     onNavigateToSession = { sid ->
                         nav.navigateToConversation("chat/$sid")
                     },

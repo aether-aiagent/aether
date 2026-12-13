@@ -209,6 +209,7 @@ fun ChatScreen(
     searchMessageId: String? = null,
     onSelectSection: (com.aether.app.data.ConversationKind) -> Unit = {},
     onNavigateToMessage: (String, String?) -> Unit = { sid, _ -> onNavigateToSession(sid) },
+    onOpenStudioPage: ((String) -> Unit)? = null,
 ) {
     ChatAppearance {
         // Start from the canvas the previous screen was showing; the bare default would paint
@@ -219,7 +220,7 @@ fun ChatScreen(
         val conversation by viewModel.state.collectAsStateWithLifecycle()
         com.aether.app.ui.theme.AetherCanvasBackdrop(appearance.aetherCanvas, conversation.conversation.isChat, Modifier.fillMaxSize()) {
         ChatScreenContent(viewModel, onOpenDrawer, onOpenFile, onNewChat, onOpenTerminal,
-            onOpenFiles, onOpenSubagent, onOpenSettings, onNavigateToSession, searchMessageId, onSelectSection, onNavigateToMessage)
+            onOpenFiles, onOpenSubagent, onOpenSettings, onNavigateToSession, searchMessageId, onSelectSection, onNavigateToMessage, onOpenStudioPage)
         }
     }
 }
@@ -239,6 +240,7 @@ private fun ChatScreenContent(
     searchMessageId: String? = null,
     onSelectSection: (com.aether.app.data.ConversationKind) -> Unit = {},
     onNavigateToMessage: (String, String?) -> Unit = { sid, _ -> onNavigateToSession(sid) },
+    onOpenStudioPage: ((String) -> Unit)? = null,
 ) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     // Lazy list content and its derived lookup maps must use the same snapshot.
@@ -573,6 +575,7 @@ private fun ChatScreenContent(
     var showChatSettings by rememberSaveable(viewModel) { mutableStateOf(false) }
     var showChatAgents by rememberSaveable(viewModel) { mutableStateOf(false) }
     var showFeatureHub by rememberSaveable(viewModel) { mutableStateOf(false) }
+    var showCodingWorkflows by rememberSaveable(viewModel) { mutableStateOf(false) }
     var newAgentId by rememberSaveable(viewModel) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     fun openHistoryMatch(hit: com.aether.app.core.ChatHistoryMatch) {
@@ -621,6 +624,14 @@ private fun ChatScreenContent(
             })
     }
 
+    if (showCodingWorkflows) com.aether.app.ui.chat.components.CodingWorkflowPalette(
+        onDismiss = { showCodingWorkflows = false },
+        onSelect = { command ->
+            val draft = composerValue.text.trim()
+            setComposerText(if (draft.isBlank()) "$command " else "$command $draft")
+            showCodingWorkflows = false
+        },
+    )
     if (showFeatureHub) com.aether.app.ui.chat.components.AetherFeatureHub(
         onDismiss = { showFeatureHub = false },
         onHome = {
@@ -643,6 +654,8 @@ private fun ChatScreenContent(
                 onSelectSection(com.aether.app.data.ConversationKind.CODE)
             }
         },
+        onWorkflows = { showFeatureHub = false; showCodingWorkflows = true },
+        onStudioPage = onOpenStudioPage?.let { open -> { page -> showFeatureHub = false; open(page) } },
         onFiles = { showFeatureHub = false; onOpenFiles() },
         onTerminal = { showFeatureHub = false; onOpenTerminal() },
         onPage = { page ->
@@ -1652,6 +1665,8 @@ private fun ChatScreenContent(
             MainHeader(
                 conversation = state.conversation,
                 modelInComposer = compactAgentChrome,
+                onLive = startLive,
+                onOpenWorkflows = { showCodingWorkflows = true },
                 onNewAgentChat = if (isDot) ({ viewModel.startDotChat(composerValue.text) }) else null,
                 newAgentChatEnabled = !state.busy && !state.conversationSaving,
                 sessionTitle = state.sessionTitle,
@@ -3097,6 +3112,7 @@ private fun ChatScreenContent(
                     onAttachImage = { galleryLauncher.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                     onAttachFile = { fileLauncher.launch("*/*") },
                     onLiveMode = startLive,
+                    onOpenWorkflows = { showCodingWorkflows = true },
                     voiceEngine = state.voiceEngine,
                     groqRecordState = voiceController.groqRecordState,
                     recordingDurationMs = voiceController.recordingDurationMs,

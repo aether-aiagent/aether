@@ -35,10 +35,20 @@ internal fun AetherFeatureHub(
     onFiles: () -> Unit,
     onTerminal: () -> Unit,
     onPage: (SettingsPage) -> Unit,
+    onWorkflows: (() -> Unit)? = null,
+    onStudioPage: ((String) -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     var query by rememberSaveable { mutableStateOf("") }
-    val tiles = listOf(
+    val tiles = buildList {
+        onWorkflows?.let { add(HubTile(stringResource(R.string.studio_workflows), Icons.Outlined.Code, it)) }
+        onStudioPage?.let { open ->
+            add(HubTile(stringResource(R.string.ui_projects), Icons.Outlined.FolderOpen) { open("projects") })
+            add(HubTile(stringResource(R.string.studio_tasks), Icons.Outlined.Notifications) { open("tasks") })
+            add(HubTile(stringResource(R.string.ui_build_test), Icons.Outlined.Build) { open("build") })
+            add(HubTile(stringResource(R.string.studio_project_changes), Icons.Outlined.Code) { open("changes") })
+        }
+        addAll(listOf(
         HubTile("Aether Agent", Icons.Outlined.AutoAwesome, onDot),
         HubTile(stringResource(R.string.memory_section_code), Icons.Outlined.Code, onCode),
         HubTile(stringResource(SettingsPage.WORKSPACE.title), Icons.Outlined.FolderOpen) { onPage(SettingsPage.WORKSPACE) },
@@ -54,7 +64,11 @@ internal fun AetherFeatureHub(
         HubTile(stringResource(SettingsPage.MODELS.title), Icons.Outlined.Tune) { onPage(SettingsPage.MODELS) },
         HubTile(stringResource(SettingsPage.PRIVACY.title), Icons.Outlined.Lock) { onPage(SettingsPage.PRIVACY) },
         HubTile(stringResource(SettingsPage.APPEARANCE.title), Icons.Outlined.Palette) { onPage(SettingsPage.APPEARANCE) },
-    ).filter { it.label.contains(query.trim(), ignoreCase = true) }
+        HubTile(stringResource(SettingsPage.GITHUB.title), Icons.Outlined.Code) { onPage(SettingsPage.GITHUB) },
+        HubTile(stringResource(SettingsPage.SKILLS.title), Icons.Outlined.AutoAwesome) { onPage(SettingsPage.SKILLS) },
+        HubTile(stringResource(SettingsPage.ENVIRONMENT.title), Icons.Outlined.Terminal) { onPage(SettingsPage.ENVIRONMENT) },
+        ))
+    }.filter { it.label.contains(query.trim(), ignoreCase = true) }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Surface(Modifier.fillMaxSize(), color = scheme.surface, contentColor = scheme.onSurface) {
             Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 16.dp)) {

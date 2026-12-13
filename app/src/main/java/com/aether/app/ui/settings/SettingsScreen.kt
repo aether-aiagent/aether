@@ -33,6 +33,9 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -352,11 +355,27 @@ private fun SettingsScreenContent(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
-            AppHeader(
-                title = if (desktop) stringResource(R.string.settings_page_title) else customSection?.name ?: page?.let { stringResource(it.title) }
-                    ?: stringResource(R.string.settings_page_title),
-                onBack = { if (desktop) onBack() else goBack() },
-            )
+            val title = if (desktop) stringResource(R.string.settings_page_title)
+                else customSection?.name ?: page?.let { stringResource(it.title) } ?: stringResource(R.string.settings_page_title)
+            if (desktop) AppHeader(title, onBack = onBack)
+            else Row(
+                Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp).heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    IconButton(onClick = ::goBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.settings_action_back))
+                    }
+                }
+                Text(title, Modifier.weight(1f), textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.titleMedium, maxLines = 2)
+                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    IconButton(onClick = { openPage(SettingsPage.ABOUT) }) {
+                        Icon(Icons.Outlined.Info, stringResource(SettingsPage.ABOUT.title))
+                    }
+                }
+            }
         },
 
     ) { padding ->

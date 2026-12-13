@@ -85,9 +85,9 @@ import com.aether.app.ui.theme.LocalStatusColors
  */
 
 /** Outer corner of a panel or group, and the small corner between two segments of one group. */
-internal val SettingsOuterCorner = 24.dp
-internal val SettingsInnerCorner = 2.dp
-internal val SettingsSegmentGap = 1.dp
+internal val SettingsOuterCorner = 28.dp
+internal val SettingsInnerCorner = 0.dp
+internal val SettingsSegmentGap = 0.dp
 
 /** Rounder than the app scale, so stock cards, dialogs, sheets, menus and fields match the panels. */
 private val SettingsShapes = Shapes(
@@ -206,19 +206,37 @@ internal class SettingsGroupScope {
 @Composable
 internal fun SettingsGroup(modifier: Modifier = Modifier, content: SettingsGroupScope.() -> Unit) {
     val items = SettingsGroupScope().apply(content).items
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(SettingsSegmentGap)) {
-        items.forEachIndexed { index, item ->
-            val interaction = remember { MutableInteractionSource() }
-            val pressedContent = item.pressedContent
-            SettingsSegment(
-                index, items.size, item.modifier, item.onClick, item.selected,
-                color = if (item.color != Color.Unspecified) item.color else MaterialTheme.colorScheme.surfaceContainer,
-                contentColor = item.contentColor, interactionSource = interaction,
-                content = if (pressedContent == null) item.content else ({
+    val scheme = MaterialTheme.colorScheme
+    androidx.compose.material3.Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(SettingsOuterCorner),
+        color = scheme.surfaceContainerHigh,
+        contentColor = scheme.onSurface,
+        border = androidx.compose.foundation.BorderStroke(.75.dp, scheme.outlineVariant),
+    ) {
+        Column {
+            items.forEachIndexed { index, item ->
+                if (index > 0) HorizontalDivider(color = scheme.outlineVariant.copy(alpha = .75f), thickness = .75.dp)
+                val interaction = remember { MutableInteractionSource() }
+                val fill = when {
+                    item.selected -> scheme.secondaryContainer
+                    item.color != Color.Unspecified -> item.color
+                    else -> Color.Transparent
+                }
+                val tint = if (item.contentColor != Color.Unspecified) item.contentColor
+                    else if (item.selected) scheme.onSecondaryContainer else scheme.onSurface
+                val body: @Composable () -> Unit = {
                     val pressed by interaction.collectIsPressedAsState()
-                    pressedContent(pressed)
-                }),
-            )
+                    val custom = item.pressedContent
+                    if (custom != null) custom(pressed) else item.content()
+                }
+                val onClick = item.onClick
+                if (onClick != null) androidx.compose.material3.Surface(onClick = onClick,
+                    modifier = item.modifier.fillMaxWidth(), color = fill, contentColor = tint,
+                    interactionSource = interaction, content = body)
+                else androidx.compose.material3.Surface(modifier = item.modifier.fillMaxWidth(),
+                    color = fill, contentColor = tint, content = body)
+            }
         }
     }
 }

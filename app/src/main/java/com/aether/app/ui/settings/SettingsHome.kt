@@ -7,6 +7,9 @@ import androidx.compose.material.icons.rounded.CloudSync
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyListState
@@ -64,33 +67,13 @@ internal fun SettingsHome(
     val groups = remember(results, query) {
         settingsDisplayGroups(results.filterNot { query.isBlank() && it.page == SettingsPage.LEARN }).entries.toList()
     }
+    Column(modifier.fillMaxSize()) {
     LazyColumn(
-        modifier.motionBlur(state),
+        Modifier.weight(1f).fillMaxWidth(),
         state = state,
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(26.dp),
     ) {
-        item(key = "search") {
-            OutlinedTextField(
-                value = query,
-                onValueChange = onQueryChange,
-                placeholder = { Text(stringResource(R.string.settings_search_placeholder)) },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (query.isNotEmpty()) IconButton(onClick = { onQueryChange("") }) {
-                        Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.settings_search_clear))
-                    }
-                },
-                singleLine = true,
-                shape = CircleShape,
-                colors = OutlinedTextFieldDefaults.colors(
-                    unfocusedContainerColor = colors.surfaceContainerHigh,
-                    focusedContainerColor = colors.surfaceContainerHigh,
-                    unfocusedBorderColor = Color.Transparent,
-                ),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
         // Same footprint as the search field above it, so the two read as a pair.
         if (query.isBlank()) item(key = "add-section") {
             FilledTonalButton(
@@ -117,52 +100,45 @@ internal fun SettingsHome(
         }
         groups.forEachIndexed { groupIndex, (group, entries) ->
             item(key = "group:$group:${entries.first().page}") {
-                SettingsHomeGroup(group, entries, SettingsTone.NEUTRAL, onOpen, Modifier.settingsEntrance(groupIndex + 1))
+                SettingsHomeGroup(group, entries, SettingsTone.NEUTRAL, onOpen, showDetails = query.isNotBlank())
             }
         }
         if (query.isBlank()) item(key = "learn") {
             com.aether.app.ui.learn.LearnEntryCard(onClick = { onOpen(SettingsPage.LEARN, null) })
         }
-        item(key = "end") { Spacer(Modifier.height(12.dp)) }
+        item(key = "end") { Spacer(Modifier.height(8.dp)) }
     }
-}
-
-/** Direct access to real configuration pages; never implies a service is connected. */
-@Composable
-private fun SettingsQuickConnections(onOpen: (SettingsPage, Int?) -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    val pairs = listOf(
-        SettingsPage.MODELS to SettingsPage.LIVE_MODE,
-        SettingsPage.CODING to SettingsPage.WORKSPACE,
-        SettingsPage.AGENT to SettingsPage.VOICE,
-        SettingsPage.PLUGINS to SettingsPage.MCP,
-        SettingsPage.CONNECTED_ACCOUNTS to SettingsPage.GITHUB,
-        SettingsPage.PRIVACY to SettingsPage.APPEARANCE,
-    )
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        for ((left, right) in pairs) {
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                for (page in listOf(left, right)) {
-                    com.aether.app.ui.theme.AetherGlassSurface(
-                        onClick = { onOpen(page, null) },
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                        shape = RoundedCornerShape(26.dp),
-                        color = scheme.surfaceContainerHigh,
-                        contentColor = scheme.onSurface,
-                        border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = .35f)),
-                    ) {
-                        Column(Modifier.padding(16.dp).heightIn(min = 78.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            SettingsPageIcon(page, scheme.primary, Modifier.size(30.dp))
-                            Text(stringResource(page.title), style = MaterialTheme.typography.titleSmall)
-                        }
+    // Search stays within reach while the list scrolls, including with the IME open.
+    androidx.compose.material3.Surface(
+        color = colors.surfaceContainerHigh,
+        shape = RoundedCornerShape(32.dp),
+        border = BorderStroke(0.75.dp, colors.outlineVariant),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+    ) {
+        BasicTextField(
+            value = query, onValueChange = onQueryChange, singleLine = true,
+            textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
+            cursorBrush = SolidColor(colors.primary),
+            decorationBox = { field ->
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Icon(Icons.Rounded.Search, null, Modifier.size(24.dp), tint = colors.onSurfaceVariant)
+                    Box(Modifier.weight(1f)) {
+                        if (query.isEmpty()) Text(stringResource(R.string.settings_search_placeholder), color = colors.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyLarge)
+                        field()
+                    }
+                    if (query.isNotEmpty()) IconButton(onClick = { onQueryChange("") }) {
+                        Icon(Icons.Rounded.Close, stringResource(R.string.settings_search_clear))
                     }
                 }
-            }
-        }
+            },
+        )
+    }
     }
 }
 
-/** One labelled group of the settings home: a heading over a segmented list of pages. */
+/** One continuous rounded panel with flat rows and internal hairlines. */
 @Composable
 private fun SettingsHomeGroup(
     @androidx.annotation.StringRes group: Int,
@@ -170,20 +146,34 @@ private fun SettingsHomeGroup(
     tone: SettingsTone,
     onOpen: (SettingsPage, Int?) -> Unit,
     modifier: Modifier = Modifier,
+    showDetails: Boolean = false,
 ) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (entries.size > 1) SettingsSectionLabel(stringResource(group), top = 0.dp)
-        val titles = entries.map { stringResource(it.title) }
-        val descriptions = entries.map { entry -> entry.description?.let { stringResource(it) } }
-        val paths = entries.map { settingsResultPath(it) }
-        val availability = entries.map { rememberSettingsAvailability(it) }
-        SettingsGroup {
-            entries.forEachIndexed { i, entry ->
-                navItem(
-                    seed = entry.page.ordinal, tone = tone, title = titles[i], subtitle = descriptions[i], path = paths[i],
-                    onClick = { onOpen(entry.page, entry.anchor) },
-                    extra = { SettingsAvailabilityTag(availability[i], Modifier.padding(top = 2.dp)) },
-                ) { tint -> SettingsPageIcon(entry.page, tint, Modifier.size(22.dp)) }
+    val scheme = MaterialTheme.colorScheme
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (showDetails) SettingsSectionLabel(stringResource(group), top = 0.dp)
+        androidx.compose.material3.Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = scheme.surfaceContainerHigh,
+            contentColor = scheme.onSurface,
+            border = BorderStroke(0.75.dp, scheme.outlineVariant),
+        ) {
+            Column {
+                entries.forEachIndexed { index, entry ->
+                    if (index > 0) HorizontalDivider(color = scheme.outlineVariant.copy(alpha = .8f), thickness = 0.75.dp)
+                    Row(Modifier.fillMaxWidth().clickable { onOpen(entry.page, entry.anchor) }
+                        .heightIn(min = 56.dp).padding(horizontal = 18.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(15.dp)) {
+                        SettingsPageIcon(entry.page, scheme.onSurface, Modifier.size(23.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(stringResource(entry.title), style = MaterialTheme.typography.bodyLarge)
+                            if (showDetails) entry.description?.let {
+                                Text(stringResource(it), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                            }
+                        }
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(20.dp), tint = scheme.onSurfaceVariant)
+                    }
+                }
             }
         }
     }

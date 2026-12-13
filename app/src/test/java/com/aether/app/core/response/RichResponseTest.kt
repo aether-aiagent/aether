@@ -6,6 +6,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RichResponseTest {
+    @Test fun `agent reply mixes compact native card and raw HTML preview in order`() {
+        val html = "<div class=\"hx-card\">Aether preview</div>"
+        val source = "Result.\n\n" + fence(card) +
+            "\n\n```aether-html title=\"Preview\"\n" + html + "\n```\n\nNext step."
+        val parts = RichResponse.parse(ChatRichResponse.normalize(source))
+        assertEquals(4, parts.size)
+        assertTrue((parts[1] as RichResponse.Part.Content).node is RichResponse.Node.Card)
+        val preview = (parts[2] as RichResponse.Part.Content).node as RichResponse.Node.Preview
+        assertEquals(html, preview.html)
+        assertTrue((parts[3] as RichResponse.Part.Markdown).text.contains("Next step."))
+        val partial = "```aether-html title=\"Preview\"\n" + html
+        assertTrue(RichResponse.parse(partial, streaming = true).none { it is RichResponse.Part.Content })
+        assertTrue(RichResponse.parse("```html\n" + html + "\n```").single() is RichResponse.Part.Markdown)
+    }
+
     private fun fence(json: String) = "```aether-ui\n$json\n```"
     private val card = """{"type":"card","title":"Recommended approach","text":"Use the supplied data","children":[],"actions":[{"label":"Explain","prompt":"Explain the approach"}]}"""
 

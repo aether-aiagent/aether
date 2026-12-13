@@ -2,6 +2,8 @@ package com.aether.app.ui.chat.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -72,7 +74,7 @@ internal fun AetherStartPanel(modifier: Modifier, showStarters: Boolean, onPrefi
     )
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         if (showStarters) Column(
-            Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(24.dp),
+            Modifier.widthIn(max = 420.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {

@@ -25,4 +25,13 @@ internal object CodingWorkflows {
     )
     private val byCommand = entries.associateBy { it.command }
     fun instruction(command: String): String? = byCommand[command.trim().lowercase(java.util.Locale.ROOT)]?.instruction
+
+    /** Switching workflows preserves the user text without nesting old commands. */
+    fun prefill(command: String, draft: String): String {
+        require(instruction(command) != null)
+        val text = draft.trim()
+        val first = text.takeWhile { !it.isWhitespace() }
+        val argument = if (instruction(first) != null) text.drop(first.length).trimStart() else text
+        return "$command $argument"
+    }
 }

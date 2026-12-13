@@ -184,7 +184,11 @@ internal fun MainHeader(
                         androidx.compose.material3.IconButton(onClick = onNewAgentChat, enabled = newAgentChatEnabled) {
                             Icon(Icons.Filled.Add, contentDescription = uiContext.getString(R.string.settings_telegram_new_chat), modifier = Modifier.size(22.dp))
                         }
-                    } else Spacer(Modifier.size(48.dp))
+                    } else {
+                        ExpressiveIconButton(glassChrome = true, onClick = onOpenDrawer) {
+                            Icon(painterResource(R.drawable.ic_chat_menu), contentDescription = uiContext.getString(R.string.ui_open_navigation), modifier = Modifier.size(18.dp))
+                        }
+                    }
                     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                         if (!conversation.isChat) {
                             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -216,7 +220,8 @@ internal fun MainHeader(
                         SearchDepthControl(searchDepth, onSetSearchDepth, iconOnly = true)
                         Spacer(Modifier.width(2.dp))
                     }
-                    if (onLive != null) androidx.compose.material3.IconButton(onClick = onLive) {
+                    if (onLive != null) androidx.compose.material3.IconButton(onClick = onLive,
+                        modifier = Modifier.semantics { contentDescription = uiContext.getString(R.string.live_title) }) {
                         LiveGlyph(color = scheme.onSurface, size = 21.dp)
                     }
                     Box {

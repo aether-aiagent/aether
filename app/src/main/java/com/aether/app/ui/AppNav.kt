@@ -434,9 +434,9 @@ fun AppNav(container: AppContainer) {
         if (batchBusy) return
         val origin = source?.state?.value
         if (origin != null) {
-            if (kind == origin.conversation.kind) return
+            if (kind == origin.conversation.kind && !origin.conversation.isDot) return
             val here = origin.sessionId?.let { "chat/$it" } ?: "chat?kind=${origin.conversation.kind.name}"
-            if (origin.conversation.kind == com.aether.app.data.ConversationKind.CODE) codeRoute = here else plainRoute = here
+            if (origin.conversation.isChat) plainRoute = here else if (!origin.conversation.isDot) codeRoute = here
         }
         val previous = if (kind == com.aether.app.data.ConversationKind.CODE) codeRoute else plainRoute
         // Chat and Code each start fresh on their first entry in this app session
@@ -448,10 +448,10 @@ fun AppNav(container: AppContainer) {
             com.aether.app.data.ConversationKind.CODE ->
                 settings.codeStart == com.aether.app.data.CodeStartMode.LAST_CODE
         }
-        val last = sessions.firstOrNull { sessionKinds[it.id] == kind && it.id !in settings.archivedSessions }
+        val last = sessions.firstOrNull { sessionKinds[it.id] == kind && it.id !in settings.archivedSessions && !com.aether.app.data.ConversationConfig.decode(it.conversationJson).isDot }
             ?.takeIf { resume }
         val availablePrevious = previous?.takeIf { route ->
-            route == "chat?kind=${kind.name}" || sessions.any { "chat/${it.id}" == route && it.id !in settings.archivedSessions }
+            route == "chat?kind=${kind.name}" || sessions.any { "chat/${it.id}" == route && it.id !in settings.archivedSessions && !com.aether.app.data.ConversationConfig.decode(it.conversationJson).isDot }
         }
         val target = availablePrevious ?: last?.let { "chat/${it.id}" } ?: "chat?kind=${kind.name}"
         nav.navigateToConversation(target)

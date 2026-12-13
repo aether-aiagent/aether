@@ -2123,12 +2123,16 @@ class ChatViewModel(
             _state.update { it.copy(error = c.appContext.getString(R.string.chat_switch_attachments)) }
             return
         }
+        draftSaveJob?.cancel()
         _state.update { it.copy(conversationSaving = true) }
         viewModelScope.launch {
             try {
-                val sid = ensureSession()
-                val config = com.aether.app.data.ConversationConfig.decode(c.sessions.session(sid)?.conversationJson)
-                c.sessions.saveConversation(sid, config.copy(draftText = draft))
+                // Switching tabs from an untouched empty composer should not create a ghost chat.
+                if (sessionId != null || draft.isNotBlank()) {
+                    val sid = ensureSession()
+                    val config = com.aether.app.data.ConversationConfig.decode(c.sessions.session(sid)?.conversationJson)
+                    c.sessions.saveConversation(sid, config.copy(draftText = draft))
+                }
                 onReady()
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) { _state.update { it.copy(error = e.message) } }

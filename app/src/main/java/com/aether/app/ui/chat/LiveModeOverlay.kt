@@ -129,9 +129,14 @@ private fun LiveConversation(ui: LiveUi, modifier: Modifier) {
     LaunchedEffect(count) { if (count > 0) list.scrollToItem(count - 1) }
     if (count == 0) {
         Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Text(stringResource(R.string.live_empty_hint), style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
-                modifier = Modifier.widthIn(max = 320.dp))
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_dot_agent), null,
+                    Modifier.size(58.dp), tint = MaterialTheme.colorScheme.onSurface)
+                Text("Aether", style = MaterialTheme.typography.headlineMedium)
+                Text(stringResource(R.string.live_empty_hint), style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+                    modifier = Modifier.widthIn(max = 320.dp))
+            }
         }
         return
     }
@@ -194,12 +199,13 @@ private fun LiveControls(ui: LiveUi, listener: LiveListener, session: LiveModeSe
             Icon(if (paused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
                 stringResource(if (paused) R.string.live_resume else R.string.live_pause))
         }
-        LiveOrb(ui, listener, onTap = session::interrupt)
+        LiveOrb(ui, listener, onTap = { if (paused) session.resume() else if (ui.phase == LivePhase.LISTENING) session.pause() else session.interrupt() })
         if (ui.access == LiveModeAccess.START_TASKS) {
             FilledTonalIconButton(onClick = session::sendPlan, enabled = ui.exchanges.isNotEmpty(), modifier = Modifier.size(56.dp)) {
                 Icon(Icons.Outlined.Send, stringResource(R.string.live_send_plan))
             }
-        } else {
+        }
+        run {
             FilledTonalIconButton(onClick = onClose, modifier = Modifier.size(56.dp),
                 colors = androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors(
                     containerColor = MaterialTheme.colorScheme.error,

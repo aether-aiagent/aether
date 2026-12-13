@@ -627,8 +627,7 @@ private fun ChatScreenContent(
     if (showCodingWorkflows) com.aether.app.ui.chat.components.CodingWorkflowPalette(
         onDismiss = { showCodingWorkflows = false },
         onSelect = { command ->
-            val draft = composerValue.text.trim()
-            setComposerText(if (draft.isBlank()) "$command " else "$command $draft")
+            setComposerText(CodingWorkflows.prefill(command, composerValue.text))
             showCodingWorkflows = false
         },
     )
@@ -649,8 +648,7 @@ private fun ChatScreenContent(
         },
         onCode = {
             showFeatureHub = false
-            if (isDot) viewModel.prepareSectionSwitch(composerValue.text, onNewChat)
-            else if (state.conversation.isChat) viewModel.prepareSectionSwitch(composerValue.text) {
+            if (isDot || state.conversation.isChat) viewModel.prepareSectionSwitch(composerValue.text) {
                 onSelectSection(com.aether.app.data.ConversationKind.CODE)
             }
         },

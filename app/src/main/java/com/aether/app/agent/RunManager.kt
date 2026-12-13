@@ -1931,8 +1931,8 @@ class RunManager(
         /** Usage rows of side questions; never a real turn, so no main footer picks them up. */
         const val SIDE_TURN_PREFIX = "btw:"
 
-        /** UI refreshes at ~30 fps; network chunks are consumed independently. */
-        private const val STREAM_FLUSH_MS = 16L
+        /** Coalesce model deltas at ~25 fps; network reads and final commit remain independent. */
+        private const val STREAM_FLUSH_MS = 40L
 
         /**
          * The blocking prompts of [state] as answerable notification payloads.

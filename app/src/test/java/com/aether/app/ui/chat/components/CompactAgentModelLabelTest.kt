@@ -9,7 +9,9 @@ class CompactAgentModelLabelTest {
         assertEquals("M3", compactAgentModelLabel("MiniMax/MiniMax-M3-preview"))
         assertEquals("M2.5", compactAgentModelLabel("minimax/minimax-m2.5-highspeed"))
         assertEquals("M3", compactAgentModelLabel("minimax-m3.abc"))
-        assertEquals("gpt-5.4", compactAgentModelLabel("openai/gpt-5.4"))
+        assertEquals("GPT-5.4", compactAgentModelLabel("openai/gpt-5.4"))
+        assertEquals("GPT-6.3 Astra", compactAgentModelLabel("gpt-6.3-astra"))
+        assertEquals("GPT-5 Mini", compactAgentModelLabel("gpt-5-mini"))
         assertEquals("my-minimax-m3", compactAgentModelLabel("my-minimax-m3"))
     }
 }

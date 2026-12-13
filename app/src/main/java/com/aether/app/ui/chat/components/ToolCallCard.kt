@@ -158,7 +158,7 @@ internal fun ToolCallCard(
         icon = toolIcon(call.name),
         title = presentation.title,
         detail = presentation.detail,
-        detailMono = call.name in shellTools || call.name in pathTools,
+        detailMono = false,
         state = state,
         expanded = expanded,
         onToggle = { expanded = !expanded },
@@ -185,7 +185,7 @@ internal fun ToolCallCard(
                     )
                 }
             }
-            command != null -> CodePanel(command, label = call.name, prompt = "$")
+            command != null -> CodePanel(command, label = call.name)
             else -> CodePanel(pretty, label = call.name)
         }
         result?.let {

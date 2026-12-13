@@ -135,6 +135,8 @@ internal fun MainHeader(
     onToggleChatArchive: (() -> Unit)? = null,
     workspaceControl: (@Composable () -> Unit)? = null,
     modelInComposer: Boolean = false,
+    onNewAgentChat: (() -> Unit)? = null,
+    newAgentChatEnabled: Boolean = true,
 ) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     var menu by remember { mutableStateOf(false) }
@@ -175,6 +177,10 @@ internal fun MainHeader(
                     if (conversation.isChat) {
                         ExpressiveIconButton(glassChrome = true, onClick = onOpenDrawer) {
                             Icon(painterResource(R.drawable.ic_chat_menu), contentDescription = uiContext.getString(R.string.ui_open_navigation), modifier = Modifier.size(18.dp))
+                        }
+                    } else if (modelInComposer && onNewAgentChat != null) {
+                        androidx.compose.material3.IconButton(onClick = onNewAgentChat, enabled = newAgentChatEnabled) {
+                            Icon(Icons.Filled.Add, contentDescription = uiContext.getString(R.string.settings_telegram_new_chat), modifier = Modifier.size(22.dp))
                         }
                     } else Spacer(Modifier.size(48.dp))
                     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {

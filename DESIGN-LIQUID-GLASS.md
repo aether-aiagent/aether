@@ -1,8 +1,5 @@
-# Aether Liquid Glass preview
+# Aether — monochrome redesign
 
-Android Jetpack Compose implementation, not a mockup. Uses existing backdrop and device API guards (liquid on API 33+, frosted on 31–32, opaque fallback on older devices). Existing preferences are respected. Settings > Appearance can disable glass. Code and prose render received chunks without artificial word pacing; long live code previews show newest lines. Cache diagnostics moved to response details. The phone dock switches real Chat and Code sections. Agent task progress is computed from actual todo states, with a bounded expandable list. Settings tiles link to real pages.
+Reference: user screenshot of a black canvas, restrained gray composer, compact icon navigation. Studio dark now uses pure black and neutral gray. Glass is restricted to chrome/overlays and softened; content cards stay flat. The standard empty chat is a quiet Aether wordmark; Discord and default suggestion grid are removed. Custom agent starters remain. Mobile composer is two-row, with full-width input above existing actions. Header keeps model, thinking, search and file controls; GitHub remains in the menu. Chat preferences and agents remain available in chat settings and dock. Settings use grouped monochrome rows without duplicate shortcuts. Existing SSH whole-server scope and real-time task/code updates are retained. User-selected custom palettes and wallpapers are not forcibly reset.
 
-## SSH full-server scope
-Create an SSH workspace, authenticate, verify the host fingerprint, then select Whole server / and explicitly acknowledge the wider scope. An existing SSH workspace keeps its selected scope; create a new workspace to change it. With an account authorized for root access, /root and other directories are accessible within remote OS permissions. File-tool paths relative to / are supported, e.g. root/project; shell cwd may be absolute. No local Android root fallback. Preserve command approvals, destructive-command policy, memory limits, transfer limits, and host-key verification. Long commands use existing background jobs. Do not scan or modify unrelated system files. New SSH labels have Russian and English fallback.
-
-No new APK or device verification yet. Preserve previous release and signing key.
+No build or device tests run for this revision. Preserve signing key and existing release.

@@ -204,19 +204,11 @@ internal fun AetherGlassRoot(style: AetherGlassStyle, content: @Composable () ->
     val scene = if (backdrop != null) rememberCaptureScene(demandDriven = true) else null
     val overlay = rememberGlassContentBackdrop(if (style.mode == AetherGlassMode.LIQUID) scene?.background ?: backdrop else backdrop,
         scene, if (style.mode == AetherGlassMode.LIQUID) .26f else 1f)
-    val colors = MaterialTheme.colorScheme
-    val accent = colors.primary
-    val secondary = colors.tertiary
     val surface = style.surface
     Box(Modifier.fillMaxSize()) {
         if (backdrop != null) {
-            Box(Modifier.fillMaxSize().layerBackdrop(backdrop).drawWithCache {
-                val primaryGlow = Brush.radialGradient(listOf(accent.copy(alpha = .12f), Color.Transparent),
-                    center = Offset(size.width * .12f, size.height * .12f), radius = size.maxDimension * .7f)
-                val secondaryGlow = Brush.radialGradient(listOf(secondary.copy(alpha = .07f), Color.Transparent),
-                    center = Offset(size.width * .95f, size.height * .7f), radius = size.maxDimension * .6f)
-                onDrawBehind { drawRect(surface); drawRect(primaryGlow); drawRect(secondaryGlow) }
-            })
+            // Pure canvas: glass samples actual content, not a colored ambient wallpaper.
+            Box(Modifier.fillMaxSize().layerBackdrop(backdrop).background(surface))
         }
         CompositionLocalProvider(LocalAetherGlass provides style,
             LocalAetherGlassBackdrop provides backdrop,
@@ -234,14 +226,14 @@ internal fun Modifier.aetherGlass(color: Color, shape: Shape = RoundedCornerShap
     minimumOpacity: Float = 0f, blurRadius: Dp? = null, exportedBackdrop: LayerBackdrop? = null,
     centerOpacityFloor: Float = 0f): Modifier {
     val style = LocalAetherGlass.current
-    if (style.mode == AetherGlassMode.OFF || backdrop == null) return background(color, shape)
+    if (style.mode == AetherGlassMode.OFF || backdrop == null || (!overlay && exportedBackdrop == null)) return background(color, shape)
     val captureActive = overlay || LocalAetherGlassCaptureActive.current
     val outline = if (shape == RectangleShape) RoundedCornerShape(0.dp) else shape
     val liquid = style.mode == AetherGlassMode.LIQUID
-    val tint = if (color.alpha == 0f) style.surface else color.copy(alpha = 1f)
+    val tint = if (color.alpha == 0f) MaterialTheme.colorScheme.surfaceContainerHigh else color.copy(alpha = 1f)
     // Retain enough of a colored control's fill for its semantic foreground color.
     val colored = kotlin.math.abs(tint.red - tint.green) + kotlin.math.abs(tint.green - tint.blue) > .16f
-    val baseOpacity = if (colored) { if (tint.luminance() < .3f && style.surface.luminance() > .5f) .84f else if (liquid) .48f else .62f } else if (liquid) { if (overlay) .18f else .20f } else .54f
+    val baseOpacity = if (colored) { if (tint.luminance() < .3f && style.surface.luminance() > .5f) .84f else if (liquid) .48f else .62f } else if (liquid) .68f else .78f
     val opacity = ((if (liquid) liquidGlassOpacity(baseOpacity, style.transparency) else baseOpacity) * (if (color.alpha > 0f) color.alpha else 1f)).coerceAtLeast(minimumOpacity)
     val centerOpacity = liquidGlassOpacity(.14f, style.transparency).coerceAtLeast(centerOpacityFloor)
     return then(GlassCaptureElement(backdrop, captureActive)).then(remember(backdrop, outline, liquid, tint, colored, opacity, centerOpacity, centerOpacityFloor,
@@ -250,7 +242,7 @@ internal fun Modifier.aetherGlass(color: Color, shape: Shape = RoundedCornerShap
         val centerTint = Brush.verticalGradient(
             0f to tint.copy(alpha = 0f), (if (centerOpacityFloor > 0f) .06f else .22f) to tint.copy(alpha = centerOpacity),
             (if (centerOpacityFloor > 0f) .94f else .78f) to tint.copy(alpha = centerOpacity), 1f to tint.copy(alpha = 0f))
-        val gloss = Brush.verticalGradient(0f to Color.White.copy(alpha = .10f),
+        val gloss = Brush.verticalGradient(0f to Color.White.copy(alpha = .035f),
             .3f to Color.Transparent, .7f to Color.Transparent, 1f to Color.Black.copy(alpha = .06f))
         Modifier.drawBackdrop(
             backdrop = backdrop,
@@ -259,11 +251,11 @@ internal fun Modifier.aetherGlass(color: Color, shape: Shape = RoundedCornerShap
             effects = {
                 blur((blurRadius ?: if (liquid) 8.dp else 20.dp).toPx())
                 if (liquid && outline is CornerBasedShape) {
-                    lens(minOf((if (overlay) 20.dp else 16.dp).toPx(), size.minDimension * .35f),
-                        minOf(32.dp.toPx(), size.minDimension * .65f), depthEffect = true, chromaticAberration = false)
+                    lens(minOf((if (overlay) 7.dp else 5.dp).toPx(), size.minDimension * .35f),
+                        minOf(14.dp.toPx(), size.minDimension * .35f), depthEffect = true, chromaticAberration = false)
                 }
             },
-            highlight = { Highlight(width = if (liquid) 1.dp else .75f.dp, alpha = if (liquid) .85f else .3f,
+            highlight = { Highlight(width = .5.dp, alpha = if (liquid) .22f else .12f,
                 style = if (outline is CornerBasedShape) HighlightStyle.Default() else HighlightStyle.Plain()) },
             shadow = if (overlay) { { Shadow(radius = 12.dp, color = Color.Black.copy(alpha = .16f)) } } else null,
             onDrawSurface = {

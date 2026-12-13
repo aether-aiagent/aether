@@ -101,9 +101,9 @@ internal fun UserBubble(
                 )
             }
             if (hasBubble) Surface(
-                color = if (terminalStyle) scheme.surfaceContainerLow else scheme.primaryContainer,
+                color = if (terminalStyle) scheme.surfaceContainerLow else scheme.surfaceContainerHigh,
                 border = if (terminalStyle) BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = .45f)) else null,
-                contentColor = if (terminalStyle) scheme.onSurface else scheme.onPrimaryContainer,
+                contentColor = scheme.onSurface,
                 shape = bubbleShape,
                 modifier = Modifier.widthIn(max = bubbleMaxWidth).let { m ->
                     if (onLongPress != null) {

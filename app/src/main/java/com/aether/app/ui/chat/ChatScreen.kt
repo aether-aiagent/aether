@@ -1716,58 +1716,7 @@ private fun ChatScreenContent(
                 }
                 androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
-            if (state.conversation.isChat && !showChatStartControls && !state.messages.isEmpty()) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    com.aether.app.ui.chat.components.ChatAgentDropdown(
-                        selected = state.conversation.agent,
-                        agents = globalSettings.chatAgents,
-                        enabled = !state.busy && !state.conversationSaving,
-                        onSelect = ::chooseChatAgent,
-                        onCreate = { newAgentId = java.util.UUID.randomUUID().toString() },
-                        onManage = { showChatAgents = true },
-                        modifier = Modifier.weight(1f),
-                    )
-                    androidx.compose.material3.OutlinedButton(
-                        onClick = {
-                            if (startLive != null) startLive()
-                            else {
-                                viewModel.container.pendingSettingsScroll.value = "live-mode"
-                                onOpenSettings()
-                            }
-                        },
-                        enabled = !state.busy,
-                    ) {
-                        Text(uiContext.getString(R.string.live_start), maxLines = 1,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                    }
-                }
-            }
-            if (showChatStartControls) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically) {
-                    com.aether.app.ui.chat.components.ChatPersonalizationDropdown(
-                        personalized = state.conversation.personalizationEnabled,
-                        enabled = !state.conversationSaving,
-                        modifier = if (state.conversation.agent != null) Modifier.weight(1f) else Modifier.fillMaxWidth(),
-                        onSelect = { enabled ->
-                            viewModel.setChatSettings(state.conversation.instructions, enabled, state.conversation.imageFrequency)
-                        },
-                    )
-                    state.conversation.agent?.let { agent ->
-                        com.aether.app.ui.chat.components.ChatAgentDropdown(
-                            selected = agent, agents = globalSettings.chatAgents,
-                            enabled = !state.busy && !state.conversationSaving,
-                            onSelect = ::chooseChatAgent,
-                            onCreate = { newAgentId = java.util.UUID.randomUUID().toString() },
-                            onManage = { showChatAgents = true }, modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-            }
+            // Chat preferences and agents remain available from the chat settings and dock.
             if (showCodeWorkspacePicker) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically) {

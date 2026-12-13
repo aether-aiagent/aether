@@ -91,9 +91,6 @@ internal fun SettingsHome(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        if (query.isBlank()) item(key = "quick-connections") {
-            SettingsQuickConnections(onOpen)
-        }
         // Same footprint as the search field above it, so the two read as a pair.
         if (query.isBlank()) item(key = "add-section") {
             FilledTonalButton(
@@ -120,7 +117,7 @@ internal fun SettingsHome(
         }
         groups.forEachIndexed { groupIndex, (group, entries) ->
             item(key = "group:$group:${entries.first().page}") {
-                SettingsHomeGroup(group, entries, SettingsTone.entries[groupIndex % 3], onOpen, Modifier.settingsEntrance(groupIndex + 1))
+                SettingsHomeGroup(group, entries, SettingsTone.NEUTRAL, onOpen, Modifier.settingsEntrance(groupIndex + 1))
             }
         }
         if (query.isBlank()) item(key = "learn") {

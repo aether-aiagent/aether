@@ -85,8 +85,8 @@ import com.aether.app.ui.theme.LocalStatusColors
  */
 
 /** Outer corner of a panel or group, and the small corner between two segments of one group. */
-internal val SettingsOuterCorner = 28.dp
-internal val SettingsInnerCorner = 10.dp
+internal val SettingsOuterCorner = 24.dp
+internal val SettingsInnerCorner = 2.dp
 internal val SettingsSegmentGap = 1.dp
 
 /** Rounder than the app scale, so stock cards, dialogs, sheets, menus and fields match the panels. */
@@ -247,12 +247,8 @@ internal fun SettingsIconBadge(
     content: @Composable (tint: Color) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val (fill, tint) = when (tone) {
-        SettingsTone.PRIMARY -> scheme.primaryContainer to scheme.onPrimaryContainer
-        SettingsTone.SECONDARY -> scheme.secondaryContainer to scheme.onSecondaryContainer
-        SettingsTone.TERTIARY -> scheme.tertiaryContainer to scheme.onTertiaryContainer
-        SettingsTone.NEUTRAL -> scheme.surfaceContainerHighest to scheme.onSurfaceVariant
-    }
+    val fill = scheme.surfaceContainerHighest
+    val tint = scheme.onSurface
     Box(modifier.size(size).background(fill, shape), contentAlignment = Alignment.Center) { content(tint) }
 }
 

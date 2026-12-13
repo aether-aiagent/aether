@@ -194,13 +194,9 @@ internal fun MainHeader(
                             tint = scheme.onSurfaceVariant,
                         )
                     }
-                    if (!conversation.isChat) ExpressiveIconButton(glassChrome = true, onClick = onOpenGitHub, enabled = canOpenGitHub) {
-                        Icon(painterResource(R.drawable.ic_github), contentDescription = uiContext.getString(R.string.ui_open_github),
-                            modifier = Modifier.size(18.dp))
-                    }
                     if (conversation.isChat) {
                         if (glass) Spacer(Modifier.width(4.dp))
-                        SearchDepthControl(searchDepth, onSetSearchDepth)
+                        SearchDepthControl(searchDepth, onSetSearchDepth, iconOnly = true)
                         Spacer(Modifier.width(2.dp))
                     }
                     Box {
@@ -503,15 +499,14 @@ private fun HeaderModelPicker(label: String, onPickModel: () -> Unit, modifier: 
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     Row(
         modifier.then(if (compact) Modifier.widthIn(max = 136.dp).semantics { contentDescription = label } else Modifier)
-            .then(if (LocalAetherGlass.current.mode != AetherGlassMode.OFF)
-                Modifier.aetherGlassChrome(Color.Transparent, RoundedCornerShape(50)) else Modifier)
+            
             .clip(if (LocalAetherGlass.current.mode != AetherGlassMode.OFF) RoundedCornerShape(50) else RoundedCornerShape(10.dp)).clickable(onClick = onPickModel)
             .heightIn(min = if (LocalAetherGlass.current.mode != AetherGlassMode.OFF) 40.dp else 36.dp).padding(horizontal = 6.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f, fill = false)) {
             Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurface)
             scopeLabel?.let { Text(it, style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary) }
@@ -549,6 +544,7 @@ private fun ChatOrganizationMenuItems(
 private fun SearchDepthControl(
     depth: com.aether.app.data.SearchDepth,
     onSet: (com.aether.app.data.SearchDepth) -> Unit,
+    iconOnly: Boolean = false,
 ) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     val scheme = MaterialTheme.colorScheme
@@ -557,7 +553,7 @@ private fun SearchDepthControl(
     val label = uiContext.getString(searchDepthShort(depth))
     Box {
         Surface(
-            chrome = true,
+            chrome = false,
             shape = RoundedCornerShape(50),
             color = if (LocalAetherGlass.current.mode != AetherGlassMode.OFF) Color.Transparent else if (neutral) scheme.surfaceContainerHigh else scheme.primaryContainer,
             contentColor = if (LocalAetherGlass.current.mode != AetherGlassMode.OFF) scheme.onSurface else if (neutral) scheme.onSurfaceVariant else scheme.primary,
@@ -571,8 +567,10 @@ private fun SearchDepthControl(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Icons.Outlined.TravelExplore, contentDescription = null, modifier = Modifier.size(if (LocalAetherGlass.current.mode != AetherGlassMode.OFF) 18.dp else 15.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(label, style = if (LocalAetherGlass.current.mode != AetherGlassMode.OFF) MaterialTheme.typography.labelLarge else MaterialTheme.typography.labelSmall, maxLines = 1)
+                if (!iconOnly) {
+                    Spacer(Modifier.width(4.dp))
+                    Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                }
             }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -664,7 +662,7 @@ internal fun HeaderThinkingControl(
             contentAlignment = Alignment.Center,
         ) {
             Surface(
-                chrome = true,
+                chrome = false,
                 shape = RoundedCornerShape(if (LocalAetherGlass.current.mode != AetherGlassMode.OFF) 100.dp else 8.dp),
                 color = if (LocalAetherGlass.current.mode != AetherGlassMode.OFF) Color.Transparent else if (thinkingOn) scheme.primaryContainer else scheme.surfaceContainerHigh,
                 contentColor = if (LocalAetherGlass.current.mode != AetherGlassMode.OFF) scheme.onSurface else if (thinkingOn) scheme.primary else scheme.onSurfaceVariant,

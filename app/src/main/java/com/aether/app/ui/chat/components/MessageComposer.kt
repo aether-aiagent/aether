@@ -414,7 +414,7 @@ internal fun MessageComposer(
                         Spacer(Modifier.width(6.dp))
                     }
 
-                    if (!chatOnly) {
+                    if (!chatOnly && desktop) {
                         Text(
                             text = "❯",
                             style = MaterialTheme.typography.titleMedium,
@@ -423,7 +423,7 @@ internal fun MessageComposer(
                         )
                     }
                     val inputTextStyle = MaterialTheme.typography.bodyLarge.copy(
-                        fontFamily = if (chatOnly) MaterialTheme.typography.bodyLarge.fontFamily
+                        fontFamily = if (chatOnly || !desktop) MaterialTheme.typography.bodyLarge.fontFamily
                             else androidx.compose.ui.text.font.FontFamily.Monospace,
                         color = MaterialTheme.colorScheme.onSurface,
                         platformStyle = PlatformTextStyle(includeFontPadding = false),
@@ -661,6 +661,8 @@ internal fun MessageComposer(
             animationSpec = expressiveSpatialSpec(), alignment = Alignment.BottomCenter,
         )) {
             if (!isGroqActive) attachments()
+            val stackedInput = !desktop && !isGroqActive
+            if (stackedInput) Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp)) { field() }
             Row(
                 Modifier.fillMaxWidth().heightIn(min = if (isGroqActive) 64.dp else 0.dp).padding(horizontal = 4.dp,
                     vertical = if (isGroqActive || focused && !desktop && LocalAetherGlass.current.mode == AetherGlassMode.OFF) 8.dp else 4.dp),
@@ -670,7 +672,7 @@ internal fun MessageComposer(
                 if (!chatOnly && !isGroqActive) permissionControl?.let { control ->
                     Box(Modifier.width(48.dp), contentAlignment = Alignment.Center) { control() }
                 }
-                field()
+                if (stackedInput) Spacer(Modifier.weight(1f)) else field()
                 // The held mic retains its node and position until release or lock.
                 Box(Modifier.width(voiceSlotWidth.coerceAtLeast(0.dp)), contentAlignment = Alignment.Center) {
                     // Expose a touch target only after the slot has fully reopened.
@@ -712,12 +714,12 @@ internal fun MessageComposer(
         val expanded = focused && !isGroqActive
         val inset by animateDpAsState(if (glass) 16.dp else 12.dp,
             expressiveSpatialSpec(), label = "composerInset")
-        val pillCorner by animateDpAsState(if (glass || isGroqActive) 32.dp else 28.dp,
+        val pillCorner by animateDpAsState(if (isGroqActive) 30.dp else 26.dp,
             expressiveSpatialSpec(), label = "composerCorner")
         val elevation by animateDpAsState(if (expanded && !glass) 2.dp else 0.dp,
             expressiveSpatialSpec(), label = "composerElevation")
         val outline by animateColorAsState(when {
-            glass -> if (expanded) scheme.primary.copy(alpha = .18f) else Color.Transparent
+            glass -> scheme.outlineVariant.copy(alpha = if (expanded) .9f else .55f)
             isGroqActive -> Color.Transparent
             expanded -> scheme.primary.copy(alpha = .55f)
             else -> scheme.outlineVariant.copy(alpha = .55f)
@@ -725,8 +727,8 @@ internal fun MessageComposer(
         Column(modifier.fillMaxWidth().padding(horizontal = inset, vertical = 8.dp * com.aether.app.ui.theme.LocalChatLayout.current.density.scale)
             .testTag("message-composer")
             .shadow(elevation, RoundedCornerShape(pillCorner), clip = false)
-            .aetherGlassChrome(if (glass) Color.Transparent else if (isGroqActive) scheme.surfaceContainer else scheme.surfaceContainerLow,
-                RoundedCornerShape(pillCorner), centerOpacityFloor = if (glass) .52f else 0f)
+            .aetherGlassChrome(scheme.surfaceContainerHigh,
+                RoundedCornerShape(pillCorner), centerOpacityFloor = if (glass) .76f else 0f)
             .border(1.dp, outline, RoundedCornerShape(pillCorner))) { recorderContent() }
     } else {
         Column(modifier.fillMaxWidth()

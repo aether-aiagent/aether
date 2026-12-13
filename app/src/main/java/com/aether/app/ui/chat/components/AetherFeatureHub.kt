@@ -26,6 +26,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -40,6 +42,7 @@ private data class HubTile(val label: String, val icon: ImageVector, val tint: C
 @Composable
 internal fun AetherFeatureHub(
     onDismiss: () -> Unit,
+    onHome: () -> Unit,
     onMenu: () -> Unit,
     onSettings: () -> Unit,
     onAgents: () -> Unit,
@@ -50,6 +53,7 @@ internal fun AetherFeatureHub(
 ) {
     val scheme = MaterialTheme.colorScheme
     var query by rememberSaveable { mutableStateOf("") }
+    val searchLabel = stringResource(R.string.settings_search_placeholder)
     val tiles = listOf(
         HubTile(stringResource(SettingsPage.WORKSPACE.title), Icons.Outlined.FolderOpen, Color(0xFFFFC56B)) { onPage(SettingsPage.WORKSPACE) },
         HubTile(stringResource(R.string.ui_workspace_files), Icons.Outlined.Folder, Color(0xFF66C7F5), onFiles),
@@ -87,6 +91,7 @@ internal fun AetherFeatureHub(
                     BasicTextField(query, { query = it }, singleLine = true,
                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface),
                         cursorBrush = SolidColor(scheme.primary),
+                        modifier = Modifier.semantics { contentDescription = searchLabel },
                         decorationBox = { field ->
                             Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -102,9 +107,10 @@ internal fun AetherFeatureHub(
                         })
                 }
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DockItem(stringResource(R.string.memory_section_chat), Icons.Filled.Home, false, onDismiss, Modifier.weight(1f))
+                    DockItem(stringResource(R.string.memory_section_chat), Icons.Filled.Home, false, onHome, Modifier.weight(1f))
+                    DockItem(stringResource(R.string.memory_section_code), Icons.Outlined.Code, false, onCode, Modifier.weight(1f))
                     DockItem(stringResource(R.string.chat_agents_title), Icons.Outlined.AutoAwesome, false, onAgents, Modifier.weight(1f))
-                    DockItem(stringResource(R.string.ui_more_options), Icons.Outlined.Widgets, true, {}, Modifier.weight(1f))
+                    DockItem(stringResource(R.string.ui_more_options), Icons.Outlined.Widgets, true, null, Modifier.weight(1f))
                 }
             }
         }

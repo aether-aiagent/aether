@@ -624,13 +624,19 @@ private fun ChatScreenContent(
 
     if (showFeatureHub) com.aether.app.ui.chat.components.AetherFeatureHub(
         onDismiss = { showFeatureHub = false },
+        onHome = {
+            showFeatureHub = false
+            if (!state.conversation.isChat) viewModel.prepareSectionSwitch(composerValue.text) {
+                onSelectSection(com.aether.app.data.ConversationKind.CHAT)
+            }
+        },
         onMenu = { showFeatureHub = false; onOpenDrawer() },
         onSettings = { showFeatureHub = false; onOpenSettings() },
         onAgents = { showFeatureHub = false; showChatAgents = true },
         onCode = {
             showFeatureHub = false
             if (state.conversation.isChat) viewModel.prepareSectionSwitch(composerValue.text) {
-                selectSection(com.aether.app.data.ConversationKind.CODE)
+                onSelectSection(com.aether.app.data.ConversationKind.CODE)
             }
         },
         onFiles = { showFeatureHub = false; onOpenFiles() },
@@ -1736,7 +1742,28 @@ private fun ChatScreenContent(
                 }
                 androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
-            // Chat preferences and agents remain available from the chat settings and dock.
+            // A named agent stays identifiable without a permanent preferences toolbar.
+            if (state.conversation.isChat && state.conversation.agent != null) {
+                val profile = state.conversation.agent
+                if (profile != null) Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    com.aether.app.ui.theme.AetherGlassSurface(
+                        onClick = { showChatAgents = true },
+                        shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                    ) {
+                        Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Icon(com.aether.app.ui.chat.components.agentIcon(profile.avatar), null, Modifier.size(20.dp))
+                            Text(profile.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
             if (showCodeWorkspacePicker) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically) {

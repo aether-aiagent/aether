@@ -8,7 +8,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.outlined.Code
-import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.animation.animateColorAsState
@@ -57,7 +57,7 @@ internal fun LiquidNavigationDock(
             isChat, onChat, Modifier.weight(1f))
         DockItem(stringResource(R.string.memory_section_code), Icons.Outlined.Code,
             !isChat, onCode, Modifier.weight(1f))
-        DockItem(stringResource(SettingsPage.AGENT.title), Icons.Outlined.AccountCircle,
+        DockItem(stringResource(R.string.chat_agents_title), Icons.Outlined.AutoAwesome,
             false, onAgents, Modifier.weight(1f))
         DockItem(stringResource(R.string.ui_more_options), Icons.Outlined.Widgets,
             false, onMore, Modifier.weight(1f))
@@ -65,7 +65,7 @@ internal fun LiquidNavigationDock(
 }
 
 @Composable
-internal fun DockItem(label: String, icon: ImageVector, active: Boolean, action: () -> Unit, modifier: Modifier) {
+internal fun DockItem(label: String, icon: ImageVector, active: Boolean, action: (() -> Unit)?, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -75,7 +75,7 @@ internal fun DockItem(label: String, icon: ImageVector, active: Boolean, action:
         modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(28.dp))
             .background(fill)
             .semantics { selected = active; contentDescription = label }
-            .clickable(interactionSource = interaction, indication = null, role = Role.Tab, onClick = action)
+            .then(if (action != null) Modifier.clickable(interactionSource = interaction, indication = null, role = Role.Tab, onClick = action) else Modifier)
             .padding(horizontal = 4.dp, vertical = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,

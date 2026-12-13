@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Settings
@@ -622,7 +621,7 @@ fun AppNav(container: AppContainer) {
             // Passing the state gives the sheet Material's predictive back: it follows the back swipe and shrinks before closing.
             if (!desktopNavigation) ModalDrawerSheet(
                 drawerState = drawerState,
-                modifier = Modifier.requiredWidth(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp)
+                modifier = Modifier.fillMaxWidth()
                     .onSizeChanged { glassDrawerWidth = it.width },
                 drawerShape = androidx.compose.ui.graphics.RectangleShape,
                 drawerContainerColor = if (glass) androidx.compose.ui.graphics.Color.Transparent else MaterialTheme.colorScheme.surface,

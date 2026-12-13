@@ -67,25 +67,13 @@ internal fun SettingsHome(
     val groups = remember(results, query) {
         settingsDisplayGroups(results.filterNot { query.isBlank() && it.page == SettingsPage.LEARN }).entries.toList()
     }
-    Column(modifier.fillMaxSize()) {
+    Column(modifier.fillMaxSize().imePadding()) {
     LazyColumn(
         Modifier.weight(1f).fillMaxWidth(),
         state = state,
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(26.dp),
     ) {
-        // Same footprint as the search field above it, so the two read as a pair.
-        if (query.isBlank()) item(key = "add-section") {
-            FilledTonalButton(
-                onClick = onAddSection,
-                colors = ButtonDefaults.filledTonalButtonColors(containerColor = colors.primaryContainer, contentColor = colors.onPrimaryContainer),
-                modifier = Modifier.fillMaxWidth().height(56.dp),
-            ) {
-                Icon(Icons.Rounded.Add, null, Modifier.size(22.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.custom_sections_add), style = MaterialTheme.typography.titleMedium)
-            }
-        }
         if (sections.isNotEmpty()) item(key = "custom-sections") { CustomSectionsHomeGroup(sections, onOpenSection) }
         if (results.isEmpty() && sections.isEmpty()) item(key = "empty") {
             Column(
@@ -101,6 +89,17 @@ internal fun SettingsHome(
         groups.forEachIndexed { groupIndex, (group, entries) ->
             item(key = "group:$group:${entries.first().page}") {
                 SettingsHomeGroup(group, entries, SettingsTone.NEUTRAL, onOpen, showDetails = query.isNotBlank())
+            }
+        }
+        if (query.isBlank()) item(key = "add-section") {
+            FilledTonalButton(
+                onClick = onAddSection,
+                colors = ButtonDefaults.filledTonalButtonColors(containerColor = colors.primaryContainer, contentColor = colors.onPrimaryContainer),
+                modifier = Modifier.fillMaxWidth().height(56.dp),
+            ) {
+                Icon(Icons.Rounded.Add, null, Modifier.size(22.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.custom_sections_add), style = MaterialTheme.typography.titleMedium)
             }
         }
         if (query.isBlank()) item(key = "learn") {
@@ -119,6 +118,7 @@ internal fun SettingsHome(
             value = query, onValueChange = onQueryChange, singleLine = true,
             textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
             cursorBrush = SolidColor(colors.primary),
+            modifier = Modifier.semantics { contentDescription = context.getString(R.string.settings_search_placeholder) },
             decorationBox = { field ->
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {

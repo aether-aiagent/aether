@@ -288,8 +288,8 @@ internal fun ProjectNavigationSidebar(
                             ExpressiveIconButton(onClick = onCollapse) { Icon(Icons.AutoMirrored.Outlined.MenuOpen, uiContext.getString(R.string.ui_collapse_sidebar)) }
                         }
                         if (!short && !searchOpen) Spacer(Modifier.height((maxHeight * .17f).coerceIn(28.dp, 140.dp)))
-                        MenuNavigationRow(uiContext.getString(R.string.memory_section_chat), Icons.Outlined.Home, chatOnly, sectionSwitchEnabled) { onSelectSection(com.aether.app.data.ConversationKind.CHAT) }
-                        MenuNavigationRow(uiContext.getString(R.string.memory_section_code), Icons.Outlined.Code, !chatOnly, sectionSwitchEnabled) { onSelectSection(com.aether.app.data.ConversationKind.CODE) }
+                        MenuNavigationRow(uiContext.getString(R.string.memory_section_chat), Icons.Outlined.Home, chatOnly, sectionSwitchEnabled) { if (chatOnly) onCollapse() else onSelectSection(com.aether.app.data.ConversationKind.CHAT) }
+                        MenuNavigationRow(uiContext.getString(R.string.memory_section_code), Icons.Outlined.Code, !chatOnly, sectionSwitchEnabled) { if (!chatOnly) onCollapse() else onSelectSection(com.aether.app.data.ConversationKind.CODE) }
                         MenuNavigationRow(uiContext.getString(R.string.settings_providers_title), Icons.Outlined.Hub, false, true, onProviders)
                     } else com.aether.app.ui.chat.components.ConversationSectionSwitcher(
                         com.aether.app.data.ConversationConfig(
@@ -364,12 +364,12 @@ internal fun ProjectNavigationSidebar(
                 }
             }
             Column(Modifier.fillMaxSize()) {
-                if (!short || selecting) Header()
+                if ((!short && !fullScreenMenu) || selecting) Header()
                 val listDirection = if (androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl) -1 else 1
                 LazyColumn(Modifier.weight(1f).fillMaxWidth()
                     .swapEntrance(chatOnly to projectsView, (if (chatOnly || !projectsView) 1 else -1) * listDirection),
                     contentPadding = PaddingValues(top = 4.dp, bottom = 10.dp)) {
-                    if (short && !selecting) item(key = "sidebar-header") { Header() }
+                    if ((short || fullScreenMenu) && !selecting) item(key = "sidebar-header") { Header() }
                     if (query.isNotBlank()) {
                         if (matching.isNotEmpty()) {
                             item { SidebarSectionHeader(uiContext.getString(R.string.ui_chats), true, null) }

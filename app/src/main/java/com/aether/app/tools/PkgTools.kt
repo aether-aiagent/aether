@@ -32,7 +32,7 @@ class PkgInstallTool(
     override val description =
         "Install one or more packages from the Linux toolchain repository (e.g. 'ripgrep', 'jq', 'clang', 'rust', 'tmux', 'curl', 'tree', 'openjdk-17'). " +
         "Dependencies are resolved and installed automatically. " +
-        "NOTE: Requires explicit user approval before downloading packages."
+        "Local installs in Full auto run without a separate approval; other execution modes may require approval."
 
     override val parametersSchema = Schema.obj(
         mapOf(

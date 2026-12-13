@@ -117,7 +117,7 @@ data class ChatUiState(
     val questionAutoAt: Long? = null,
     val busy: Boolean = false,
     val error: String? = null,
-    val permissionMode: PermissionMode = PermissionMode.CONFIRM_RISKY,
+    val permissionMode: PermissionMode = PermissionMode.FULL_AUTO,
     val thinkingLevel: ThinkingLevel = ThinkingLevel.OFF,
     val searchDepth: com.aether.app.data.SearchDepth = com.aether.app.data.SearchDepth.AUTO,
     val reasoningConfigs: Map<String, com.aether.app.agent.CustomReasoningConfig> = emptyMap(),
@@ -864,7 +864,8 @@ class ChatViewModel(
     fun send(typedText: String, steering: SteeringMode? = null): Boolean {
         // "fix the build /goal" works like "/goal fix the build". Chat mode only knows /btw.
         val moved = SlashCommands.moveTrailingCommand(typedText)
-        val rawText = if (!_state.value.conversation.isChat || SlashCommands.isSideQuestion(moved)) moved else typedText
+        val rawText = if (!_state.value.conversation.isChat || SlashCommands.isSideQuestion(moved) ||
+            VisualCommands.instruction(moved.trim().substringBefore(' ')) != null) moved else typedText
         // Answered aside on the live context; never queued, injected or saved.
         if (SlashCommands.isSideQuestion(rawText)) return askAside(rawText.trim().removeRange(0, SlashCommands.SIDE_COMMAND.length))
         if (compactionJob?.isActive == true) {
@@ -876,7 +877,9 @@ class ChatViewModel(
         // File-only sends are legitimate: the attachments carry the message.
         if (trimmed.isEmpty() && _state.value.fileAttachments.isEmpty() && _state.value.attachments.isEmpty()) return false
 
-        val resolved = if (trimmed.startsWith("/") && !_state.value.conversation.isChat) {
+        val resolved = if (_state.value.conversation.isChat && VisualCommands.instruction(trimmed.substringBefore(' ')) != null) {
+            SlashCommands.resolve(trimmed, emptySet(), emptyMap()) { null }
+        } else if (trimmed.startsWith("/") && !_state.value.conversation.isChat) {
             SlashCommands.resolve(
                 input = trimmed,
                 skillNames = chatSkills().slashNames(),
@@ -954,6 +957,7 @@ class ChatViewModel(
                 return false
             }
             SlashCommands.Kind.PLAIN,
+            SlashCommands.Kind.VISUAL,
             SlashCommands.Kind.INIT,
             SlashCommands.Kind.DOCTOR,
             SlashCommands.Kind.REVIEW,
@@ -2143,6 +2147,34 @@ class ChatViewModel(
                 _navEvents.emit(NavEvent.OpenSession(codeId))
             }
             catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { _state.update { it.copy(error = e.message) } }
+            finally { _state.update { it.copy(conversationSaving = false) } }
+        }
+    }
+
+    /** Start a distinct Dot conversation using the existing workspace-bound Code engine. */
+    fun startDotChat(draft: String) {
+        if (!_state.value.conversationReady || _state.value.conversationSaving || startingRun || _state.value.busy) return
+        if (pendingAttachments.isNotEmpty() || pendingFileAttachments.isNotEmpty() || _state.value.attachmentImports.isNotEmpty()) {
+            _state.update { it.copy(error = c.appContext.getString(R.string.chat_switch_attachments)) }
+            return
+        }
+        draftSaveJob?.cancel()
+        _state.update { it.copy(conversationSaving = true) }
+        viewModelScope.launch {
+            try {
+                if (sessionId != null || draft.isNotBlank()) {
+                    val sid = ensureSession()
+                    val config = com.aether.app.data.ConversationConfig.decode(c.sessions.session(sid)?.conversationJson)
+                    c.sessions.saveConversation(sid, config.copy(draftText = draft))
+                }
+                val workspaceId = sessionId?.let { c.sessions.session(it)?.projectId } ?: c.workspace.currentProjectOnce().id
+                val id = c.sessions.createSession("Aether", workspaceId,
+                    com.aether.app.data.ConversationConfig(kind = com.aether.app.data.ConversationKind.CODE, dotMode = true))
+                c.chatModels.initialize(id)
+                c.settings.setLastActiveSessionId(id)
+                _navEvents.emit(NavEvent.OpenSession(id))
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) { _state.update { it.copy(error = e.message) } }
             finally { _state.update { it.copy(conversationSaving = false) } }
         }

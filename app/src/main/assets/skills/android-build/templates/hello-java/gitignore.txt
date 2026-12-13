@@ -1,5 +1,0 @@
-build/
-local.properties
-*.jks
-*.keystore
-*.pass

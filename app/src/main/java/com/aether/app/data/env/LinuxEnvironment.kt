@@ -981,6 +981,7 @@ class LinuxEnvironmentManager(
 
     /** Environment for spawned processes (PATH/LD_LIBRARY_PATH/HOME/…). */
     fun processEnv(): Map<String, String> = buildMap {
+        putAll(LinuxPerformancePolicy.environment(context))
         val javaHome = AndroidBuildToolchain.javaHome(prefix, prefix.absolutePath)
         val javaPath = javaHome?.let { ":$it/bin" }.orEmpty()
         put("PATH", "${prefix.absolutePath}/bin:${prefix.absolutePath}/bin/applets$javaPath:/system/bin:/system/xbin:/vendor/bin")
@@ -1016,8 +1017,9 @@ class LinuxEnvironmentManager(
         // plain shell git inside a uid=2000-owned checkout never hits
         // "detected dubious ownership". The same config carries the commit
         // identity + GitHub token rewrite (see gitGlobalConfig).
-        put("GIT_CONFIG_GLOBAL", gitGlobalConfig().absolutePath)
-        put("AETHER_GIT_CONFIG", gitGlobalConfig().absolutePath)
+        val globalConfigPath = gitGlobalConfig().absolutePath
+        put("GIT_CONFIG_GLOBAL", globalConfigPath)
+        put("AETHER_GIT_CONFIG", globalConfigPath)
         // Bug fix: the Termux-built git also reads a SYSTEM config from its old
         // prefix, where reading is denied and git exits 128 before running.
         putAll(gitSystemConfigEnv())
@@ -1330,6 +1332,7 @@ class LinuxEnvironmentManager(
      * /data/local/tmp/aether.
      */
     fun tmpProcessEnv(): Map<String, String> = buildMap {
+        putAll(LinuxPerformancePolicy.environment(context))
         val javaHome = AndroidBuildToolchain.javaHome(prefix, tmpPrefix)
         val javaPath = javaHome?.let { ":$it/bin" }.orEmpty()
         put("PATH", "$tmpPrefix/bin:$tmpPrefix/bin/applets$javaPath:/system/bin:/system/xbin:/vendor/bin")

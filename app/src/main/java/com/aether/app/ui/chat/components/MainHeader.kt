@@ -87,7 +87,7 @@ import com.aether.app.ui.common.ExpressiveIconButton
 import com.aether.app.ui.common.TextButton
 
 /**
- * Phones keep the model and thinking controls together in one row.
+ * Phones keep Code model and reasoning in the composer; Chat retains its own header.
  * Desktop uses its own compact header.
  * Labels and touch targets grow with the system font size.
  */
@@ -133,11 +133,11 @@ internal fun MainHeader(
     chatArchived: Boolean = false,
     onToggleChatPin: (() -> Unit)? = null,
     onToggleChatArchive: (() -> Unit)? = null,
+    workspaceControl: (@Composable () -> Unit)? = null,
 ) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     var menu by remember { mutableStateOf(false) }
     var thinkingMenu by remember { mutableStateOf(false) }
-    var permissionMenu by remember { mutableStateOf(false) }
     val scheme = MaterialTheme.colorScheme
     val thinkingOn = thinkingLevel != ThinkingLevel.OFF
     val glass = LocalAetherGlass.current.mode != AetherGlassMode.OFF
@@ -159,7 +159,7 @@ internal fun MainHeader(
 
     Column(
         Modifier
-            .then(if (glass) Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).padding(horizontal = 12.dp, vertical = 8.dp)
+            .then(if (glass) Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).padding(horizontal = 12.dp, vertical = if (conversation.isChat) 8.dp else 2.dp)
                 else Modifier.aetherGlassBar(scheme.surface).statusBarsPadding()),
     ) {
         Column(Modifier.fillMaxWidth()) {
@@ -171,44 +171,54 @@ internal fun MainHeader(
                         .heightIn(min = 48.dp)
                         .padding(horizontal = if (glass) 0.dp else 10.dp),
                 ) {
-                    ExpressiveIconButton(glassChrome = true, onClick = onOpenDrawer) {
-                        Icon(painterResource(R.drawable.ic_chat_menu), contentDescription = uiContext.getString(R.string.ui_open_navigation), modifier = Modifier.size(18.dp))
-                    }
+                    if (conversation.isChat) {
+                        ExpressiveIconButton(glassChrome = true, onClick = onOpenDrawer) {
+                            Icon(painterResource(R.drawable.ic_chat_menu), contentDescription = uiContext.getString(R.string.ui_open_navigation), modifier = Modifier.size(18.dp))
+                        }
+                    } else Spacer(Modifier.size(48.dp))
                     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                        HeaderModelPicker(pickerLabel, onPickModel, Modifier.weight(1f, fill = false), scopeLabel = modelScopeLabel,
-                            compact = conversation.isChat)
-                        if (thinkingResolved?.customConfig != null || thinkingLevels.isNotEmpty() || thinkingResolved?.spec?.style == com.aether.app.agent.ThinkingSpecs.Style.AUTOMATIC) {
-                            Spacer(Modifier.width(4.dp))
-                            HeaderThinkingControl(thinkingLevel, thinkingLevels, thinkingMenu,
-                                { thinkingMenu = it }, onSetThinking, onPickModel, thinkingResolved, busy, onCustomizeThinking, onSetCustomThinking, onAddThinkingLevel)
+                        if (!conversation.isChat) {
+                            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                                if (workspaceControl != null) workspaceControl() else Text(
+                                    workspaceName?.takeIf { it.isNotBlank() } ?: "Aether",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    color = scheme.onSurface,
+                                )
+                            }
+                        } else {
+                            HeaderModelPicker(pickerLabel, onPickModel, Modifier.weight(1f, fill = false), scopeLabel = modelScopeLabel,
+                                compact = true)
+                            if (thinkingResolved?.customConfig != null || thinkingLevels.isNotEmpty() || thinkingResolved?.spec?.style == com.aether.app.agent.ThinkingSpecs.Style.AUTOMATIC) {
+                                Spacer(Modifier.width(4.dp))
+                                HeaderThinkingControl(thinkingLevel, thinkingLevels, thinkingMenu,
+                                    { thinkingMenu = it }, onSetThinking, onPickModel, thinkingResolved, busy, onCustomizeThinking, onSetCustomThinking, onAddThinkingLevel)
+                            }
                         }
                     }
 
-                    // Workspace files explorer, migrated here from the drawer;
-                    // workspace switching itself lives inside the file manager.
-                    if (!conversation.isChat) ExpressiveIconButton(glassChrome = true, onClick = onOpenFiles) {
-                        Icon(
-                            painterResource(R.drawable.ic_chat_folder),
-                            modifier = Modifier.size(18.dp),
-                            contentDescription = uiContext.getString(R.string.ui_workspace_files),
-                            tint = scheme.onSurfaceVariant,
-                        )
-                    }
-                    if (!conversation.isChat) ExpressiveIconButton(glassChrome = true, onClick = onOpenGitHub, enabled = canOpenGitHub) {
-                        Icon(painterResource(R.drawable.ic_github), contentDescription = uiContext.getString(R.string.ui_open_github),
-                            modifier = Modifier.size(18.dp))
-                    }
                     if (conversation.isChat) {
                         if (glass) Spacer(Modifier.width(4.dp))
-                        SearchDepthControl(searchDepth, onSetSearchDepth)
+                        SearchDepthControl(searchDepth, onSetSearchDepth, iconOnly = true)
                         Spacer(Modifier.width(2.dp))
                     }
                     Box {
-                        ExpressiveIconButton(glassChrome = true, onClick = { menu = true }) {
+                        ExpressiveIconButton(glassChrome = conversation.isChat, glassDecoration = conversation.isChat, onClick = { menu = true }) {
                             Icon(painterResource(R.drawable.ic_chat_ellipsis_vertical), contentDescription = uiContext.getString(R.string.ui_more_options), modifier = Modifier.size(18.dp))
                         }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             if (!conversation.isChat) {
+                                DropdownMenuItem(
+                                    text = { Text(uiContext.getString(R.string.ui_open_navigation)) },
+                                    leadingIcon = { Icon(painterResource(R.drawable.ic_chat_menu), null, Modifier.size(18.dp)) },
+                                    onClick = { menu = false; onOpenDrawer() },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(uiContext.getString(R.string.ui_workspace_files)) },
+                                    leadingIcon = { Icon(painterResource(R.drawable.ic_chat_folder), null, Modifier.size(18.dp)) },
+                                    onClick = { menu = false; onOpenFiles() },
+                                )
                                 WorkspaceMenuEntries { menu = false }
                                 DropdownMenuItem(
                                     text = { Text("GitHub") }, enabled = canOpenGitHub,
@@ -254,7 +264,7 @@ internal fun MainHeader(
                                     },
                                 )
                             }
-                            DropdownMenuItem(
+                            if (conversation.isChat) DropdownMenuItem(
                                 text = { Text(uiContext.getString(R.string.ui_thinking_152, (localizedThinkingOption(thinkingResolved?.label ?: thinkingLevel.label)).toString())) },
                                 leadingIcon = {
                                     Icon(
@@ -271,29 +281,6 @@ internal fun MainHeader(
                                     )
                                 },
                                 onClick = { menu = false; thinkingMenu = true },
-                            )
-                            if (!conversation.isChat) DropdownMenuItem(
-                                text = { Text(uiContext.getString(R.string.ui_permission, (localizedOption(permissionMode.label)).toString())) },
-                                leadingIcon = {
-                                    Icon(
-                                        Icons.Outlined.Shield,
-                                        contentDescription = null,
-                                        tint = when (permissionMode) {
-                                            PermissionMode.FULL_ACCESS -> FullAccessOrange
-                                            PermissionMode.FULL_AUTO -> scheme.error
-                                            PermissionMode.CONFIRM_RISKY -> scheme.primary
-                                            PermissionMode.CONFIRM_ALL -> scheme.onSurfaceVariant
-                                        },
-                                    )
-                                },
-                                trailingIcon = {
-                                    Icon(
-                                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                        contentDescription = null,
-                                        tint = scheme.onSurfaceVariant,
-                                    )
-                                },
-                                onClick = { menu = false; permissionMenu = true },
                             )
                             if (conversation.isChat) {
                                 ChatOrganizationMenuItems(chatPinned, chatArchived, onToggleChatPin, onToggleChatArchive) { menu = false }
@@ -343,45 +330,12 @@ internal fun MainHeader(
                                 )
                             }
                         }
-                        DropdownMenu(expanded = permissionMenu, onDismissRequest = { permissionMenu = false }) {
-                            PermissionMode.entries.forEach { entry ->
-                                DropdownMenuItem(text = {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            localizedOption(entry.label),
-                                            Modifier.weight(1f),
-                                            color = if (entry == PermissionMode.FULL_ACCESS) FullAccessOrange
-                                            else Color.Unspecified,
-                                        )
-                                        if (entry == permissionMode) {
-                                            Icon(
-                                                Icons.Filled.Check,
-                                                contentDescription = uiContext.getString(R.string.settings_selected),
-                                                tint = if (entry == PermissionMode.FULL_ACCESS) FullAccessOrange
-                                                else scheme.primary,
-                                            )
-                                        }
-                                    }
-                                }, onClick = {
-                                    permissionMenu = false
-                                    if (entry == PermissionMode.FULL_ACCESS) {
-                                        BiometricAuth.requireFullAccessApproval(
-                                            uiContext,
-                                            uiContext.getString(R.string.settings_full_access_auth_title),
-                                            uiContext.getString(R.string.settings_full_access_auth_subtitle),
-                                            onApproved = { onSetPermission(entry) },
-                                        )
-                                    } else {
-                                        onSetPermission(entry)
-                                    }
-                                })
-                            }
-                        }
+
                     }
                 }
             }
         }
-        if (!glass) HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
+        if (!glass && conversation.isChat) HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
     }
 }
 
@@ -473,23 +427,7 @@ private fun DesktopConversationHeader(
                     if (!chatOnly) DropdownMenuItem(text = { Text(uiContext.getString(R.string.ui_web_preview)) }, onClick = { menu = false; onPreview() })
                     if (!chatOnly) DropdownMenuItem(text = { Text("GitHub") }, enabled = canGitHub, onClick = { menu = false; onGitHub() })
                     if (!chatOnly) DropdownMenuItem(text = { Text(uiContext.getString(R.string.ui_undo_file_changes_165)) }, enabled = canUndo, onClick = { menu = false; onUndo() })
-                    HorizontalDivider()
-                    if (!chatOnly) PermissionMode.entries.forEach { option ->
-                        DropdownMenuItem(text = { Text(localizedOption(option.label)) }, onClick = {
-                            menu = false
-                            if (option == PermissionMode.FULL_ACCESS) {
-                                BiometricAuth.requireFullAccessApproval(
-                                    uiContext,
-                                    uiContext.getString(R.string.settings_full_access_auth_title),
-                                    uiContext.getString(R.string.settings_full_access_auth_subtitle),
-                                    onApproved = { onPermission(option) },
-                                )
-                            } else {
-                                onPermission(option)
-                            }
-                        },
-                            trailingIcon = { if (permission == option) Icon(Icons.Filled.Check, uiContext.getString(R.string.settings_selected), Modifier.size(16.dp)) })
-                    }
+
                 }
             }
         }
@@ -503,15 +441,14 @@ private fun HeaderModelPicker(label: String, onPickModel: () -> Unit, modifier: 
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     Row(
         modifier.then(if (compact) Modifier.widthIn(max = 136.dp).semantics { contentDescription = label } else Modifier)
-            .then(if (LocalAetherGlass.current.mode != AetherGlassMode.OFF)
-                Modifier.aetherGlassChrome(Color.Transparent, RoundedCornerShape(50)) else Modifier)
+            
             .clip(if (LocalAetherGlass.current.mode != AetherGlassMode.OFF) RoundedCornerShape(50) else RoundedCornerShape(10.dp)).clickable(onClick = onPickModel)
             .heightIn(min = if (LocalAetherGlass.current.mode != AetherGlassMode.OFF) 40.dp else 36.dp).padding(horizontal = 6.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f, fill = false)) {
             Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurface)
             scopeLabel?.let { Text(it, style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary) }
@@ -549,6 +486,7 @@ private fun ChatOrganizationMenuItems(
 private fun SearchDepthControl(
     depth: com.aether.app.data.SearchDepth,
     onSet: (com.aether.app.data.SearchDepth) -> Unit,
+    iconOnly: Boolean = false,
 ) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     val scheme = MaterialTheme.colorScheme
@@ -557,7 +495,7 @@ private fun SearchDepthControl(
     val label = uiContext.getString(searchDepthShort(depth))
     Box {
         Surface(
-            chrome = true,
+            chrome = false,
             shape = RoundedCornerShape(50),
             color = if (LocalAetherGlass.current.mode != AetherGlassMode.OFF) Color.Transparent else if (neutral) scheme.surfaceContainerHigh else scheme.primaryContainer,
             contentColor = if (LocalAetherGlass.current.mode != AetherGlassMode.OFF) scheme.onSurface else if (neutral) scheme.onSurfaceVariant else scheme.primary,
@@ -571,8 +509,10 @@ private fun SearchDepthControl(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Icons.Outlined.TravelExplore, contentDescription = null, modifier = Modifier.size(if (LocalAetherGlass.current.mode != AetherGlassMode.OFF) 18.dp else 15.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(label, style = if (LocalAetherGlass.current.mode != AetherGlassMode.OFF) MaterialTheme.typography.labelLarge else MaterialTheme.typography.labelSmall, maxLines = 1)
+                if (!iconOnly) {
+                    Spacer(Modifier.width(4.dp))
+                    Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                }
             }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -640,6 +580,9 @@ internal fun HeaderThinkingControl(
     onCustomize: (() -> Unit)? = null,
     onCustomLevel: (String) -> Unit = {},
     onAddLevel: (() -> Unit)? = null,
+    compactModelLabel: String? = null,
+    fullModelLabel: String? = null,
+    modelReady: Boolean = true,
 ) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     val scheme = MaterialTheme.colorScheme
@@ -658,13 +601,39 @@ internal fun HeaderThinkingControl(
     val horizontalOffset = if (layoutDirection == LayoutDirection.Ltr) menuLeft - anchorBounds.left
         else anchorBounds.right - menuLeft - menuWidth
     Box(Modifier.onGloballyPositioned { anchorBounds = it.boundsInWindow() }) {
-        // The visible badge stays small; clickable expands its touch target as needed.
-        Box(
+        // The phone composer uses one plain-text control, with no brain or permission glyph.
+        if (compactModelLabel != null) {
+            val levelLabel = if (!modelReady) null else if (resolved?.customConfig != null) {
+                compactCustomThinkingLabel(resolved.label)
+            } else when (resolved?.spec?.style) {
+                com.aether.app.agent.ThinkingSpecs.Style.AUTOMATIC -> uiContext.getString(R.string.ui_auto)
+                com.aether.app.agent.ThinkingSpecs.Style.NONE -> compactThinkingLabel(ThinkingLevel.OFF)
+                com.aether.app.agent.ThinkingSpecs.Style.TOGGLE -> if (resolved?.active == true) uiContext.getString(R.string.aether_thinking_on) else compactThinkingLabel(ThinkingLevel.OFF)
+                else -> compactThinkingLabel(resolved?.level ?: thinkingLevel)
+            }
+            Row(
+                Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
+                    .clickable { if (modelReady) onMenuChange(true) else onPickModel() }
+                    .semantics { contentDescription = listOfNotNull(fullModelLabel ?: compactModelLabel, levelLabel, uiContext.getString(R.string.ui_thinking_options)).joinToString(", ") }
+                    .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    listOfNotNull(compactModelLabel, levelLabel).joinToString(" · "),
+                    modifier = Modifier.weight(1f, fill = false),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = scheme.onSurface, fontWeight = FontWeight.Medium,
+                )
+                Spacer(Modifier.width(3.dp))
+                Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(16.dp), tint = scheme.onSurfaceVariant)
+            }
+        } else Box(
             Modifier.widthIn(max = 148.dp).heightIn(min = 36.dp).clip(RoundedCornerShape(if (LocalAetherGlass.current.mode != AetherGlassMode.OFF) 100.dp else 8.dp)).clickable { onMenuChange(true) },
             contentAlignment = Alignment.Center,
         ) {
             Surface(
-                chrome = true,
+                chrome = false,
                 shape = RoundedCornerShape(if (LocalAetherGlass.current.mode != AetherGlassMode.OFF) 100.dp else 8.dp),
                 color = if (LocalAetherGlass.current.mode != AetherGlassMode.OFF) Color.Transparent else if (thinkingOn) scheme.primaryContainer else scheme.surfaceContainerHigh,
                 contentColor = if (LocalAetherGlass.current.mode != AetherGlassMode.OFF) scheme.onSurface else if (thinkingOn) scheme.primary else scheme.onSurfaceVariant,
@@ -687,6 +656,21 @@ internal fun HeaderThinkingControl(
                 .onSizeChanged { menuWidth = it.width }
                 .semantics { paneTitle = uiContext.getString(R.string.ui_thinking_options) },
         ) {
+            if (compactModelLabel != null) {
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(fullModelLabel ?: compactModelLabel, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                fontWeight = FontWeight.SemiBold)
+                            Text(uiContext.getString(R.string.ui_switch_model_174), style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant)
+                        }
+                    },
+                    trailingIcon = { Icon(Icons.Outlined.SwapHoriz, null, tint = scheme.onSurfaceVariant) },
+                    onClick = { onMenuChange(false); onPickModel() },
+                )
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+            }
             Text(uiContext.getString(R.string.ui_thinking_level), Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
             if (appliesNext) {
@@ -699,13 +683,17 @@ internal fun HeaderThinkingControl(
                     style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
             }
             resolved?.customConfig?.levels?.forEach { name ->
-                ThinkingMenuOption(com.aether.app.agent.CustomReasoning.label(name),
+                ThinkingMenuOption(if (compactModelLabel != null) compactCustomThinkingLabel(name)
+                    else com.aether.app.agent.CustomReasoning.label(name),
                     resolved.customLevel == com.aether.app.agent.CustomReasoning.wire(name)) {
                     onCustomLevel(name); onMenuChange(false)
                 }
             }
             if (resolved?.customConfig == null) thinkingLevels.forEach { entry ->
-                ThinkingMenuOption(localizedThinkingOption(resolved?.optionLabel(entry) ?: entry.label), entry == (resolved?.level ?: thinkingLevel)) {
+                ThinkingMenuOption(if (compactModelLabel != null && resolved?.spec?.style == com.aether.app.agent.ThinkingSpecs.Style.TOGGLE && entry != ThinkingLevel.OFF)
+                    uiContext.getString(R.string.aether_thinking_on)
+                    else if (compactModelLabel != null) compactThinkingLabel(entry)
+                    else localizedThinkingOption(resolved?.optionLabel(entry) ?: entry.label), entry == (resolved?.level ?: thinkingLevel)) {
                     onSetThinking(entry); onMenuChange(false)
                 }
             }
@@ -721,7 +709,7 @@ internal fun HeaderThinkingControl(
                 leadingIcon = { Icon(Icons.Filled.Add, null, tint = scheme.primary) },
                 onClick = { onMenuChange(false); addLevel() },
             )
-            DropdownMenuItem(
+            if (compactModelLabel == null) DropdownMenuItem(
                 text = { Text(uiContext.getString(R.string.ui_switch_model_174)) },
                 leadingIcon = {
                     Icon(Icons.Outlined.SwapHoriz, contentDescription = null, tint = scheme.primary)
@@ -765,4 +753,27 @@ private fun WorkspaceMenuEntries(onDismiss: () -> Unit) {
         DropdownMenuItem(text = { Text(label) }, onClick = { onDismiss(); launcher(mode) })
     }
     HorizontalDivider()
+}
+
+/** A short presentation vocabulary; selection and transport still use ThinkingSpecs. */
+@Composable
+private fun compactThinkingLabel(level: ThinkingLevel): String = androidx.compose.ui.res.stringResource(when (level) {
+    ThinkingLevel.OFF -> R.string.aether_thinking_none
+    ThinkingLevel.MINIMAL -> R.string.ui_minimal
+    ThinkingLevel.LOW -> R.string.ui_low
+    ThinkingLevel.MEDIUM -> R.string.aether_thinking_medium
+    ThinkingLevel.HIGH -> R.string.ui_high
+    ThinkingLevel.XHIGH -> R.string.aether_thinking_large
+    ThinkingLevel.MAX -> R.string.aether_thinking_maximum
+    ThinkingLevel.ULTRA -> R.string.ui_reasoning_ultra
+})
+
+@Composable
+private fun compactCustomThinkingLabel(name: String): String {
+    val wire = com.aether.app.agent.CustomReasoning.wire(name)
+    return when (wire) {
+        "on", "enabled" -> androidx.compose.ui.res.stringResource(R.string.aether_thinking_on)
+        else -> com.aether.app.agent.CustomReasoning.native(wire)?.let { compactThinkingLabel(it) }
+            ?: com.aether.app.agent.CustomReasoning.label(name)
+    }
 }

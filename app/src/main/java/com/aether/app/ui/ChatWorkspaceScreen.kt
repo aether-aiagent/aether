@@ -173,7 +173,6 @@ fun ChatWorkspaceScreen(
                 WorkspaceToolButton(uiContext.getString(R.string.ui_changes), Icons.Outlined.Difference, visible && tool == "Changes", toolLabels,
                     enabled = chatState.sessionId != null) { showTool("Changes") }
                 WorkspaceToolButton(uiContext.getString(R.string.ui_terminal), Icons.Outlined.Terminal, visible && tool == "Terminal", toolLabels) { showTool("Terminal") }
-                WorkspaceAccessMode(chatState.permissionMode, viewModel::setPermissionMode, showLabel = toolLabels)
             }
         }
         CompositionLocalProvider(LocalWorkspaceToolLauncher provides { workspaceTools = it }, LocalDesktopLayout provides desktop, LocalDesktopInput provides desktopInput,

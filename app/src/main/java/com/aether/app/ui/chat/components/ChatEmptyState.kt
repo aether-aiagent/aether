@@ -123,116 +123,30 @@ internal fun ChatEmptyState(
     /** Code uses the same layout with build-oriented copy, mark and starters that send right away. */
     code: Boolean = false,
 ) {
-    val starters = if (code) listOf(
-        ChatStarter(Icons.Outlined.Terminal, "Create a Python hello world and run it", "Create a Python hello world and run it", true),
-        ChatStarter(Icons.Outlined.Folder, "Explore my workspace and summarize it", "Explore my workspace and summarize it", true),
-        ChatStarter(Icons.Outlined.Code, "Build a simple HTML landing page", "Build a simple HTML landing page", true),
-        ChatStarter(Icons.Outlined.CreateNewFolder, "Set up a new project with a README", "Set up a new project with a README", true),
-    ) else if (agent != null && agent.starters.isNotEmpty()) {
-        agent.starters.map { ChatStarter(agentIcon(agent.avatar), it, it, send = true) }
-    } else listOf(
-        ChatStarter(Icons.Outlined.School, stringResource(R.string.chat_suggestion_explain), stringResource(R.string.chat_prefill_explain), false),
-        ChatStarter(Icons.Outlined.Lightbulb, stringResource(R.string.chat_suggestion_ideas), stringResource(R.string.chat_prefill_ideas), false),
-        ChatStarter(Icons.Outlined.EditNote, stringResource(R.string.chat_suggestion_draft), stringResource(R.string.chat_prefill_draft), false),
-        ChatStarter(Icons.Outlined.Forum, stringResource(R.string.chat_suggestion_think), stringResource(R.string.chat_prefill_think), false),
-    )
-    val tap: (ChatStarter) -> Unit = { if (it.send) onSend(it.text) else onPrefill(it.text + " ") }
-
-    // One counter drives the whole entrance so every piece keeps its layout
-    // slot from the first frame and only fades, rises and scales in.
-    var step by remember(agent?.id) { mutableIntStateOf(0) }
-    LaunchedEffect(agent?.id) {
-        step = 0
-        delay(40)
-        repeat(4 + starters.size) { step = it + 1; delay(55) }
-    }
+    val scheme = MaterialTheme.colorScheme
     val imeVisible = WindowInsets.isImeVisible
-
-    BoxWithConstraints(modifier.fillMaxWidth().fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
-        val viewport = maxHeight
-        // Wide and short (tablet or desktop landscape): identity and starters sit side by side,
-        // because stacked they are taller than the pane and the second card row gets clipped (#130).
-        val sideBySide = maxWidth >= 720.dp && maxWidth > maxHeight * 1.15f
-        val identity: @Composable () -> Unit = {
+    Box(modifier.fillMaxWidth().fillMaxHeight(), contentAlignment = Alignment.Center) {
+        if (!imeVisible) {
             Column(
-                Modifier.fillMaxWidth(),
+                Modifier.widthIn(max = 440.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                ChatHeroMark(
-                    icon = if (!code && agent != null) agentIcon(agent.avatar) else null,
-                    morph = if (code) LogoMorph.Code else LogoMorph.Discover,
-                    visible = step > 0,
-                )
-                Spacer(Modifier.height(20.dp))
+                // A quiet identity; no oversized welcome, promotional links or starter grid.
                 Text(
-                    if (code) stringResource(R.string.ui_what_do_you_want_to_build) else agent?.name ?: stringResource(R.string.chat_empty_title),
-                    style = MaterialTheme.typography.headlineMediumEmphasized,
+                    agent?.name ?: "Aether",
+                    style = if (code) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.headlineSmall,
+                    color = scheme.onSurface,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.enterRise(step > 1),
                 )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    if (code) stringResource(R.string.ui_start_with_an_idea_or_create_a)
-                    else agent?.description?.takeIf { it.isNotBlank() }
-                        ?: stringResource(if (sideBySide) R.string.chat_empty_description_side else R.string.chat_empty_description),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 16.dp).enterRise(step > 2),
-                )
-                Column(Modifier.fillMaxWidth().enterRise(step > 3), horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (!code && agent == null && agentSetup != null) {
-                        Spacer(Modifier.height(16.dp))
-                        agentSetup()
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    ChatSupportLinks()
+                if (agent != null && agent.description.isNotBlank()) {
+                    Text(agent.description, style = MaterialTheme.typography.bodyMedium,
+                        color = scheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                }
+                if (startersVisible && agent != null && agent.starters.isNotEmpty()) {
+                    StarterChips(agent.starters.map { ChatStarter(agentIcon(agent.avatar), it, it, true) }) { onSend(it.text) }
                 }
             }
-        }
-        val startersBlock: @Composable (Modifier) -> Unit = { blockModifier ->
-            AnimatedVisibility(
-                visible = startersVisible,
-                enter = fadeIn(expressiveEffectsSpec()) + scaleIn(expressiveSpatialSpec(), initialScale = 0.94f),
-                exit = fadeOut(fastEffectsSpec()) + scaleOut(fastEffectsSpec(), targetScale = 0.96f),
-                modifier = blockModifier,
-            ) {
-                AnimatedContent(
-                    targetState = imeVisible,
-                    transitionSpec = { fadeIn(expressiveEffectsSpec()) togetherWith fadeOut(fastEffectsSpec()) },
-                    label = "chatStarterLayout",
-                ) { compact ->
-                    if (compact) StarterChips(starters, tap)
-                    else StarterGrid(starters, step, firstStep = 4, onTap = tap)
-                }
-            }
-        }
-        if (sideBySide) Row(
-            Modifier
-                .verticalScroll(rememberScrollState())
-                .heightIn(min = viewport)
-                // Cap first, then fill: a fill before the cap would pin the width to the whole pane.
-                .widthIn(max = 1080.dp)
-                .fillMaxWidth()
-                .padding(horizontal = 32.dp, vertical = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(48.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.weight(0.9f)) { identity() }
-            startersBlock(Modifier.weight(1.1f))
-        } else Column(
-            Modifier
-                .verticalScroll(rememberScrollState())
-                .heightIn(min = viewport)
-                .widthIn(max = 560.dp)
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 16.dp),
-            // The whole block centers in the visible area; extra room splits evenly above and below.
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            identity()
-            startersBlock(Modifier.padding(top = 32.dp))
         }
     }
 }
@@ -431,45 +345,3 @@ private fun StarterChips(starters: List<ChatStarter>, onTap: (ChatStarter) -> Un
     }
 }
 
-/** Donation and community stay available but quiet, away from the starters. */
-@Composable
-private fun ChatSupportLinks() {
-    val context = LocalContext.current
-    val noBrowserDiscord = stringResource(R.string.discord_no_browser)
-    fun open(url: String, fallback: String) {
-        try {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-        } catch (_: ActivityNotFoundException) {
-            Toast.makeText(context, fallback, Toast.LENGTH_LONG).show()
-        }
-    }
-    Column(Modifier.fillMaxWidth().widthIn(max = 420.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), modifier = Modifier.fillMaxWidth()) {
-            SupportChip(
-                painterResource(R.drawable.ic_discord), DiscordBlurple, Color.White,
-                stringResource(R.string.chat_support_discord), stringResource(R.string.discord_open_invite),
-            ) { open(DISCORD_INVITE_URL, noBrowserDiscord) }
-        }
-    }
-}
-
-@Composable
-private fun SupportChip(icon: Painter, badge: Color, tint: Color?, label: String, clickLabel: String, onClick: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(50)
-    Row(
-        Modifier
-            .clip(shape)
-            .clickable(role = Role.Button, onClickLabel = clickLabel, onClick = onClick)
-            .heightIn(min = 44.dp)
-            .padding(start = 8.dp, end = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(24.dp).background(badge, RoundedCornerShape(50)), contentAlignment = Alignment.Center) {
-            if (tint != null) Icon(icon, null, Modifier.size(14.dp), tint = tint)
-            else Image(icon, null, Modifier.size(18.dp))
-        }
-        Spacer(Modifier.width(8.dp))
-        Text(label, style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
-    }
-}

@@ -29,7 +29,7 @@ internal fun DotDockItem(active: Boolean, onClick: () -> Unit, modifier: Modifie
         .semantics { selected = active }
         .clickable(role = Role.Tab, onClick = onClick),
         contentAlignment = Alignment.Center) {
-        Icon(painterResource(R.drawable.ic_dot_agent), "Dot", Modifier.size(27.dp),
+        Icon(painterResource(R.drawable.ic_dot_agent), "Aether", Modifier.size(27.dp),
             tint = if (active) colors.onSurface else colors.onSurfaceVariant)
     }
 }
@@ -42,7 +42,7 @@ internal fun DotIdentityBar(workspace: String, busy: Boolean, enabled: Boolean, 
         Spacer(Modifier.size(48.dp))
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(painterResource(R.drawable.ic_dot_agent), null, Modifier.size(44.dp), tint = scheme.onSurface)
-            Text("Dot", style = MaterialTheme.typography.titleMedium)
+            Text("Aether", style = MaterialTheme.typography.titleMedium)
             if (workspace.isNotBlank()) Text(workspace, style = MaterialTheme.typography.labelSmall,
                 color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (busy) LinearProgressIndicator(Modifier.width(64.dp).padding(top = 4.dp))

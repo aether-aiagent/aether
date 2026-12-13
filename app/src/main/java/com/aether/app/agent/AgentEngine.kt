@@ -410,7 +410,7 @@ class AgentEngine(
             } else systemPrompt(workspace, mode, fullAccess = fullAccess, repoMapEnabled = repoMapEnabled, sessionId = sessionId, memoryQuery = memoryQuery, memoryAllowed = conversation.personalizationEnabled,
                 memoryChars = memoryChars(), countMemoryUse = countMemoryUse()) +
                 (if (pinnedInstructions.isBlank()) "" else "\n\nPinned user instructions:\n$pinnedInstructions") + startNotes +
-                (if (conversation.isDot) "\n\nYou are Dot, a concise operational assistant. Respond directly to simple questions. For requested execution, use the actual available tools, respect the workspace and approvals, report real results briefly, and delegate independent tasks when useful. Never invent command output or completed work." else "")
+                (if (conversation.isDot) "\n\nYou are Aether, a concise operational assistant. Respond directly to simple questions. For requested execution, use the actual available tools, respect the workspace and approvals, report real results briefly, and delegate independent tasks when useful. Never invent command output or completed work." else "")
         var systemPrompt = runSystemPrompt(false)
         var promptSandboxOff = false
         val memoryOn = universalMemory?.isEnabled(sessionId) == true && conversation.personalizationEnabled

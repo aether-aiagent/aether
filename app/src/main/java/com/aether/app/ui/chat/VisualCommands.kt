@@ -7,6 +7,8 @@ object VisualCommands {
         "/design" to "Create a mobile-first Android UI concept as a self-contained aether-html visual, with a realistic phone frame, status bar, navigation and working local interactions where relevant. Include light/dark or screen switching only if useful. This is a design preview, not a built APK.",
         "/interactive" to "Create a working, self-contained interactive aether-html preview, with accessible controls, local state and immediate results. Use the existing Aether theme tokens and no external network or native APIs.",
         "/diagram" to "Explain the requested system with a clear aether-svg diagram with labelled nodes, readable arrows and a viewBox. Add a short explanation if useful.",
+        "/code" to "Solve the programming request directly. Use available reference tools when useful, provide complete runnable code or a focused patch, and distinguish reasoned examples from actually executed tests. For real project edits or builds, offer the Agent workflow.",
+        "/research" to "Research the question using the available web, page-reading or GitHub tools as relevant. Verify sources, compare evidence and provide links. Respect the current tool and search settings.",
         "/chart" to "Create an appropriate interactive native aether-ui chart or a self-contained aether-html chart. Use supplied or verified data only; clearly label illustrative data. Include units and readable labels."
     )
     fun instruction(command: String): String? = instructions[command.lowercase()]

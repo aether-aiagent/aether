@@ -134,6 +134,7 @@ internal fun MainHeader(
     onToggleChatPin: (() -> Unit)? = null,
     onToggleChatArchive: (() -> Unit)? = null,
     workspaceControl: (@Composable () -> Unit)? = null,
+    modelInComposer: Boolean = false,
 ) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     var menu by remember { mutableStateOf(false) }
@@ -187,6 +188,10 @@ internal fun MainHeader(
                                     color = scheme.onSurface,
                                 )
                             }
+                        } else if (modelInComposer) {
+                            Text("Aether", modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium,
+                                color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         } else {
                             HeaderModelPicker(pickerLabel, onPickModel, Modifier.weight(1f, fill = false), scopeLabel = modelScopeLabel,
                                 compact = true)

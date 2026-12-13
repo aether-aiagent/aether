@@ -10,6 +10,15 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.Widgets
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -50,24 +59,28 @@ internal fun LiquidNavigationDock(
             !isChat, onCode, Modifier.weight(1f))
         DockItem(stringResource(SettingsPage.AGENT.title), Icons.Outlined.AccountCircle,
             false, onAgents, Modifier.weight(1f))
-        DockItem(stringResource(R.string.ui_more_options), Icons.Outlined.MoreHoriz,
+        DockItem(stringResource(R.string.ui_more_options), Icons.Outlined.Widgets,
             false, onMore, Modifier.weight(1f))
     }
 }
 
 @Composable
-private fun DockItem(label: String, icon: ImageVector, active: Boolean, action: () -> Unit, modifier: Modifier) {
+internal fun DockItem(label: String, icon: ImageVector, active: Boolean, action: () -> Unit, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) .93f else 1f, spring(dampingRatio = .8f, stiffness = 650f), label = "dock press")
+    val fill by animateColorAsState(if (active) colors.surfaceContainer else Color.Transparent, label = "dock selection")
     Column(
         modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(28.dp))
-            .background(if (active) colors.surfaceContainer else Color.Transparent)
+            .background(fill)
             .semantics { selected = active; contentDescription = label }
-            .clickable(role = Role.Tab, onClick = action)
+            .clickable(interactionSource = interaction, indication = null, role = Role.Tab, onClick = action)
             .padding(horizontal = 4.dp, vertical = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         val tint = if (active) colors.onSurface else colors.onSurfaceVariant
-        Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp), tint = tint)
+        Icon(icon, contentDescription = null, modifier = Modifier.size(25.dp).graphicsLayer { scaleX = scale; scaleY = scale }, tint = tint)
     }
 }

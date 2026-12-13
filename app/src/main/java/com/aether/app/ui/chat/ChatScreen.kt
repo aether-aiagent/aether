@@ -573,6 +573,7 @@ private fun ChatScreenContent(
     var confirmRewindTurn by remember { mutableStateOf<String?>(null) }
     var showChatSettings by rememberSaveable(viewModel) { mutableStateOf(false) }
     var showChatAgents by rememberSaveable(viewModel) { mutableStateOf(false) }
+    var showFeatureHub by rememberSaveable(viewModel) { mutableStateOf(false) }
     var newAgentId by rememberSaveable(viewModel) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     fun openHistoryMatch(hit: com.aether.app.core.ChatHistoryMatch) {
@@ -621,6 +622,25 @@ private fun ChatScreenContent(
             })
     }
 
+    if (showFeatureHub) com.aether.app.ui.chat.components.AetherFeatureHub(
+        onDismiss = { showFeatureHub = false },
+        onMenu = { showFeatureHub = false; onOpenDrawer() },
+        onSettings = { showFeatureHub = false; onOpenSettings() },
+        onAgents = { showFeatureHub = false; showChatAgents = true },
+        onCode = {
+            showFeatureHub = false
+            if (state.conversation.isChat) viewModel.prepareSectionSwitch(composerValue.text) {
+                selectSection(com.aether.app.data.ConversationKind.CODE)
+            }
+        },
+        onFiles = { showFeatureHub = false; onOpenFiles() },
+        onTerminal = { showFeatureHub = false; onOpenTerminal() },
+        onPage = { page ->
+            showFeatureHub = false
+            viewModel.container.pendingSettingsScroll.value = settingsTarget(page, null)
+            onOpenSettings()
+        },
+    )
     if (showChatAgents) com.aether.app.ui.chat.components.ChatAgentsSheet(viewModel.container,
         onDismiss = { showChatAgents = false },
         onStart = { agent -> viewModel.startAgentChat(agent, composerValue.text) { showChatAgents = false } },
@@ -3186,7 +3206,7 @@ private fun ChatScreenContent(
                             }
                         },
                         onAgents = { showChatAgents = true },
-                        onMore = onOpenDrawer,
+                        onMore = { showFeatureHub = true },
                     )
                 }
                 }

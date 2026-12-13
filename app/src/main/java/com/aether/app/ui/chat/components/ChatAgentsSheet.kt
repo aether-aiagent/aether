@@ -13,6 +13,14 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -124,16 +132,26 @@ internal fun ChatAgentsSheet(
             agent.name.contains(word, ignoreCase = true) || agent.description.contains(word, ignoreCase = true)
         } }.sortedByDescending { it.updatedAt }
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().heightIn(max = 760.dp).fillMaxHeight(.92f)) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.chat_agents_title), style = MaterialTheme.typography.headlineSmallEmphasized)
-                    Text(stringResource(R.string.chat_agents_count, settings.chatAgents.size), style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Surface(Modifier.fillMaxSize(), color = com.aether.app.ui.theme.LocalAetherGlass.current.surface, contentColor = MaterialTheme.colorScheme.onSurface) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, stringResource(R.string.settings_action_close)) }
                 }
-                FilledTonalIconButton(onClick = { editing = ChatAgentProfile() }, enabled = settings.chatAgents.size < ChatAgentProfile.MAX_AGENTS) {
-                    Icon(Icons.Outlined.Add, stringResource(R.string.chat_agents_new))
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Surface(shape = RoundedCornerShape(25.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                        Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(32.dp))
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(stringResource(R.string.chat_agents_title), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+                }
+                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    IconButton(onClick = { editing = ChatAgentProfile() }, enabled = settings.chatAgents.size < ChatAgentProfile.MAX_AGENTS) {
+                        Icon(Icons.Outlined.Add, stringResource(R.string.chat_agents_new))
+                    }
                 }
             }
             if (settings.chatAgents.isNotEmpty()) OutlinedTextField(
@@ -144,7 +162,8 @@ internal fun ChatAgentsSheet(
                 } },
                 placeholder = { Text(stringResource(R.string.aether_search_agents)) },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                shape = RoundedCornerShape(16.dp),
+                shape = CircleShape,
+                colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh, focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
             )
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 24.dp)) }
             LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -179,11 +198,10 @@ internal fun ChatAgentsSheet(
                 }
                 items(filtered, key = { it.id }) { agent ->
                     var menu by remember { mutableStateOf(false) }
-                    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow,
                         modifier = Modifier.fillMaxWidth().animateItem()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(Modifier.clickable { onStart(agent) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 AgentAvatar(agent.avatar)
                                 Column(Modifier.weight(1f)) {
                                     Text(agent.name, style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -204,10 +222,6 @@ internal fun ChatAgentsSheet(
                                     }
                                 }
                             }
-                            FilledTonalButton(onClick = { onStart(agent) }, modifier = Modifier.fillMaxWidth()) {
-                                Icon(Icons.AutoMirrored.Outlined.Chat, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
-                                Text(stringResource(R.string.chat_agents_start))
-                            }
                         }
                     }
                 }
@@ -215,6 +229,7 @@ internal fun ChatAgentsSheet(
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
+    }
     }
     editing?.let { profile -> ChatAgentEditor(container, profile, onDismiss = { editing = null }, onSaved = { editing = null }) }
     pendingDelete?.let { profile -> AlertDialog(onDismissRequest = { if (!deleting) pendingDelete = null },

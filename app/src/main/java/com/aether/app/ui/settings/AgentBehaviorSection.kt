@@ -138,6 +138,19 @@ internal fun AgentBehaviorSection(
                 )
             }
         }
+        BehaviorGroup(stringResource(R.string.aether_linux_title), Icons.Rounded.Tune) {
+            val linuxContext = androidx.compose.ui.platform.LocalContext.current
+            var adaptive by remember { mutableStateOf(com.aether.app.data.env.LinuxPerformancePolicy.enabled(linuxContext)) }
+            BehaviorValueRow(
+                title = stringResource(R.string.aether_linux_adaptive),
+                value = stringResource(if (adaptive) R.string.aether_studio_on else R.string.aether_studio_off),
+                description = stringResource(R.string.aether_linux_hint),
+                onClick = {
+                    adaptive = !adaptive
+                    com.aether.app.data.env.LinuxPerformancePolicy.setEnabled(linuxContext, adaptive)
+                },
+            )
+        }
         BehaviorGroup(stringResource(R.string.settings_agent_group_run_limits), Icons.Rounded.Tune) {
             SettingsAnchor(R.string.settings_anchor_max_context) {
                 BehaviorValueRow(

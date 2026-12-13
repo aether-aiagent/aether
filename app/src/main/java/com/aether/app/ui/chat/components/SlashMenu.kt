@@ -117,7 +117,7 @@ internal fun slashRank(entry: SlashEntry, query: String): Int? {
 private fun slashEntries(state: ChatUiState): List<SlashEntry> {
     val ui = LocalContext.current
     fun s(id: Int) = ui.getString(id)
-    return remember(state.skills, state.snippets) {
+    return remember(state.skills, state.snippets, state.conversation.isChat) {
         val ownGoal = state.skills.any { it.enabled && it.name == "goal" } || state.snippets.any { it.name.equals("goal", ignoreCase = true) }
         val ownReview = state.skills.any { it.enabled && it.name == "review" } || state.snippets.any { it.name.equals("review", ignoreCase = true) }
         buildList {
@@ -139,6 +139,18 @@ private fun slashEntries(state: ChatUiState): List<SlashEntry> {
             add(SlashEntry("/init", s(R.string.slash_init_title), s(R.string.slash_init_hint), SlashCommands.Kind.INIT, Icons.Outlined.Description))
             add(SlashEntry("/env", s(R.string.slash_env_title), s(R.string.slash_env_hint), SlashCommands.Kind.ENV, Icons.Outlined.Terminal))
             add(SlashEntry("/doctor", s(R.string.slash_doctor_title), s(R.string.slash_doctor_hint), SlashCommands.Kind.DOCTOR, Icons.Outlined.HealthAndSafety))
+            val visualCommands = listOf(
+                Triple("/svg", R.string.aether_studio_svg, R.string.aether_studio_svg_hint),
+                Triple("/design", R.string.aether_studio_design, R.string.aether_studio_design_hint),
+                Triple("/interactive", R.string.aether_studio_interactive, R.string.aether_studio_interactive_hint),
+                Triple("/diagram", R.string.aether_studio_diagram, R.string.aether_studio_diagram_hint),
+                Triple("/chart", R.string.aether_studio_chart, R.string.aether_studio_chart_hint),
+            )
+            visualCommands.forEach { (command, title, hint) ->
+                val name = command.removePrefix("/")
+                if (state.conversation.isChat || (state.skills.none { it.enabled && it.name == name } && state.snippets.none { it.name.equals(name, true) }))
+                    add(SlashEntry(command, s(title), s(hint), SlashCommands.Kind.VISUAL, Icons.Outlined.AutoAwesome, s(R.string.aether_studio_request)))
+            }
             // The built-in /plan already loads the plan skill, so it is not listed twice.
             state.skills.filter { it.enabled && it.name != "plan" }.forEach { skill ->
                 add(SlashEntry("/${skill.name}", skill.name, skill.description, SlashCommands.Kind.SKILL, Icons.Outlined.Bolt,
@@ -170,7 +182,8 @@ internal fun SlashSuggestions(
 ) {
     val ui = LocalContext.current
     val scheme = MaterialTheme.colorScheme
-    val entries = slashEntries(state)
+    val allEntries = slashEntries(state)
+    val entries = if (state.conversation.isChat) allEntries.filter { it.kind == SlashCommands.Kind.VISUAL || it.kind == SlashCommands.Kind.BTW } else allEntries
     val typing = menu as? SlashCommands.MenuQuery.Typing
     var filter by rememberSaveable { mutableIntStateOf(-1) }
     val groups = remember(entries) { entries.map { it.group }.distinct().sortedBy { it.ordinal } }

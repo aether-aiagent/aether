@@ -63,6 +63,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.offset
@@ -243,6 +245,7 @@ private fun ChatScreenContent(
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     // Lazy list content and its derived lookup maps must use the same snapshot.
     val state = viewModel.state.collectAsStateWithLifecycle().value
+    val isDot = state.conversation.isDot
     val subagentResults by remember(state.sessionId) {
         state.sessionId?.let { sid -> viewModel.container.runManager.subagents.forSession(sid)
             .map { list -> list.associate { it.id to (it.status to it.output) } }.distinctUntilChanged() }
@@ -571,6 +574,7 @@ private fun ChatScreenContent(
     var confirmRewindTurn by remember { mutableStateOf<String?>(null) }
     var showChatSettings by rememberSaveable(viewModel) { mutableStateOf(false) }
     var showChatAgents by rememberSaveable(viewModel) { mutableStateOf(false) }
+    var showFeatureHub by rememberSaveable(viewModel) { mutableStateOf(false) }
     var newAgentId by rememberSaveable(viewModel) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     fun openHistoryMatch(hit: com.aether.app.core.ChatHistoryMatch) {
@@ -619,6 +623,33 @@ private fun ChatScreenContent(
             })
     }
 
+    if (showFeatureHub) com.aether.app.ui.chat.components.AetherFeatureHub(
+        onDismiss = { showFeatureHub = false },
+        onHome = {
+            showFeatureHub = false
+            if (!state.conversation.isChat) viewModel.prepareSectionSwitch(composerValue.text) {
+                onSelectSection(com.aether.app.data.ConversationKind.CHAT)
+            }
+        },
+        onMenu = { showFeatureHub = false; onOpenDrawer() },
+        onSettings = { showFeatureHub = false; onOpenSettings() },
+        onAgents = { showFeatureHub = false; showChatAgents = true },
+        onDot = { showFeatureHub = false; viewModel.startDotChat(composerValue.text) },
+        onCode = {
+            showFeatureHub = false
+            if (isDot) viewModel.prepareSectionSwitch(composerValue.text, onNewChat)
+            else if (state.conversation.isChat) viewModel.prepareSectionSwitch(composerValue.text) {
+                onSelectSection(com.aether.app.data.ConversationKind.CODE)
+            }
+        },
+        onFiles = { showFeatureHub = false; onOpenFiles() },
+        onTerminal = { showFeatureHub = false; onOpenTerminal() },
+        onPage = { page ->
+            showFeatureHub = false
+            viewModel.container.pendingSettingsScroll.value = settingsTarget(page, null)
+            onOpenSettings()
+        },
+    )
     if (showChatAgents) com.aether.app.ui.chat.components.ChatAgentsSheet(viewModel.container,
         onDismiss = { showChatAgents = false },
         onStart = { agent -> viewModel.startAgentChat(agent, composerValue.text) { showChatAgents = false } },
@@ -1583,42 +1614,56 @@ private fun ChatScreenContent(
             attachedResponseJson = ResponseAttachment(title.take(100), context.take(1500)).encode()
         },
     ) {
+    val currentProvider = state.activeProvider
+    val currentModel = state.effectiveModel ?: currentProvider?.model
+    val headerModel = com.aether.app.core.ChatExperience.modelLabel(currentModel)
+    val modelEntry = state.catalogs[currentProvider?.id].orEmpty().firstOrNull { it.id == currentModel }
+        ?: com.aether.app.llm.ModelEntry(currentModel.orEmpty())
+    val reasoningRevision by com.aether.app.llm.ModelsDev.revision.collectAsState()
+    val thinking = remember(currentModel, currentProvider, modelEntry, state.thinkingLevel, state.maxOutputTokens, reasoningRevision, state.reasoningConfigs, state.customThinkingLevels) {
+        currentProvider?.let { com.aether.app.llm.RequestOptions(thinking = state.thinkingLevel, maxOutputTokens = state.maxOutputTokens,
+            customReasoning = state.reasoningConfigs, customThinkingLevels = state.customThinkingLevels)
+            .resolveThinking(it.copy(model = currentModel.orEmpty()), modelEntry) }
+    }
+    val thinkingLevels = thinking?.spec?.levels.orEmpty()
+    var editingReasoning by remember { mutableStateOf<com.aether.app.llm.ProviderConfig?>(null) }
+    var addingReasoning by remember { mutableStateOf(false) }
+    editingReasoning?.let { config ->
+        val key = com.aether.app.agent.CustomReasoning.key(config)
+        com.aether.app.ui.chat.components.CustomReasoningSheet(
+            config = config, saved = state.reasoningConfigs[key], selectedLevel = state.customThinkingLevels[key],
+            spec = com.aether.app.agent.ThinkingSpecs.forProvider(config,
+                state.catalogs[config.id].orEmpty().firstOrNull { it.id == config.model }),
+            onDismiss = { editingReasoning = null },
+            onSave = { viewModel.saveReasoningConfig(config, it); editingReasoning = null },
+            onDetectLevels = { viewModel.detectReasoningLevels(config) },
+            startAdding = addingReasoning,
+        )
+    }
+    val compactAgentChrome = !desktopLayout && !state.conversation.isChat
+    var composerThinkingMenu by remember(state.sessionId, currentModel, compactAgentChrome) { mutableStateOf(false) }
     Scaffold(
         containerColor = if (com.aether.app.ui.theme.LocalAetherCanvasVisible.current) androidx.compose.ui.graphics.Color.Transparent else MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface,
         topBar = {
-            val currentProvider = state.activeProvider
-            val currentModel = state.effectiveModel ?: currentProvider?.model
-            val headerModel = com.aether.app.core.ChatExperience.modelLabel(currentModel)
-            val modelEntry = state.catalogs[currentProvider?.id].orEmpty().firstOrNull { it.id == currentModel }
-                ?: com.aether.app.llm.ModelEntry(currentModel.orEmpty())
-            val reasoningRevision by com.aether.app.llm.ModelsDev.revision.collectAsState()
-            val thinking = remember(currentModel, currentProvider, modelEntry, state.thinkingLevel, state.maxOutputTokens, reasoningRevision, state.reasoningConfigs, state.customThinkingLevels) {
-                currentProvider?.let { com.aether.app.llm.RequestOptions(thinking = state.thinkingLevel, maxOutputTokens = state.maxOutputTokens,
-                    customReasoning = state.reasoningConfigs, customThinkingLevels = state.customThinkingLevels)
-                    .resolveThinking(it.copy(model = currentModel.orEmpty()), modelEntry) }
-            }
-            val thinkingLevels = thinking?.spec?.levels.orEmpty()
-            var editingReasoning by remember { mutableStateOf<com.aether.app.llm.ProviderConfig?>(null) }
-            var addingReasoning by remember { mutableStateOf(false) }
-            editingReasoning?.let { config ->
-                val key = com.aether.app.agent.CustomReasoning.key(config)
-                com.aether.app.ui.chat.components.CustomReasoningSheet(
-                    config = config, saved = state.reasoningConfigs[key], selectedLevel = state.customThinkingLevels[key],
-                    spec = com.aether.app.agent.ThinkingSpecs.forProvider(config,
-                        state.catalogs[config.id].orEmpty().firstOrNull { it.id == config.model }),
-                    onDismiss = { editingReasoning = null },
-                    onSave = { viewModel.saveReasoningConfig(config, it); editingReasoning = null },
-                    onDetectLevels = { viewModel.detectReasoningLevels(config) },
-                    startAdding = addingReasoning,
-                )
-            }
 
             Column {
             MainHeader(
                 conversation = state.conversation,
                 sessionTitle = state.sessionTitle,
                 workspaceName = currentProject?.name,
+                workspaceControl = if (compactAgentChrome && showCodeWorkspacePicker) {
+                    {
+                        com.aether.app.ui.chat.components.CodeWorkspaceDropdown(
+                            workspaces = startWorkspaces,
+                            selectedId = currentProject?.id,
+                            enabled = !state.busy && !state.conversationSaving,
+                            describe = viewModel::workspaceDescription,
+                            onSelect = viewModel::chooseStartWorkspace,
+                            onAdd = { addingStartWorkspace = true },
+                        )
+                    }
+                } else null,
                 busy = state.busy,
                 pickerLabel = when {
                     !state.modelSelectionReady -> uiContext.getString(R.string.ui_loading_model)
@@ -1691,7 +1736,13 @@ private fun ChatScreenContent(
                     pinnedToBottom = false
                 },
             )
-            if (!state.conversation.isChat) {
+            if (isDot) {
+                com.aether.app.ui.chat.components.DotIdentityBar(
+                    workspace = currentProject?.name.orEmpty(), busy = state.busy,
+                    enabled = !state.busy && !state.conversationSaving,
+                    onNew = { viewModel.startDotChat(composerValue.text) },
+                )
+            } else if (!state.conversation.isChat && !compactAgentChrome) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1714,59 +1765,29 @@ private fun ChatScreenContent(
                 }
                 androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
-            if (state.conversation.isChat && !showChatStartControls && !state.messages.isEmpty()) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+            // A named agent stays identifiable without a permanent preferences toolbar.
+            if (state.conversation.isChat && state.conversation.agent != null) {
+                val profile = state.conversation.agent
+                if (profile != null) Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    com.aether.app.ui.chat.components.ChatAgentDropdown(
-                        selected = state.conversation.agent,
-                        agents = globalSettings.chatAgents,
-                        enabled = !state.busy && !state.conversationSaving,
-                        onSelect = ::chooseChatAgent,
-                        onCreate = { newAgentId = java.util.UUID.randomUUID().toString() },
-                        onManage = { showChatAgents = true },
-                        modifier = Modifier.weight(1f),
-                    )
-                    androidx.compose.material3.OutlinedButton(
-                        onClick = {
-                            if (startLive != null) startLive()
-                            else {
-                                viewModel.container.pendingSettingsScroll.value = "live-mode"
-                                onOpenSettings()
-                            }
-                        },
-                        enabled = !state.busy,
+                    com.aether.app.ui.theme.AetherGlassSurface(
+                        onClick = { showChatAgents = true },
+                        shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
                     ) {
-                        Text(uiContext.getString(R.string.live_start), maxLines = 1,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Icon(com.aether.app.ui.chat.components.agentIcon(profile.avatar), null, Modifier.size(20.dp))
+                            Text(profile.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
             }
-            if (showChatStartControls) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically) {
-                    com.aether.app.ui.chat.components.ChatPersonalizationDropdown(
-                        personalized = state.conversation.personalizationEnabled,
-                        enabled = !state.conversationSaving,
-                        modifier = if (state.conversation.agent != null) Modifier.weight(1f) else Modifier.fillMaxWidth(),
-                        onSelect = { enabled ->
-                            viewModel.setChatSettings(state.conversation.instructions, enabled, state.conversation.imageFrequency)
-                        },
-                    )
-                    state.conversation.agent?.let { agent ->
-                        com.aether.app.ui.chat.components.ChatAgentDropdown(
-                            selected = agent, agents = globalSettings.chatAgents,
-                            enabled = !state.busy && !state.conversationSaving,
-                            onSelect = ::chooseChatAgent,
-                            onCreate = { newAgentId = java.util.UUID.randomUUID().toString() },
-                            onManage = { showChatAgents = true }, modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-            }
-            if (showCodeWorkspacePicker) {
+            if (showCodeWorkspacePicker && !compactAgentChrome) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically) {
                     com.aether.app.ui.chat.components.CodeWorkspaceDropdown(
@@ -2072,7 +2093,13 @@ private fun ChatScreenContent(
                                     val emptyHeightPx by remember(listState) { derivedStateOf {
                                         listState.layoutInfo.let { it.viewportSize.height - it.beforeContentPadding - it.afterContentPadding }
                                     } }
-                                    EmptyState(
+                                    if (isDot && state.activeProvider != null) {
+                                        com.aether.app.ui.chat.components.AetherStartPanel(
+                                            modifier = if (emptyHeightPx > 0) Modifier.height(with(density) { emptyHeightPx.toDp() }) else Modifier.fillParentMaxHeight(),
+                                            showStarters = composerText.isBlank(),
+                                            onPrefill = { prefill -> setComposerText(prefill); quoteComposerFocus?.requestFocus(); scheduleKeyboard?.show() },
+                                        )
+                                    } else EmptyState(
                                         // Fade out under the first message instead of vanishing in one frame.
                                         modifier = (if (emptyHeightPx > 0) Modifier.height(with(density) { emptyHeightPx.toDp() })
                                             else Modifier.fillParentMaxHeight()).animateItem(
@@ -2365,13 +2392,8 @@ private fun ChatScreenContent(
                                                         used.forEach { SkillUsedBadge(it) }
                                                     }
                                                 }
-                                                if (message.text.isNotBlank()) {
-                                                    Text("AETHER", style = MaterialTheme.typography.labelSmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
-                                                }
                                                 AssistantText(
-                                                    message.text,
+                                                    if (isDot) com.aether.app.core.response.ChatRichResponse.normalize(message.text) else message.text,
                                                     showPreviewChip = isTurnFinal && !isTurnRunning,
                                                     onFollowUp = { action ->
                                                         attachedConceptJson = null
@@ -2451,6 +2473,7 @@ private fun ChatScreenContent(
                                                                     style = MaterialTheme.typography.labelSmall,
                                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                                                                CacheUsageFooter(state.turnCacheUsage[message.turnId].orEmpty())
                                                             }
                                                         },
                                                     )
@@ -2489,10 +2512,7 @@ private fun ChatScreenContent(
                                                         }
                                                     }
                                                 }
-                                                if (isTurnFinal && !isTurnRunning) {
-                                                    CacheUsageFooter(state.turnCacheUsage[message.turnId].orEmpty(),
-                                                        speed = turnSpeeds[message.turnId])
-                                                }
+
                                             }
                                         }
                                     }
@@ -2709,12 +2729,12 @@ private fun ChatScreenContent(
                                 // Preserve the item identity and scroll offset when the same response is saved.
                                 val answerKey = if (state.conversation.isChat) "chat-$streamKey-answer" else "message-$streamKey-text"
                                 indexedItem(key = answerKey, contentType = ChatListContentType.AssistantText) {
-                                    // Chat paces bursty chunks into a steady flow; Code shows output as it lands.
-                                    val shownText = if (state.conversation.isChat) rememberPacedText(streaming, live = !state.streamingCommitted) else streaming
-                                    Column(if (state.conversation.isChat) Modifier.keepLiveHeight(!state.streamingCommitted, shownText.length) else Modifier) {
+                                    // Render actual received chunks immediately in both experiences.
+                                    val shownText = streaming
+                                    Column(if (state.conversation.isChat || isDot) Modifier.keepLiveHeight(!state.streamingCommitted, shownText.length) else Modifier) {
                                     AssistantText(
                                         chatImages = responseImages,
-                                        text = if (state.conversation.isChat) com.aether.app.core.response.ChatRichResponse.normalize(shownText, !state.streamingCommitted) else shownText,
+                                        text = if (state.conversation.isChat || isDot) com.aether.app.core.response.ChatRichResponse.normalize(shownText, !state.streamingCommitted) else shownText,
                                         streaming = !state.streamingCommitted,
                                         onOpenUrl = { url ->
                                             webPreviewUrl = url
@@ -2839,7 +2859,7 @@ private fun ChatScreenContent(
                             .align(Alignment.BottomCenter)
                             .padding(bottom = 8.dp),
                     )
-                } else if (!state.conversation.isChat) {
+                } else {
                     SlashSuggestions(
                         state = state,
                         menu = slashMenu,
@@ -2922,18 +2942,16 @@ private fun ChatScreenContent(
                     state.sessionId, viewModel.container.runManager, onOpenSubagent,
                     composerText = composerText)
 
-                if (!state.conversation.isChat && state.showTodoList) {
+                if (!state.conversation.isChat && state.showTodoList && desktopLayout) {
                     com.aether.app.ui.chat.components.FloatingTaskDock(state.sessionId, state.todos)
                 }
 
                 // While the "/" or "@" menu is open it sits right on the composer; the strip
                 // of run details below the chat steps aside instead of showing between them.
-                val suggestionsOpen = !state.conversation.isChat && attachedSkill == null &&
-                    ((slashExpanded && slashMenu != null) || MentionToken.parse(composerText) != null)
-                if (!state.conversation.isChat && state.busy && !suggestionsOpen) {
-                    Box(Modifier.padding(horizontal = 12.dp)) {
-                        CacheUsageFooter(state.turnCacheUsage[state.currentTurnId].orEmpty(), running = true)
-                    }
+                val suggestionsOpen = attachedSkill == null &&
+                    ((slashExpanded && slashMenu != null) || (!state.conversation.isChat && MentionToken.parse(composerText) != null))
+                if (!desktopLayout && !suggestionsOpen && state.showTodoList && state.todos.isNotEmpty()) {
+                    com.aether.app.ui.chat.components.LiquidTaskCard(state.sessionId, state.todos)
                 }
                 if (!suggestionsOpen) RunTipHost(
                     busy = state.busy,
@@ -3004,21 +3022,45 @@ private fun ChatScreenContent(
                         }
                     }
                 }
+                Column(Modifier.onSizeChanged { glassComposerHeight = it.height }) {
                 MessageComposer(
                     contextRing = com.aether.app.ui.chat.components.rememberContextRing(
                         state = state,
                         onOpenLimits = { showContext = true },
                         onCompact = { viewModel.send("/compact") },
                     ),
-                    permissionControl = if (state.conversation.isChat) null else {
+                    modelControl = if (compactAgentChrome) {
                         {
-                            com.aether.app.ui.chat.components.PermissionModeButton(
-                                mode = state.permissionMode,
-                                onSetMode = viewModel::setPermissionMode,
+                            com.aether.app.ui.chat.components.HeaderThinkingControl(
+                                thinkingLevel = thinking?.level ?: state.thinkingLevel,
+                                thinkingLevels = thinkingLevels,
+                                thinkingMenu = composerThinkingMenu,
+                                onMenuChange = { composerThinkingMenu = it },
+                                onSetThinking = viewModel::setThinkingLevel,
+                                onPickModel = { activeModelPickerTarget = state.modelSelectionTarget },
+                                resolved = thinking,
+                                appliesNext = state.busy,
+                                onCustomize = currentProvider?.let { provider -> {
+                                    addingReasoning = false
+                                    editingReasoning = provider.copy(model = currentModel.orEmpty())
+                                } },
+                                onAddLevel = currentProvider?.let { provider -> {
+                                    addingReasoning = true
+                                    editingReasoning = provider.copy(model = currentModel.orEmpty())
+                                } },
+                                onCustomLevel = { name -> currentProvider?.let {
+                                    viewModel.setCustomThinking(it.copy(model = currentModel.orEmpty()), name)
+                                } },
+                                compactModelLabel = com.aether.app.ui.chat.components.compactAgentModelLabel(
+                                    headerModel ?: currentProvider?.name ?: uiContext.getString(R.string.aether_compact_model),
+                                ),
+                                fullModelLabel = headerModel ?: currentProvider?.name,
+                                modelReady = state.modelSelectionReady && currentProvider != null,
                             )
                         }
-                    },
-                    modifier = Modifier.onSizeChanged { glassComposerHeight = it.height },
+                    } else null,
+                    permissionControl = null,
+                    modifier = Modifier,
                     chatOnly = state.conversation.isChat,
                     sendAllowed = viewModel.attachmentBlockReason() == null,
                     attachments = {
@@ -3046,7 +3088,7 @@ private fun ChatScreenContent(
                     attachedSkill = attachedSkill,
                     onValueChange = { input ->
                         composerValue = input
-                        slashExpanded = !state.conversation.isChat && attachedSkill == null
+                        slashExpanded = attachedSkill == null
                     },
                     onClearSkill = { attachedSkill = null },
                     onSend = { sendComposer(null) },
@@ -3227,6 +3269,21 @@ private fun ChatScreenContent(
                     },
                     onToggleAutoSend = { viewModel.toggleVoiceAutoSend() },
                 )
+                if (!desktopLayout && WindowInsets.ime.getBottom(density) == 0 && !suggestionsOpen) {
+                    com.aether.app.ui.chat.components.LiquidNavigationDock(
+                        isChat = state.conversation.isChat,
+                        isDot = isDot,
+                        onChat = {
+                            if (!state.conversation.isChat) viewModel.prepareSectionSwitch(composerValue.text) {
+                                sectionFocus.clearFocus(force = true)
+                                selectSection(com.aether.app.data.ConversationKind.CHAT)
+                            }
+                        },
+                        onDot = { viewModel.startDotChat(composerValue.text) },
+                        onMore = { showFeatureHub = true },
+                    )
+                }
+                }
             }
 
         }

@@ -7,6 +7,15 @@ import com.aether.app.ui.common.AppLinearProgressIndicator
 import com.aether.app.core.response.RichResponse
 
 import android.widget.FrameLayout
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.font.FontFamily
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,7 +44,16 @@ import com.aether.app.ui.common.TextButton
 internal fun InlineResponsePreview(node: RichResponse.Node.Preview, onFollowUp: ((RichResponse.FollowUp) -> Unit)?) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     val context = LocalContext.current
-    val dark = MaterialTheme.colorScheme.surface.luminance() < .5f
+    val dark = MaterialTheme.colorScheme.surfaceContainerLow.luminance() < .5f
+    val lite = com.aether.app.ui.theme.LocalLiteEffects.current
+    var loadPreview by rememberSaveable(node) { mutableStateOf(!lite && com.aether.app.artifacts.PreviewPreferences.automatic(context)) }
+    if (!loadPreview) {
+        ResponsePanel {
+            Text(node.title, style = MaterialTheme.typography.titleMedium)
+            TextButton(onClick = { loadPreview = true }) { Text(uiContext.getString(R.string.ui_expand_response_preview)) }
+        }
+        return
+    }
     val theme = rememberArtifactTheme()
     val artifact = remember(node) { ChatArtifact.create(node.title, node.html) }
     var height by remember(node) { mutableIntStateOf(220) }
@@ -45,6 +63,22 @@ internal fun InlineResponsePreview(node: RichResponse.Node.Preview, onFollowUp: 
     var unavailable by remember(node) { mutableStateOf(false) }
     var reload by remember { mutableIntStateOf(0) }
     var expanded by rememberSaveable(node) { mutableStateOf(false) }
+    var showSource by rememberSaveable(artifact.revision) { mutableStateOf(false) }
+    var exportStatus by remember { mutableStateOf<Boolean?>(null) }
+    val scope = rememberCoroutineScope()
+    val svg = remember(node.html) {
+        node.html.removePrefix("<div class=\"hx-svg\">").removeSuffix("</div>")
+            .takeIf { node.html.startsWith("<div class=\"hx-svg\">") && it.trim().startsWith("<svg", true) && it.trim().endsWith("</svg>", true) }
+    }
+    val sourceText = svg ?: node.html
+    val exportHtml = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/html")) { uri ->
+        if (uri != null) scope.launch {
+            exportStatus = withContext(Dispatchers.IO) { runCatching {
+                val html = com.aether.app.artifacts.ArtifactSandbox.frameDocument(artifact, dark, theme = theme)
+                requireNotNull(context.contentResolver.openOutputStream(uri)).use { it.write(html.toByteArray(Charsets.UTF_8)) }
+            }.isSuccess }
+        }
+    }
     val web = remember(artifact.revision, theme, reload) {
         ArtifactWebView(context, onLoading = { loading = it }, onError = { error = it }, onUnavailable = { unavailable = true; error = it },
             onResponseLayout = { measured, state -> height = measured; summary = state })
@@ -74,6 +108,20 @@ internal fun InlineResponsePreview(node: RichResponse.Node.Preview, onFollowUp: 
         }
     }
     val footer: @Composable () -> Unit = {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            TextButton(onClick = { showSource = !showSource }) { Text(uiContext.getString(R.string.aether_studio_source)) }
+            TextButton(onClick = {
+                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText(node.title, sourceText))
+            }) { Text(uiContext.getString(R.string.aether_studio_copy)) }
+            TextButton(onClick = { exportStatus = null; exportHtml.launch("aether-preview.html") }) { Text(uiContext.getString(R.string.aether_studio_save)) }
+        }
+        if (showSource) SelectionContainer {
+            Text(sourceText, Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState()).padding(12.dp),
+                fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+        }
+        exportStatus?.let { ok -> Text(uiContext.getString(if (ok) R.string.aether_studio_saved else R.string.aether_studio_save_failed),
+            Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall) }
         if (error != null) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(uiContext.getString(R.string.ui_some_preview_content_couldn_t_load), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             IconButton(onClick = { reload++ }) { Icon(Icons.Outlined.Refresh, uiContext.getString(R.string.ui_reload_response_preview), Modifier.size(18.dp)) }
@@ -82,7 +130,7 @@ internal fun InlineResponsePreview(node: RichResponse.Node.Preview, onFollowUp: 
             TextButton(onClick = { expanded = false; follow(RichResponse.followUp("Help me explore this further.", node.title, summary)) }, Modifier.padding(horizontal = 2.dp)) { Text(uiContext.getString(R.string.ui_ask_about_this)) }
         }
     }
-    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface,
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
         Column {
             controls(false)

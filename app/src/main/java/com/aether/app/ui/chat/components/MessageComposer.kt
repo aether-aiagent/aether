@@ -296,7 +296,7 @@ internal fun MessageComposer(
     val buttonColor by animateColorAsState(
         targetValue = when {
             showStopOnly -> MaterialTheme.colorScheme.error
-            canSend || isGroqLocked -> MaterialTheme.colorScheme.primary
+            canSend || isGroqLocked -> MaterialTheme.colorScheme.onSurface
             else -> MaterialTheme.colorScheme.surfaceContainerHighest
         },
         animationSpec = expressiveEffectsSpec(),
@@ -305,7 +305,7 @@ internal fun MessageComposer(
     val iconColor by animateColorAsState(
         targetValue = when {
             showStopOnly -> MaterialTheme.colorScheme.onError
-            canSend || isGroqLocked -> MaterialTheme.colorScheme.onPrimary
+            canSend || isGroqLocked -> MaterialTheme.colorScheme.surface
             else -> MaterialTheme.colorScheme.onSurfaceVariant
         },
         animationSpec = expressiveEffectsSpec(),
@@ -704,8 +704,8 @@ internal fun MessageComposer(
                             modifier = Modifier.size(actionSize).semantics { contentDescription = uiContext.getString(R.string.ui_send_message) },
                             shape = CircleShape,
                             colors = IconButtonDefaults.iconButtonColors(
-                                disabledContainerColor = if (modelControl != null) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.primary.copy(alpha = .38f),
-                                disabledContentColor = if (modelControl != null) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .65f) else if (com.aether.app.ui.theme.LocalAetherGlass.current.mode != com.aether.app.ui.theme.AetherGlassMode.OFF) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onPrimary)) {
+                                disabledContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .70f),
+                                disabledContentColor = MaterialTheme.colorScheme.surface.copy(alpha = .80f))) {
                             Icon(painterResource(R.drawable.ic_chat_arrow_up), null, Modifier.size(20.dp))
                         }
                     }
@@ -720,12 +720,12 @@ internal fun MessageComposer(
         val expanded = focused && !isGroqActive
         val inset by animateDpAsState(if (glass) 16.dp else 12.dp,
             expressiveSpatialSpec(), label = "composerInset")
-        val pillCorner by animateDpAsState(if (isGroqActive) 30.dp else if (modelControl != null) 24.dp else 26.dp,
+        val pillCorner by animateDpAsState(if (isGroqActive) 30.dp else 26.dp,
             expressiveSpatialSpec(), label = "composerCorner")
         val elevation by animateDpAsState(if (expanded && !glass) 2.dp else 0.dp,
             expressiveSpatialSpec(), label = "composerElevation")
         val outline by animateColorAsState(when {
-            glass -> scheme.outlineVariant.copy(alpha = if (modelControl != null) { if (expanded) .8f else .40f } else { if (expanded) .9f else .55f })
+            glass -> scheme.outlineVariant.copy(alpha = if (expanded) .8f else .45f)
             isGroqActive -> Color.Transparent
             expanded -> scheme.primary.copy(alpha = .55f)
             else -> scheme.outlineVariant.copy(alpha = .55f)
@@ -733,7 +733,7 @@ internal fun MessageComposer(
         Column(modifier.fillMaxWidth().padding(horizontal = inset, vertical = 8.dp * com.aether.app.ui.theme.LocalChatLayout.current.density.scale)
             .testTag("message-composer")
             .shadow(elevation, RoundedCornerShape(pillCorner), clip = false)
-            .aetherGlassChrome(if (modelControl != null) scheme.surfaceContainer else scheme.surfaceContainerHigh,
+            .aetherGlassChrome(scheme.surfaceContainerHigh,
                 RoundedCornerShape(pillCorner), centerOpacityFloor = if (glass) .76f else 0f)
             .border(1.dp, outline, RoundedCornerShape(pillCorner))) { recorderContent() }
     } else {

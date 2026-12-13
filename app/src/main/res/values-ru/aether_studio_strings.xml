@@ -23,4 +23,15 @@
     <string name="aether_studio_save_failed">Не удалось сохранить превью</string>
     <string name="aether_studio_auto_preview">Автоматические превью</string>
     <string name="aether_studio_auto_preview_hint">Загружать визуализации автоматически. Выключите, чтобы открывать их по нажатию.</string>
+    <string name="studio_start_subtitle">Твоё пространство для сложных задач</string>
+    <string name="studio_start_project">Изучить проект</string>
+    <string name="studio_start_project_prompt">Изучи структуру проекта и предложи улучшения.</string>
+    <string name="studio_start_server">Проверить окружение</string>
+    <string name="studio_start_server_prompt">Проверь окружение проекта и найди проблемы.</string>
+    <string name="studio_start_design">Создать интерфейс</string>
+    <string name="studio_start_design_prompt">Создай минималистичный дизайн интерфейса для моего проекта.</string>
+    <string name="studio_chat_code">Написать код</string>
+    <string name="studio_chat_code_hint">Создать или исправить код в чате</string>
+    <string name="studio_chat_research">Исследование</string>
+    <string name="studio_chat_research_hint">Использовать доступные источники и инструменты</string>
 </resources>

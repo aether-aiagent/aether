@@ -1640,7 +1640,7 @@ private fun ChatScreenContent(
             startAdding = addingReasoning,
         )
     }
-    val compactAgentChrome = !desktopLayout && !state.conversation.isChat
+    val compactAgentChrome = !desktopLayout
     var composerThinkingMenu by remember(state.sessionId, currentModel, compactAgentChrome) { mutableStateOf(false) }
     Scaffold(
         containerColor = if (com.aether.app.ui.theme.LocalAetherCanvasVisible.current) androidx.compose.ui.graphics.Color.Transparent else MaterialTheme.colorScheme.surface,
@@ -1650,6 +1650,7 @@ private fun ChatScreenContent(
             Column {
             MainHeader(
                 conversation = state.conversation,
+                modelInComposer = compactAgentChrome,
                 sessionTitle = state.sessionTitle,
                 workspaceName = currentProject?.name,
                 workspaceControl = if (compactAgentChrome && showCodeWorkspacePicker) {
@@ -2094,7 +2095,7 @@ private fun ChatScreenContent(
                                         listState.layoutInfo.let { it.viewportSize.height - it.beforeContentPadding - it.afterContentPadding }
                                     } }
                                     if (isDot && state.activeProvider != null) {
-                                        com.aether.app.ui.chat.components.AetherStartPanel(
+                                        com.aether.app.ui.chat.components.StudioAgentStartPanel(
                                             modifier = if (emptyHeightPx > 0) Modifier.height(with(density) { emptyHeightPx.toDp() }) else Modifier.fillParentMaxHeight(),
                                             showStarters = composerText.isBlank(),
                                             onPrefill = { prefill -> setComposerText(prefill); quoteComposerFocus?.requestFocus(); scheduleKeyboard?.show() },
@@ -3052,7 +3053,7 @@ private fun ChatScreenContent(
                                     viewModel.setCustomThinking(it.copy(model = currentModel.orEmpty()), name)
                                 } },
                                 compactModelLabel = com.aether.app.ui.chat.components.compactAgentModelLabel(
-                                    headerModel ?: currentProvider?.name ?: uiContext.getString(R.string.aether_compact_model),
+                                    currentModel ?: headerModel ?: currentProvider?.name ?: uiContext.getString(R.string.aether_compact_model),
                                 ),
                                 fullModelLabel = headerModel ?: currentProvider?.name,
                                 modelReady = state.modelSelectionReady && currentProvider != null,

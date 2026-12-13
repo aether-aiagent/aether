@@ -345,3 +345,51 @@ private fun StarterChips(starters: List<ChatStarter>, onTap: (ChatStarter) -> Un
     }
 }
 
+
+
+/** Compact agent welcome: lightweight action rows, no oversized filled pills. */
+@Composable
+internal fun StudioAgentStartPanel(
+    modifier: Modifier = Modifier,
+    showStarters: Boolean = true,
+    onPrefill: (String) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val items = listOf(
+        Triple(Icons.Outlined.Folder, R.string.studio_start_project, R.string.studio_start_project_prompt),
+        Triple(Icons.Outlined.Terminal, R.string.studio_start_server, R.string.studio_start_server_prompt),
+        Triple(Icons.Outlined.Code, R.string.studio_start_design, R.string.studio_start_design_prompt),
+    )
+    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Column(
+            Modifier.widthIn(max = 380.dp).fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("Aether", style = MaterialTheme.typography.headlineMedium, color = scheme.onSurface)
+            Text(stringResource(R.string.studio_start_subtitle), style = MaterialTheme.typography.bodyMedium,
+                color = scheme.onSurfaceVariant, textAlign = TextAlign.Center)
+            if (showStarters) {
+                Spacer(Modifier.height(8.dp))
+                items.forEach { (icon, label, prompt) ->
+                    val task = stringResource(prompt)
+                    val shape = RoundedCornerShape(14.dp)
+                    Row(
+                        Modifier.fillMaxWidth().clip(shape)
+                            .background(scheme.surfaceContainerLow.copy(alpha = .45f))
+                            .border(1.dp, scheme.outlineVariant.copy(alpha = .42f), shape)
+                            .clickable(role = Role.Button) { onPrefill(task) }
+                            .heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(icon, contentDescription = null, modifier = Modifier.size(19.dp), tint = scheme.onSurfaceVariant)
+                        Text(stringResource(label), modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+    }
+}

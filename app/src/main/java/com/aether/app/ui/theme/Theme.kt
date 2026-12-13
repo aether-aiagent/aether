@@ -16,6 +16,8 @@ import com.aether.app.data.ThemeMode
 import com.aether.app.data.ProgressBarStyle
 import com.aether.app.data.ThemePalette
 
+val LocalLiteEffects = staticCompositionLocalOf { false }
+
 val LocalProgressBarStyle = staticCompositionLocalOf { ProgressBarStyle.SQUIGGLY }
 
 /** Chat density, line spacing and side margin from Appearance settings. */
@@ -53,6 +55,10 @@ fun AetherTheme(
         ThemeMode.DARK, ThemeMode.AMOLED -> true
     }
     val context = LocalContext.current
+    val liteEffects = remember(context) {
+        val am = context.getSystemService(android.content.Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+        Build.VERSION.SDK_INT < 31 || am?.isLowRamDevice == true || (am?.memoryClass ?: 256) <= 192
+    }
     val personal = remember(customPalette, canvasSeed, dark) {
         when {
             canvasSeed != null -> canvasColorScheme(canvasSeed, dark)
@@ -70,14 +76,15 @@ fun AetherTheme(
     // wallpaper-derived primary survives the switch to true black.
     val colorScheme = if (themeMode == ThemeMode.AMOLED) base.amoledSurfaces() else base
     val glass = AetherGlassStyle(AetherGlassMode.resolve(
-        glassEnabled && com.aether.app.data.FeatureAvailability.AETHER_GLASS,
+        glassEnabled && !liteEffects && com.aether.app.data.FeatureAvailability.AETHER_GLASS,
         liquidGlass, Build.VERSION.SDK_INT), colorScheme.surface, glassTransparency)
 
     CompositionLocalProvider(
         LocalStatusColors provides (if (dark) StatusDark else StatusLight),
         LocalProgressBarStyle provides progressBarStyle,
+        LocalLiteEffects provides liteEffects,
         LocalChatLayout provides chatLayout,
-        LocalMotionBlur provides MotionBlurStyle(motionBlurEnabled, motionBlurIntensity),
+        LocalMotionBlur provides MotionBlurStyle(motionBlurEnabled && !liteEffects, motionBlurIntensity),
     ) {
         MaterialTheme(
             colorScheme = if (glass.mode == AetherGlassMode.OFF) colorScheme else colorScheme.copy(

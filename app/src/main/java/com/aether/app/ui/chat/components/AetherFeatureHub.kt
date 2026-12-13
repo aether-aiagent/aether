@@ -46,6 +46,7 @@ internal fun AetherFeatureHub(
     onMenu: () -> Unit,
     onSettings: () -> Unit,
     onAgents: () -> Unit,
+    onDot: () -> Unit,
     onCode: () -> Unit,
     onFiles: () -> Unit,
     onTerminal: () -> Unit,
@@ -108,8 +109,7 @@ internal fun AetherFeatureHub(
                 }
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     DockItem(stringResource(R.string.memory_section_chat), Icons.Filled.Home, false, onHome, Modifier.weight(1f))
-                    DockItem(stringResource(R.string.memory_section_code), Icons.Outlined.Code, false, onCode, Modifier.weight(1f))
-                    DockItem(stringResource(R.string.chat_agents_title), Icons.Outlined.AutoAwesome, false, onAgents, Modifier.weight(1f))
+                    DotDockItem(false, onDot, Modifier.weight(1f))
                     DockItem(stringResource(R.string.ui_more_options), Icons.Outlined.Widgets, true, null, Modifier.weight(1f))
                 }
             }
@@ -122,7 +122,7 @@ private fun HubTileCard(tile: HubTile, modifier: Modifier) {
     val scheme = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) .96f else 1f, spring(dampingRatio = .82f, stiffness = 500f), label = "tile press")
+    val scale by animateFloatAsState(if (pressed && !com.aether.app.ui.theme.LocalLiteEffects.current) .96f else 1f, spring(dampingRatio = .82f, stiffness = 500f), label = "tile press")
     val shape = RoundedCornerShape(26.dp)
     Surface(modifier.graphicsLayer { scaleX = scale; scaleY = scale },
         shape = shape, color = scheme.surfaceContainerHigh, contentColor = scheme.onSurface,

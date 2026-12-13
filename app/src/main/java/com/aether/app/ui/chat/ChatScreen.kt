@@ -245,6 +245,7 @@ private fun ChatScreenContent(
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     // Lazy list content and its derived lookup maps must use the same snapshot.
     val state = viewModel.state.collectAsStateWithLifecycle().value
+    val isDot = state.conversation.isDot
     val subagentResults by remember(state.sessionId) {
         state.sessionId?.let { sid -> viewModel.container.runManager.subagents.forSession(sid)
             .map { list -> list.associate { it.id to (it.status to it.output) } }.distinctUntilChanged() }
@@ -633,9 +634,11 @@ private fun ChatScreenContent(
         onMenu = { showFeatureHub = false; onOpenDrawer() },
         onSettings = { showFeatureHub = false; onOpenSettings() },
         onAgents = { showFeatureHub = false; showChatAgents = true },
+        onDot = { showFeatureHub = false; viewModel.startDotChat(composerValue.text) },
         onCode = {
             showFeatureHub = false
-            if (state.conversation.isChat) viewModel.prepareSectionSwitch(composerValue.text) {
+            if (isDot) viewModel.prepareSectionSwitch(composerValue.text, onNewChat)
+            else if (state.conversation.isChat) viewModel.prepareSectionSwitch(composerValue.text) {
                 onSelectSection(com.aether.app.data.ConversationKind.CODE)
             }
         },
@@ -1719,7 +1722,13 @@ private fun ChatScreenContent(
                     pinnedToBottom = false
                 },
             )
-            if (!state.conversation.isChat) {
+            if (isDot) {
+                com.aether.app.ui.chat.components.DotIdentityBar(
+                    workspace = currentProject?.name.orEmpty(), busy = state.busy,
+                    enabled = !state.busy && !state.conversationSaving,
+                    onNew = { viewModel.startDotChat(composerValue.text) },
+                )
+            } else if (!state.conversation.isChat) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -3220,19 +3229,14 @@ private fun ChatScreenContent(
                 if (!desktopLayout && WindowInsets.ime.getBottom(density) == 0 && !suggestionsOpen) {
                     com.aether.app.ui.chat.components.LiquidNavigationDock(
                         isChat = state.conversation.isChat,
+                        isDot = isDot,
                         onChat = {
                             if (!state.conversation.isChat) viewModel.prepareSectionSwitch(composerValue.text) {
                                 sectionFocus.clearFocus(force = true)
                                 selectSection(com.aether.app.data.ConversationKind.CHAT)
                             }
                         },
-                        onCode = {
-                            if (state.conversation.isChat) viewModel.prepareSectionSwitch(composerValue.text) {
-                                sectionFocus.clearFocus(force = true)
-                                selectSection(com.aether.app.data.ConversationKind.CODE)
-                            }
-                        },
-                        onAgents = { showChatAgents = true },
+                        onDot = { if (!isDot) viewModel.startDotChat(composerValue.text) },
                         onMore = { showFeatureHub = true },
                     )
                 }

@@ -2148,6 +2148,34 @@ class ChatViewModel(
         }
     }
 
+    /** Start a distinct Dot conversation using the existing workspace-bound Code engine. */
+    fun startDotChat(draft: String) {
+        if (!_state.value.conversationReady || _state.value.conversationSaving || startingRun || _state.value.busy) return
+        if (pendingAttachments.isNotEmpty() || pendingFileAttachments.isNotEmpty() || _state.value.attachmentImports.isNotEmpty()) {
+            _state.update { it.copy(error = c.appContext.getString(R.string.chat_switch_attachments)) }
+            return
+        }
+        draftSaveJob?.cancel()
+        _state.update { it.copy(conversationSaving = true) }
+        viewModelScope.launch {
+            try {
+                if (sessionId != null || draft.isNotBlank()) {
+                    val sid = ensureSession()
+                    val config = com.aether.app.data.ConversationConfig.decode(c.sessions.session(sid)?.conversationJson)
+                    c.sessions.saveConversation(sid, config.copy(draftText = draft))
+                }
+                val workspaceId = sessionId?.let { c.sessions.session(it)?.projectId } ?: c.workspace.currentProjectOnce().id
+                val id = c.sessions.createSession("Dot", workspaceId,
+                    com.aether.app.data.ConversationConfig(kind = com.aether.app.data.ConversationKind.CODE, dotMode = true))
+                c.chatModels.initialize(id)
+                c.settings.setLastActiveSessionId(id)
+                _navEvents.emit(NavEvent.OpenSession(id))
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { _state.update { it.copy(error = e.message) } }
+            finally { _state.update { it.copy(conversationSaving = false) } }
+        }
+    }
+
     fun startAgentChat(profile: com.aether.app.data.ChatAgentProfile, draft: String, onOpened: () -> Unit = {}) {
         if (!_state.value.conversationReady || _state.value.conversationSaving || startingRun || _state.value.busy) return
         if (pendingAttachments.isNotEmpty() || pendingFileAttachments.isNotEmpty() || _state.value.attachmentImports.isNotEmpty()) {

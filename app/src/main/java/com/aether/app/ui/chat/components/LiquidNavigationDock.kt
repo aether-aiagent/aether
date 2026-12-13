@@ -45,8 +45,8 @@ import com.aether.app.ui.theme.AetherGlassSurface
 internal fun LiquidNavigationDock(
     isChat: Boolean,
     onChat: () -> Unit,
-    onCode: () -> Unit,
-    onAgents: () -> Unit,
+    isDot: Boolean,
+    onDot: () -> Unit,
     onMore: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -55,10 +55,7 @@ internal fun LiquidNavigationDock(
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         DockItem(stringResource(R.string.memory_section_chat), Icons.Filled.Home,
             isChat, onChat, Modifier.weight(1f))
-        DockItem(stringResource(R.string.memory_section_code), Icons.Outlined.Code,
-            !isChat, onCode, Modifier.weight(1f))
-        DockItem(stringResource(R.string.chat_agents_title), Icons.Outlined.AutoAwesome,
-            false, onAgents, Modifier.weight(1f))
+        DotDockItem(isDot, onDot, Modifier.weight(1f))
         DockItem(stringResource(R.string.ui_more_options), Icons.Outlined.Widgets,
             false, onMore, Modifier.weight(1f))
     }
@@ -69,7 +66,7 @@ internal fun DockItem(label: String, icon: ImageVector, active: Boolean, action:
     val colors = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) .93f else 1f, spring(dampingRatio = .8f, stiffness = 650f), label = "dock press")
+    val scale by animateFloatAsState(if (pressed && !com.aether.app.ui.theme.LocalLiteEffects.current) .93f else 1f, spring(dampingRatio = .8f, stiffness = 650f), label = "dock press")
     val fill by animateColorAsState(if (active) colors.surfaceContainer else Color.Transparent, label = "dock selection")
     Column(
         modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(28.dp))

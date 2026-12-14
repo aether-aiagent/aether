@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,6 +33,9 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.BugReport
+import androidx.compose.material.icons.outlined.Checklist
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
@@ -60,6 +66,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,9 +92,6 @@ import com.aether.app.ui.common.Button
 import com.aether.app.ui.common.IconButton
 import com.aether.app.ui.common.OutlinedButton
 import com.aether.app.ui.common.TextButton
-
-/** Files above this many bytes are offered only for share/open-with (16 MB). */
-private const val MAX_EDIT_BYTES = 16_000_000L
 
 /**
  * Full code editor for workspace files, backed by sora-editor: gutter line
@@ -126,7 +130,12 @@ internal fun CodeEditorScreen(
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val scheme = MaterialTheme.colorScheme
+    val colors = MaterialTheme.colorScheme
+    val glass = com.aether.app.ui.theme.LocalAetherGlass.current
+    // The editor is a work surface, not a glass overlay. In light glass mode
+    // the transparent Material surface must not trigger the dark token palette.
+    val scheme = if (glass.mode == com.aether.app.ui.theme.AetherGlassMode.OFF) colors
+        else colors.copy(surface = glass.surface, background = glass.surface)
     val fs by androidx.compose.runtime.key(sessionId, projectId) {
         remember(sessionId, projectId) { container.workspace.forTools(sessionId, projectId) }
             .collectAsStateWithLifecycle(initialValue = null)
@@ -138,14 +147,14 @@ internal fun CodeEditorScreen(
     }
     var loadState by remember(draftKey) { mutableStateOf<Load>(Load.Loading) }
     val buffers: EditorBufferViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
-    val buffer = remember(draftKey) {
+    val buffer = remember(draftKey, suppliedBuffer) {
         suppliedBuffer ?: draftKey?.let { buffers.acquire(it) } ?: buffers.buffer
     }
     val diskBaseline = buffer.baseline
     val lastSavedText = buffer.saved
     val decoded = buffer.decoded
 
-    LaunchedEffect(path, fs) {
+    LaunchedEffect(path, fs, buffer) {
         if (fs == null) return@LaunchedEffect
         if (buffer.text.value != null && buffer.dirty.value) {
             loadState = Load.Ready
@@ -175,27 +184,36 @@ internal fun CodeEditorScreen(
             loadState = Load.TooLarge(fileLength)
             return@LaunchedEffect
         }
-        val bytes = withContext(Dispatchers.IO) {
-            runCatching { node.openInputStream()?.use { it.readBytes() } }.getOrNull()
-        }
-        when {
-            bytes == null -> loadState = Load.Failed(uiContext.getString(R.string.ui_could_not_read_file))
-            else -> {
-                val dec = EditorFileCodec.decode(bytes)
-                if (dec == null) loadState = Load.Binary(fileLength)
-                else {
-                    decoded.value = dec
-                    if (buffer.text.value == null || buffer.diskVersion.value != EditorDiskSnapshot(bytes).version) {
-                        buffer.document = null
-                        buffer.text.value = dec.text
-                        diskBaseline.value = dec.text
-                        lastSavedText.value = dec.text
-                        buffer.diskVersion.value = EditorDiskSnapshot(bytes).version
-                        buffer.loaded = true
-                    }
-                    loadState = Load.Ready
-                }
+        val loaded = try {
+            withContext(Dispatchers.IO) {
+                val bytes = node.openInputStream()?.use { it.readEditorBytes() }
+                    ?: error("Could not read file")
+                // Decode and hash once, outside the UI thread (up to 16 MB).
+                Triple(EditorFileCodec.decode(bytes), EditorDiskSnapshot(bytes).version, bytes.size.toLong())
             }
+        } catch (e: EditorInputTooLarge) {
+            loadState = Load.TooLarge(e.observedBytes)
+            return@LaunchedEffect
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            loadState = Load.Failed(uiContext.getString(R.string.ui_could_not_read_file))
+            return@LaunchedEffect
+        }
+        val (dec, version, byteCount) = loaded
+        if (dec == null) {
+            loadState = Load.Binary(byteCount)
+        } else {
+            decoded.value = dec
+            if (buffer.text.value == null || buffer.diskVersion.value != version) {
+                buffer.document = null
+                buffer.text.value = dec.text
+                diskBaseline.value = dec.text
+                lastSavedText.value = dec.text
+                buffer.diskVersion.value = version
+                buffer.loaded = true
+            }
+            loadState = Load.Ready
         }
     }
 
@@ -204,6 +222,7 @@ internal fun CodeEditorScreen(
         .collectAsStateWithLifecycle(initialValue = null)
     var selection by remember(path) { mutableStateOf<SelectedCode?>(null) }
     var selectedLength by remember(path) { mutableIntStateOf(0) }
+    var cursorPosition by remember(buffer) { mutableStateOf(1 to 1) }
     var editorRef by remember(draftKey) { mutableStateOf<CodeEditor?>(null) }
     var editRevision by remember(buffer) { mutableIntStateOf(0) }
     var completionRevision by remember(buffer) { mutableIntStateOf(0) }
@@ -250,7 +269,7 @@ internal fun CodeEditorScreen(
         }
     }
 
-    fun editorText(): String = editorRef?.text?.toString().orEmpty()
+    fun editorText(): String = editorRef?.text?.toString() ?: buffer.text.value.orEmpty()
     fun leave() {
         val action = pendingNavigation ?: onBack
         pendingNavigation = null
@@ -309,11 +328,14 @@ internal fun CodeEditorScreen(
                     val sid = sessionId
                     if (sid != null) {
                         runCatching {
+                            val (added, removed) = withContext(Dispatchers.Default) {
+                                Diff.lineCounts(outcome.previous.text.orEmpty(), newText)
+                            }
                             container.sessions.recordFileChange(
                                 sessionId = sid,
                                 relPath = path,
-                                added = Diff.lineCounts(outcome.previous.text.orEmpty(), newText).first.toLong(),
-                                removed = Diff.lineCounts(outcome.previous.text.orEmpty(), newText).second.toLong(),
+                                added = added.toLong(),
+                                removed = removed.toLong(),
                                 existedBefore = outcome.previous.bytes != null,
                                 existsAfter = true,
                                 beforeText = diskBaseline.value,
@@ -424,6 +446,7 @@ internal fun CodeEditorScreen(
                 if (onQuickOpen != null) androidx.compose.material3.HorizontalDivider()
                 DropdownMenuItem(
                     text = { Text(if (searchOpen) uiContext.getString(R.string.ui_hide_find) else uiContext.getString(R.string.ui_find)) },
+                    trailingIcon = { Text("Ctrl+F", style = MaterialTheme.typography.labelSmall) },
                     leadingIcon = { Icon(Icons.Outlined.Search, null) },
                     onClick = {
                         menuOpen = false
@@ -443,6 +466,7 @@ internal fun CodeEditorScreen(
                 )
                 DropdownMenuItem(
                     text = { Text(uiContext.getString(R.string.ui_go_to_line)) },
+                    trailingIcon = { Text("Ctrl+G", style = MaterialTheme.typography.labelSmall) },
                     onClick = { menuOpen = false; showSource(); gotoOpen = true },
                 )
                 DropdownMenuItem(
@@ -605,11 +629,17 @@ internal fun CodeEditorScreen(
                                                 } else if (event.isCtrlPressed && event.isShiftPressed && keyCode == android.view.KeyEvent.KEYCODE_F && onProjectSearch != null) {
                                                     if (event.action == android.view.KeyEvent.ACTION_UP) onProjectSearch.invoke()
                                                     true
+                                                } else if (event.isCtrlPressed && !event.isShiftPressed && keyCode == android.view.KeyEvent.KEYCODE_F) {
+                                                    if (event.action == android.view.KeyEvent.ACTION_UP) { showSource(); searchOpen = true }
+                                                    true
+                                                } else if (event.isCtrlPressed && !event.isShiftPressed && keyCode == android.view.KeyEvent.KEYCODE_G) {
+                                                    if (event.action == android.view.KeyEvent.ACTION_UP) { showSource(); gotoOpen = true }
+                                                    true
                                                 } else false
                                             }
                                             typefaceText = Typeface.MONOSPACE
                                             typefaceLineNumber = Typeface.MONOSPACE
-                                            isHighlightCurrentLine = false
+                                            isHighlightCurrentLine = true
                                             props.stickyScroll = false
                                             getComponent(EditorAutoCompletion::class.java)?.setEnabled(smart != null && SmartEditorSupport.completion(path))
                                             if (smart != null && SmartEditorSupport.completion(path)) getComponent(EditorAutoCompletion::class.java)?.setAdapter(MaterialCompletionAdapter())
@@ -621,6 +651,8 @@ internal fun CodeEditorScreen(
                                             val left = text.indexer.getCharPosition(buffer.selectionStart.coerceIn(0, text.length))
                                             val right = text.indexer.getCharPosition(buffer.selectionEnd.coerceIn(0, text.length))
                                             setSelectionRegion(left.line, left.column, right.line, right.column, false)
+                                            cursorPosition = (cursor.leftLine + 1) to (cursor.leftColumn + 1)
+                                            selectedLength = cursor.right - cursor.left
                                             val savedX = buffer.offsetX
                                             val savedY = buffer.offsetY
                                             post {
@@ -649,6 +681,7 @@ internal fun CodeEditorScreen(
                                             }
                                             subscribeEvent(io.github.rosemoe.sora.event.SelectionChangeEvent::class.java) { _, _ ->
                                                 selectedLength = cursor.right - cursor.left
+                                                cursorPosition = (cursor.leftLine + 1) to (cursor.leftColumn + 1)
                                                 buffer.selectionStart = cursor.left
                                                 buffer.selectionEnd = cursor.right
                                             }
@@ -678,6 +711,7 @@ internal fun CodeEditorScreen(
                         FindBar(
                             editor = editorRef,
                             editingEnabled = editing,
+                            revision = editRevision,
                             matchCase = editorSettings.editorMatchCase,
                             regexOn = editorSettings.editorRegexSearch,
                             onMatchCaseChanged = { enabled ->
@@ -690,6 +724,22 @@ internal fun CodeEditorScreen(
                         )
                     }
 
+                    if (!previewing) Surface(color = scheme.surfaceContainerLow) {
+                        Column {
+                            androidx.compose.material3.HorizontalDivider(color = scheme.outlineVariant)
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 7.dp),
+                                horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(uiContext.getString(R.string.work_cursor, cursorPosition.first, cursorPosition.second),
+                                    style = MaterialTheme.typography.labelMedium, color = scheme.onSurface)
+                                decoded.value?.let { source ->
+                                    Text(source.charset.name() + (if (source.bom) " BOM" else "") + " · " + (if (source.eol == "\r\n") "CRLF" else "LF"),
+                                        style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+                                }
+                                if (selectedLength > 0) Text(uiContext.getString(R.string.work_selection_count, selectedLength),
+                                    style = MaterialTheme.typography.labelSmall, color = scheme.primary)
+                            }
+                        }
+                    }
                     LaunchedEffect(initialLine, initialColumn, jumpRequest, editorRef) {
                         val ed = editorRef ?: return@LaunchedEffect
                         val line = (initialLine ?: 0) - 1
@@ -707,26 +757,59 @@ internal fun CodeEditorScreen(
     }
 
     selection?.let { captured ->
+        val location = uiContext.getString(R.string.work_location, captured.path, captured.startLine, captured.endLine)
+        var question by remember(captured) { mutableStateOf("") }
+        fun prepare(instruction: String) {
+            val prompt = captured.prompt(instruction, location, uiContext.getString(R.string.work_draft),
+                uiContext.getString(R.string.work_scope))
+            selection = null
+            requestNavigation { onAskAgent?.invoke(sourceProject?.id, prompt) }
+        }
         androidx.compose.material3.ModalBottomSheet(onDismissRequest = { selection = null },
             sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(uiContext.getString(R.string.ui_ask_about_selected_code), style = MaterialTheme.typography.titleLarge)
-                Text(captured.location, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                Text(location, style = MaterialTheme.typography.bodySmall, color = scheme.primary)
+                if (captured.unsaved) Text(uiContext.getString(R.string.work_draft),
+                    style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                 Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp), color = scheme.surfaceContainer) {
                     Text(captured.text.take(700) + if (captured.text.length > 700) "\n…" else "",
                         fontFamily = com.aether.app.ui.theme.AetherMono, style = MaterialTheme.typography.bodySmall,
                         maxLines = 7, modifier = Modifier.padding(12.dp))
                 }
                 Text(uiContext.getString(R.string.ui_choose_an_action_then_review_and_send), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-                CodeAction.entries.forEach { action ->
-                    Surface(onClick = {
-                        selection = null
-                        requestNavigation { onAskAgent?.invoke(sourceProject?.id, captured.prompt(action)) }
-                    }, shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp), color = scheme.surfaceContainerLow) {
-                        Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                            Text(action.label, style = MaterialTheme.typography.titleSmall)
-                            Text(action.description, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                OutlinedTextField(
+                    value = question, onValueChange = { question = it },
+                    modifier = Modifier.fillMaxWidth(), maxLines = 4,
+                    label = { Text(uiContext.getString(R.string.work_ask)) },
+                    placeholder = { Text(uiContext.getString(R.string.work_question)) },
+                    shape = MaterialTheme.shapes.large,
+                )
+                if (question.isNotBlank()) {
+                    Button(onClick = { prepare(question) }, modifier = Modifier.fillMaxWidth()) {
+                        Text(uiContext.getString(R.string.work_compose))
+                    }
+                } else {
+                    val options = listOf(
+                        Triple(R.string.work_explain, R.string.work_sel_explain, Icons.Outlined.Description),
+                        Triple(R.string.work_debug, R.string.work_sel_fix, Icons.Outlined.BugReport),
+                        Triple(R.string.work_refactor, R.string.work_sel_refactor, Icons.Outlined.AutoFixHigh),
+                        Triple(R.string.work_tests, R.string.work_sel_tests, Icons.Outlined.Checklist),
+                    )
+                    options.forEach { (title, instruction, icon) ->
+                        Surface(onClick = { prepare(uiContext.getString(instruction)) },
+                            shape = MaterialTheme.shapes.large, color = scheme.surfaceContainerHigh) {
+                            Row(Modifier.fillMaxWidth().padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Icon(icon, null, tint = scheme.primary)
+                                Column(Modifier.weight(1f)) {
+                                    Text(uiContext.getString(title), style = MaterialTheme.typography.titleSmall)
+                                    Text(uiContext.getString(instruction), style = MaterialTheme.typography.bodySmall,
+                                        color = scheme.onSurfaceVariant)
+                                }
+                            }
                         }
                     }
                 }
@@ -819,12 +902,15 @@ internal fun CodeEditorScreen(
 private fun applyEditorTheme(ed: CodeEditor, scheme: androidx.compose.material3.ColorScheme) {
     val cs = ed.colorScheme
     val isDark = CodeTokenColors.isDarkSurface(scheme.surface)
-    fun set(slot: Int, color: androidx.compose.ui.graphics.Color) = cs.setColor(slot, color.toArgb())
+    fun set(slot: Int, color: androidx.compose.ui.graphics.Color) {
+        val argb = color.toArgb()
+        if (cs.getColor(slot) != argb) cs.setColor(slot, argb)
+    }
     fun token(type: TokenType) = CodeTokenColors.of(type, isDark, scheme.onSurface)
 
     set(EditorColorScheme.WHOLE_BACKGROUND, scheme.surface)
     set(EditorColorScheme.LINE_NUMBER_BACKGROUND, scheme.surfaceContainerLowest)
-    set(EditorColorScheme.LINE_NUMBER, scheme.outline.copy(alpha = 0.55f))
+    set(EditorColorScheme.LINE_NUMBER, scheme.onSurfaceVariant)
     set(EditorColorScheme.LINE_NUMBER_CURRENT, scheme.primary)
     set(EditorColorScheme.TEXT_NORMAL, scheme.onSurface)
     set(EditorColorScheme.SELECTION_INSERT, scheme.primary.copy(alpha = 0.35f))
@@ -922,6 +1008,7 @@ private fun NotTextView(
 private fun FindBar(
     editor: CodeEditor?,
     editingEnabled: Boolean,
+    revision: Int,
     matchCase: Boolean,
     regexOn: Boolean,
     onMatchCaseChanged: (Boolean) -> Unit,
@@ -930,10 +1017,29 @@ private fun FindBar(
 ) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     val scheme = MaterialTheme.colorScheme
-    var query by remember { mutableStateOf("") }
-    var replaceWith by remember { mutableStateOf("") }
-    var patternError by remember { mutableStateOf(false) }
-    var matchInfo by remember { mutableStateOf(0 to 0) } // count to current
+    var query by rememberSaveable { mutableStateOf("") }
+    var replaceWith by rememberSaveable { mutableStateOf("") }
+    val findFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { findFocus.requestFocus() }
+    var patternError by remember(editor, query, matchCase, regexOn, revision) { mutableStateOf(false) }
+    var matchInfo by remember(editor, query, matchCase, regexOn, revision) { mutableStateOf(-1 to -1) }
+    val hasMatches = matchInfo.first > 0 && !patternError
+    var confirmAll by remember(editor, query, replaceWith, revision, matchCase, regexOn) { mutableStateOf(false) }
+    if (confirmAll && hasMatches && editingEnabled) {
+        AlertDialog(
+            onDismissRequest = { confirmAll = false },
+            title = { Text(uiContext.getString(R.string.work_replace_question, matchInfo.first)) },
+            confirmButton = {
+                Button(onClick = {
+                    confirmAll = false
+                    editor?.searcher?.replaceAll(replaceWith)
+                }) { Text(uiContext.getString(R.string.work_replace_all)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmAll = false }) { Text(uiContext.getString(R.string.settings_action_cancel)) }
+            },
+        )
+    }
 
     Surface(color = scheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
@@ -946,30 +1052,39 @@ private fun FindBar(
                     isError = patternError,
                     textStyle = MaterialTheme.typography.bodySmall,
                     shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier.weight(1f).heightIn(min = 54.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 54.dp).focusRequester(findFocus),
                 )
-                Text(
-                    if (matchInfo.first == 0) "-" else "${matchInfo.second + 1}/${matchInfo.first}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = scheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 6.dp),
-                )
-                IconButton(onClick = {
+                IconButton(enabled = hasMatches, onClick = {
                     val s = editor?.searcher ?: return@IconButton
                     s.gotoPrevious()
                     matchInfo = matchInfo.first to s.getCurrentMatchedPositionIndex()
                 }) { Icon(Icons.Outlined.KeyboardArrowUp, contentDescription = uiContext.getString(R.string.ui_previous_match)) }
-                IconButton(onClick = {
+                IconButton(enabled = hasMatches, onClick = {
                     val s = editor?.searcher ?: return@IconButton
                     s.gotoNext()
                     matchInfo = matchInfo.first to s.getCurrentMatchedPositionIndex()
                 }) { Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = uiContext.getString(R.string.ui_next_match)) }
-                ToggleChip(uiContext.getString(R.string.ui_aa), matchCase, uiContext.getString(R.string.ui_match_case), onMatchCaseChanged)
-                ToggleChip(".*", regexOn, uiContext.getString(R.string.ui_regex), onRegexChanged)
                 IconButton(onClick = {
                     editor?.searcher?.stopSearch()
                     onClosed()
                 }) { Icon(Icons.Outlined.Close, contentDescription = uiContext.getString(R.string.ui_close_find)) }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ToggleChip(uiContext.getString(R.string.ui_aa), matchCase, uiContext.getString(R.string.ui_match_case), onMatchCaseChanged)
+                ToggleChip(".*", regexOn, uiContext.getString(R.string.ui_regex), onRegexChanged)
+                Text(
+                    when {
+                        query.isEmpty() -> ""
+                        patternError -> uiContext.getString(R.string.work_search_invalid)
+                        matchInfo.first < 0 -> "…"
+                        matchInfo.first == 0 -> uiContext.getString(R.string.work_search_none)
+                        matchInfo.second < 0 -> uiContext.getString(R.string.work_matches, matchInfo.first)
+                        else -> "${matchInfo.second + 1}/${matchInfo.first}"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (patternError) scheme.error else scheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
             }
             if (editingEnabled) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -982,26 +1097,23 @@ private fun FindBar(
                         shape = MaterialTheme.shapes.medium,
                         modifier = Modifier.weight(1f).heightIn(min = 54.dp),
                     )
-                    TextButton(onClick = {
+                    TextButton(enabled = hasMatches, onClick = {
                         editor?.searcher?.replaceCurrentMatch(replaceWith)
                     }) { Text(uiContext.getString(R.string.ui_replace)) }
-                    TextButton(onClick = {
-                        editor?.searcher?.replaceAll(replaceWith)
-                    }) { Text(uiContext.getString(R.string.settings_local_models_filter_all)) }
+                    TextButton(enabled = hasMatches, onClick = { confirmAll = true },
+                        modifier = Modifier.semantics { contentDescription = uiContext.getString(R.string.work_replace_hint) }) {
+                        Text(uiContext.getString(R.string.settings_local_models_filter_all))
+                    }
                 }
             }
         }
     }
 
-    LaunchedEffect(editor, query, matchCase, regexOn) {
+    LaunchedEffect(editor, query, matchCase, regexOn, revision) {
         val s = editor?.searcher ?: return@LaunchedEffect
-        delay(250)
-        if (query.isEmpty()) {
-            s.stopSearch()
-            matchInfo = 0 to 0
-            patternError = false
-            return@LaunchedEffect
-        }
+        s.stopSearch()
+        if (query.isEmpty()) return@LaunchedEffect
+        delay(200)
         try {
             s.search(
                 query,
@@ -1023,6 +1135,8 @@ private fun FindBar(
                 settled = c
             }
             matchInfo = settled to s.getCurrentMatchedPositionIndex()
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
         } catch (_: Exception) {
             patternError = true
             matchInfo = 0 to 0

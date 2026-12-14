@@ -117,7 +117,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.flow.map
 import androidx.compose.material3.Switch
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Button
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -194,8 +193,12 @@ fun SettingsScreen(
     onOpenSkills: () -> Unit = {},
     onOpenProviders: () -> Unit = {},
     onOpenLearnDestination: (com.aether.app.ui.learn.LearnDestination) -> Unit = {},
-) = SettingsExpressiveTheme {
-    SettingsScreenContent(container, onBack, onOpenStats, onRunSetup, onOpenSkills, onOpenProviders, onOpenLearnDestination)
+) {
+    com.aether.app.ui.theme.AetherOpaqueScreen {
+        SettingsExpressiveTheme {
+            SettingsScreenContent(container, onBack, onOpenStats, onRunSetup, onOpenSkills, onOpenProviders, onOpenLearnDestination)
+        }
+    }
 }
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
@@ -394,7 +397,7 @@ private fun SettingsScreenContent(
                     }
                 },
             ) { shown ->
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface.copy(alpha = 1f)), contentAlignment = Alignment.TopCenter) {
         // The outgoing pane keeps drawing what it showed, so everything below reads the pane's own destination.
         @Suppress("NAME_SHADOWING")
         val customSection = shown.section?.let { com.aether.app.data.CustomSettingsSections.find(settings.customSections, it) }

@@ -48,6 +48,20 @@ internal fun ChatOptionsSection(
     onRemindersEnabled: (Boolean) -> Unit = {},
 ) {
     ChatHistoryAccessOption(chat = true, enabled = settings.chatSearchCodeChats, onChange = onSearchCodeChats)
+    val previewContext = androidx.compose.ui.platform.LocalContext.current
+    var automaticPreviews by remember { mutableStateOf(com.aether.app.artifacts.PreviewPreferences.automatic(previewContext)) }
+    SettingsPanel(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().toggleable(value = automaticPreviews, role = Role.Switch, onValueChange = {
+            automaticPreviews = it
+            com.aether.app.artifacts.PreviewPreferences.setAutomatic(previewContext, it)
+        }).padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.aether_studio_auto_preview), style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.aether_studio_auto_preview_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(checked = automaticPreviews, onCheckedChange = null)
+        }
+    }
     SettingsAnchor(R.string.chat_agents_title) {
         SettingsPanel(Modifier.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth().clickable(onClick = onManageAgents).padding(16.dp),

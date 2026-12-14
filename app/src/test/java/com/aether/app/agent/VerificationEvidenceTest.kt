@@ -7,6 +7,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class VerificationEvidenceTest {
+    @Test fun detectsChecksInTheTaskPosition() {
+        for (command in listOf("pytest", "python3 -m unittest", "cd app && ./gradlew :app:assembleDebug",
+            "./gradlew :app:testDebugUnitTest", "go test ./...", "npm run test:unit", "cargo check", "flutter analyze")) {
+            assertEquals(command, CheckStatus.PASSED, VerificationEvidence.collect(exchange(command)).single().status)
+        }
+        for (command in listOf("python print.py test", "npm install test", "echo pytest", "pytest --version",
+            "pytest || true", "python -c 'print(1)'", "echo done && npm test", "ls && npm test")) {
+            assertTrue(command, VerificationEvidence.collect(exchange(command)).isEmpty())
+        }
+    }
+
+    @Test fun failedCheckShowsTheActualDiagnosticFromTheShell() {
+        val output = "exit code: 1\nstderr (JSON string): \"task start\\nError: unresolved name\\nmore\""
+        val check = VerificationEvidence.collect(exchange("pytest", output, error = true)).single()
+        assertEquals(CheckStatus.FAILED, check.status)
+        assertEquals("Error: unresolved name", check.diagnostic)
+    }
+
     private fun exchange(command: String, output: String = "exit code: 0\nstdout:\nOK", error: Boolean = false, id: String = "a") = listOf(
         ChatMessage(Role.ASSISTANT, "", toolCalls = listOf(ToolCallData(id, "shell", kotlinx.serialization.json.buildJsonObject {
             put("command", kotlinx.serialization.json.JsonPrimitive(command))

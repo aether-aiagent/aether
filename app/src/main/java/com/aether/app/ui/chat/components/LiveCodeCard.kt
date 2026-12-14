@@ -60,8 +60,10 @@ internal fun LiveCodeCard(draft: LiveCodeDraft, awaitingApproval: Boolean = fals
     val action = when {
         awaitingApproval -> uiContext.getString(R.string.ui_awaiting_approval)
         draft.stage == CodeDraftStage.FAILED -> uiContext.getString(R.string.ui_not_saved)
-        draft.tool == "write_file" -> if (draft.stage == CodeDraftStage.SAVED) uiContext.getString(R.string.ui_write) else uiContext.getString(R.string.ui_writing)
-        else -> if (draft.stage == CodeDraftStage.SAVED) uiContext.getString(R.string.settings_action_edit) else uiContext.getString(R.string.ui_editing)
+        draft.stage == CodeDraftStage.SAVED -> uiContext.getString(R.string.work_saved)
+        draft.stage == CodeDraftStage.READY -> uiContext.getString(R.string.work_ready)
+        draft.stage == CodeDraftStage.WRITING -> uiContext.getString(R.string.work_writing)
+        else -> uiContext.getString(R.string.ui_editing)
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         draft.workspaceName?.let { Text(it, style = MaterialTheme.typography.labelSmall,
@@ -69,6 +71,9 @@ internal fun LiveCodeCard(draft: LiveCodeDraft, awaitingApproval: Boolean = fals
         draft.files.ifEmpty { listOf(LiveCodeFile(uiContext.getString(R.string.ui_file_name_arriving), 0, 0, emptyList())) }.forEach { file ->
             key(draft.id, file.path) {
                 var expanded by rememberSaveable(draft.id, file.path) { mutableStateOf(false) }
+                var wrap by rememberSaveable(draft.id, file.path) { mutableStateOf(false) }
+                var changesOnly by rememberSaveable(draft.id, file.path) { mutableStateOf(false) }
+                var details by rememberSaveable(draft.id, file.path) { mutableStateOf(false) }
                 val workState = when {
                     awaitingApproval -> WorkState.Waiting
                     draft.stage == CodeDraftStage.FAILED -> WorkState.Failed
@@ -78,7 +83,7 @@ internal fun LiveCodeCard(draft: LiveCodeDraft, awaitingApproval: Boolean = fals
                 val streaming = !awaitingApproval && (draft.stage == CodeDraftStage.GENERATING || draft.stage == CodeDraftStage.WRITING)
                 CodeCard(onClick = { expanded = !expanded }, expanded = expanded,
                     accent = workState.takeIf { it == WorkState.Failed || it == WorkState.Waiting },
-                    modifier = Modifier.liveCodeGlow(streaming, if (expanded) 28.dp else 22.dp)
+                    modifier = Modifier.liveCodeGlow(streaming, if (expanded) 22.dp else 18.dp)
                         .semantics { stateDescription = uiContext.localizedOptionLabel(draft.stage.label) }) {
                     BoxWithConstraints(Modifier.padding(start = 10.dp, end = 12.dp, top = 10.dp, bottom = 10.dp)) {
                         val narrow = maxWidth < 360.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale
@@ -87,7 +92,7 @@ internal fun LiveCodeCard(draft: LiveCodeDraft, awaitingApproval: Boolean = fals
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                 CodeFileName(file.path, Modifier, showFolder = !narrow)
                                 val liveAction = when {
-                                    !streaming -> action
+                                    !streaming || draft.stage == CodeDraftStage.WRITING -> action
                                     draft.stage == CodeDraftStage.GENERATING && file.lines.isEmpty() -> uiContext.getString(R.string.code_live_waiting_for_code)
                                     draft.tool == "write_file" || file.removed == 0 -> uiContext.getString(R.string.code_live_writing_line, file.added + 1)
                                     else -> uiContext.getString(R.string.code_live_editing_lines, file.removed)
@@ -102,7 +107,7 @@ internal fun LiveCodeCard(draft: LiveCodeDraft, awaitingApproval: Boolean = fals
                                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
-                            if (draft.comparisonAvailable || draft.stage != CodeDraftStage.SAVED) {
+                            if (draft.comparisonAvailable && (file.added > 0 || file.removed > 0)) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp),
                                     modifier = Modifier.background(scheme.surfaceContainerHighest, CircleShape).padding(horizontal = 8.dp, vertical = 3.dp)) {
                                     if (file.added > 0 || file.removed == 0) AnimatedLineCount(file.added, '+', LocalStatusColors.current.success)
@@ -133,32 +138,55 @@ internal fun LiveCodeCard(draft: LiveCodeDraft, awaitingApproval: Boolean = fals
                         Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Text("${codeLanguage(file.path)} · ${file.path}", style = MaterialTheme.typography.labelSmall,
                                 color = scheme.onSurfaceVariant)
+                            val showFilter = file.lines.any { it.sign == ' ' } && file.lines.any { it.sign == '+' || it.sign == '-' }
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(selected = wrap, onClick = { wrap = !wrap },
+                                    label = { Text(uiContext.getString(R.string.work_preview_wrap)) })
+                                if (showFilter) FilterChip(selected = changesOnly, onClick = { changesOnly = !changesOnly },
+                                    label = { Text(uiContext.getString(R.string.work_only_changes)) })
+                            }
+                            if (draft.comparisonAvailable && (file.added > 0 || file.removed > 0)) {
+                                Text(uiContext.getString(R.string.work_diff_legend), style = MaterialTheme.typography.labelSmall,
+                                    color = scheme.onSurfaceVariant)
+                            }
                             Surface(color = scheme.surfaceContainerLowest, shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp)) {
                                 com.aether.app.ui.common.LeftToRightContent {
                                     SelectionContainer {
                                         Column(Modifier.fillMaxWidth().heightIn(max = 220.dp).nestedScroll(observer)
-                                            .verticalScroll(vertical).horizontalScroll(horizontal).padding(vertical = 6.dp)) {
-                                            file.lines.forEach { CodePreviewLine(it, file.path) }
+                                            .verticalScroll(vertical).then(if (wrap) Modifier else Modifier.horizontalScroll(horizontal))
+                                            .padding(vertical = 6.dp)) {
+                                            file.lines.forEach { line ->
+                                                if (!changesOnly || !showFilter || line.sign != ' ') {
+                                                    CodePreviewLine(line, file.path, wrap = wrap)
+                                                }
+                                            }
                                         }
                                     }
                                 }
-                            }
-                            Text(uiContext.getString(R.string.ui_tool_tokens_estimated, (formatTokens(draft.estimatedTokens)).toString()),
-                                style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
-                            draft.responseOutputTokens?.let { tokens ->
-                                Text(uiContext.getString(R.string.ui_response_output_tokens, (formatTokens(tokens)).toString()), style = MaterialTheme.typography.labelSmall,
-                                    color = scheme.onSurfaceVariant)
                             }
                             if (!draft.comparisonAvailable) Text(uiContext.getString(R.string.ui_generated_code_original_file_comparison_unavailable),
                                 style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
                             if (draft.limited || file.lines.size >= 80) Text(uiContext.getString(R.string.ui_showing_a_bounded_code_preview),
                                 style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
-                            if (draft.stage != CodeDraftStage.SAVED) Text(uiContext.getString(R.string.ui_draft_not_saved_yet),
-                                style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
-                            if (draft.responseOutputTokens != null) Text(uiContext.getString(R.string.ui_response_tokens_include_reasoning_and_all_generated),
-                                style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
-                            if (draft.stage == CodeDraftStage.SAVED && onOpenFile != null) TextButton(onClick = { onOpenFile(file.path, null) }) {
-                                Text(uiContext.getString(R.string.ui_open_file))
+                            Row(Modifier.horizontalScroll(rememberScrollState())) {
+                                if (draft.stage == CodeDraftStage.SAVED && onOpenFile != null) {
+                                    TextButton(onClick = { onOpenFile(file.path, null) }) {
+                                        Text(uiContext.getString(R.string.ui_open_file))
+                                    }
+                                }
+                                TextButton(onClick = { details = !details }) {
+                                    Text(uiContext.getString(if (details) R.string.work_hide_details else R.string.work_details))
+                                }
+                            }
+                            if (details) {
+                                Text(uiContext.getString(R.string.ui_tool_tokens_estimated, formatTokens(draft.estimatedTokens).toString()),
+                                    style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+                                draft.responseOutputTokens?.let { tokens ->
+                                    Text(uiContext.getString(R.string.ui_response_output_tokens, formatTokens(tokens).toString()),
+                                        style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+                                    Text(uiContext.getString(R.string.ui_response_tokens_include_reasoning_and_all_generated),
+                                        style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+                                }
                             }
                         }
                     }
@@ -281,7 +309,7 @@ private fun LiveCodeTail(file: LiveCodeFile) {
 }
 
 @Composable
-private fun CodePreviewLine(line: LiveCodeLine, path: String, caret: (() -> Float)? = null) {
+private fun CodePreviewLine(line: LiveCodeLine, path: String, caret: (() -> Float)? = null, wrap: Boolean = false) {
     val scheme = MaterialTheme.colorScheme
     val tint = when (line.sign) { '+' -> LocalStatusColors.current.success; '-' -> scheme.error; else -> scheme.onSurface }
     val dark = CodeTokenColors.isDarkSurface(scheme.surface)
@@ -297,7 +325,7 @@ private fun CodePreviewLine(line: LiveCodeLine, path: String, caret: (() -> Floa
         .padding(horizontal = 6.dp, vertical = 1.dp)) {
         Text(if (line.sign == '-') "− " else "${line.sign} ", color = tint, fontFamily = AetherMono,
             style = MaterialTheme.typography.bodySmall)
-        Text(highlighted, fontFamily = AetherMono, style = MaterialTheme.typography.bodySmall, softWrap = false)
+        Text(highlighted, fontFamily = AetherMono, style = MaterialTheme.typography.bodySmall, softWrap = wrap)
         if (caret != null) Box(Modifier.align(Alignment.CenterVertically).padding(start = 1.dp).width(7.dp).height(14.dp)
             .graphicsLayer { alpha = caret() }.background(scheme.primary))
     }

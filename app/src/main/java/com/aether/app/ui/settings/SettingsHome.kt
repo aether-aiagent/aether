@@ -6,6 +6,7 @@ import com.aether.app.ui.theme.AetherGlassSurface as Surface
 import androidx.compose.material.icons.rounded.CloudSync
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -65,14 +66,11 @@ internal fun SettingsHome(
         settingsDisplayGroups(results.filterNot { query.isBlank() && it.page == SettingsPage.LEARN }).entries.toList()
     }
     LazyColumn(
-        modifier.motionBlur(state),
+        modifier,
         state = state,
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        if (query.isBlank()) item(key = "learn") {
-            com.aether.app.ui.learn.LearnEntryCard(onClick = { onOpen(SettingsPage.LEARN, null) }, modifier = Modifier.settingsEntrance(0))
-        }
         item(key = "search") {
             OutlinedTextField(
                 value = query,
@@ -94,15 +92,12 @@ internal fun SettingsHome(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        if (query.isBlank()) item(key = "quick-connections") {
-            SettingsQuickConnections(onOpen)
-        }
         // Same footprint as the search field above it, so the two read as a pair.
         if (query.isBlank()) item(key = "add-section") {
             FilledTonalButton(
                 onClick = onAddSection,
                 colors = ButtonDefaults.filledTonalButtonColors(containerColor = colors.primaryContainer, contentColor = colors.onPrimaryContainer),
-                modifier = Modifier.fillMaxWidth().height(56.dp),
+                modifier = Modifier.fillMaxWidth().height(48.dp),
             ) {
                 Icon(Icons.Rounded.Add, null, Modifier.size(22.dp))
                 Spacer(Modifier.width(8.dp))
@@ -123,42 +118,13 @@ internal fun SettingsHome(
         }
         groups.forEachIndexed { groupIndex, (group, entries) ->
             item(key = "group:$group:${entries.first().page}") {
-                SettingsHomeGroup(group, entries, SettingsTone.entries[groupIndex % 3], onOpen, Modifier.settingsEntrance(groupIndex + 1))
+                SettingsHomeGroup(group, entries, onOpen, Modifier.settingsEntrance(groupIndex + 1))
             }
+        }
+        if (query.isBlank()) item(key = "learn") {
+            com.aether.app.ui.learn.LearnEntryCard(onClick = { onOpen(SettingsPage.LEARN, null) }, compact = true)
         }
         item(key = "end") { Spacer(Modifier.height(12.dp)) }
-    }
-}
-
-/** Direct access to real configuration pages; never implies a service is connected. */
-@Composable
-private fun SettingsQuickConnections(onOpen: (SettingsPage, Int?) -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    val pairs = listOf(
-        SettingsPage.LIVE_MODE to SettingsPage.CHAT_OPTIONS,
-        SettingsPage.PLUGINS to SettingsPage.MCP,
-        SettingsPage.CONNECTED_ACCOUNTS to SettingsPage.GITHUB,
-        SettingsPage.TELEGRAM to SettingsPage.APPEARANCE,
-    )
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for ((left, right) in pairs) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (page in listOf(left, right)) {
-                    androidx.compose.material3.Surface(
-                        onClick = { onOpen(page, null) },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(14.dp),
-                        color = scheme.surfaceContainerLow,
-                        border = BorderStroke(1.dp, scheme.outlineVariant),
-                    ) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            SettingsPageIcon(page, scheme.primary, Modifier.size(24.dp))
-                            Text(stringResource(page.title), style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -167,23 +133,47 @@ private fun SettingsQuickConnections(onOpen: (SettingsPage, Int?) -> Unit) {
 private fun SettingsHomeGroup(
     @androidx.annotation.StringRes group: Int,
     entries: List<SettingsSearchEntry>,
-    tone: SettingsTone,
     onOpen: (SettingsPage, Int?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (entries.size > 1) SettingsSectionLabel(stringResource(group), top = 0.dp)
-        val titles = entries.map { stringResource(it.title) }
-        val descriptions = entries.map { entry -> entry.description?.let { stringResource(it) } }
-        val paths = entries.map { settingsResultPath(it) }
-        val availability = entries.map { rememberSettingsAvailability(it) }
-        SettingsGroup {
-            entries.forEachIndexed { i, entry ->
-                navItem(
-                    seed = entry.page.ordinal, tone = tone, title = titles[i], subtitle = descriptions[i], path = paths[i],
-                    onClick = { onOpen(entry.page, entry.anchor) },
-                    extra = { SettingsAvailabilityTag(availability[i], Modifier.padding(top = 2.dp)) },
-                ) { tint -> SettingsPageIcon(entry.page, tint, Modifier.size(22.dp)) }
+    val scheme = MaterialTheme.colorScheme
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        SettingsSectionLabel(stringResource(group), top = 0.dp)
+        androidx.compose.material3.Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = scheme.surfaceContainerHigh.copy(alpha = 1f),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column {
+                entries.forEachIndexed { index, entry ->
+                    val accent = when (entry.page.ordinal % 4) {
+                        0 -> scheme.primaryContainer to scheme.onPrimaryContainer
+                        1 -> scheme.secondaryContainer to scheme.onSecondaryContainer
+                        2 -> scheme.tertiaryContainer to scheme.onTertiaryContainer
+                        else -> scheme.surfaceContainerHighest to scheme.onSurface
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                            .clickable(onClick = { onOpen(entry.page, entry.anchor) })
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(Modifier.size(32.dp).background(accent.first, RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {
+                            SettingsPageIcon(entry.page, accent.second, Modifier.size(19.dp))
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(entry.title), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                            settingsResultPath(entry)?.let { path ->
+                                Text(path, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+                                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                            SettingsAvailabilityTag(rememberSettingsAvailability(entry))
+                        }
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(19.dp))
+                    }
+                    if (index != entries.lastIndex) HorizontalDivider(Modifier.padding(start = 56.dp), color = scheme.outlineVariant.copy(alpha = .55f))
+                }
             }
         }
     }

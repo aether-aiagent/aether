@@ -239,8 +239,8 @@ internal fun CodeCard(
     onClick: (() -> Unit)? = null,
     expanded: Boolean = false,
     accent: WorkState? = null,
-    collapsedRadius: Dp = 8.dp,
-    expandedRadius: Dp = 12.dp,
+    collapsedRadius: Dp = 18.dp,
+    expandedRadius: Dp = 22.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme

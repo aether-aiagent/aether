@@ -79,11 +79,12 @@ internal fun UserBubble(
     onOpenImage: ((Int) -> Unit)? = null,
     onLongPress: (() -> Unit)? = null,
     terminalStyle: Boolean = false,
+    task: com.aether.app.ui.chat.CodingAction? = null,
 ) {
     val press = remember { MutableInteractionSource() }
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     val scheme = MaterialTheme.colorScheme
-    val bubbleShape = if (terminalStyle) RoundedCornerShape(8.dp) else RoundedCornerShape(18.dp, 18.dp, 5.dp, 18.dp)
+    val bubbleShape = if (terminalStyle) RoundedCornerShape(18.dp, 18.dp, 18.dp, 6.dp) else RoundedCornerShape(18.dp, 18.dp, 5.dp, 18.dp)
     val hasBubble = text.isNotBlank() || fileChips.isNotEmpty() || (images.isNotEmpty() && imageDir == null)
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
         val bubbleMaxWidth = if (terminalStyle) maxWidth else minOf(560.dp, maxWidth * 0.88f)
@@ -101,9 +102,9 @@ internal fun UserBubble(
                 )
             }
             if (hasBubble) Surface(
-                color = if (terminalStyle) scheme.surfaceContainerLow else scheme.surfaceContainerHigh,
-                border = if (terminalStyle) BorderStroke(1.dp, scheme.outlineVariant) else null,
-                contentColor = scheme.onSurface,
+                color = if (task != null) scheme.primaryContainer else scheme.surfaceContainerHigh,
+                border = if (terminalStyle && task == null) BorderStroke(1.dp, scheme.outlineVariant) else null,
+                contentColor = if (task != null) scheme.onPrimaryContainer else scheme.onSurface,
                 shape = bubbleShape,
                 modifier = Modifier.widthIn(max = bubbleMaxWidth).let { m ->
                     if (onLongPress != null) {
@@ -131,14 +132,16 @@ internal fun UserBubble(
                             icon = Icons.Outlined.Description,
                         )
                     }
-                    if (text.isNotBlank()) {
-                        if (terminalStyle) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("❯", color = scheme.primary, fontFamily = AetherMono)
-                                Text(text, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, fontFamily = AetherMono)
-                            }
-                        } else Text(text, style = MaterialTheme.typography.bodyLarge)
+                    if (task != null) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(task.icon, null, Modifier.size(18.dp))
+                            Text(uiContext.getString(task.title), Modifier.weight(1f, fill = false),
+                                style = MaterialTheme.typography.titleSmall)
+                            Text(task.command, style = MaterialTheme.typography.labelSmall, fontFamily = AetherMono)
+                        }
                     }
+                    val body = if (task != null) text.removePrefix(task.command).trimStart() else text
+                    if (body.isNotBlank()) Text(body, style = MaterialTheme.typography.bodyLarge)
                 }
             }
         }

@@ -71,9 +71,7 @@ import kotlinx.coroutines.delay
 import com.aether.app.ui.common.Button
 
 /**
- * First-run / new-conversation screen. With a provider it hands off to
- * [ChatEmptyState] for both Chat and Code; without one it shows a single
- * call-to-action button instead of instructions to hunt through menus.
+ * Standard Chat landing screen and shared provider setup for new conversations.
  */
 @Composable
 internal fun EmptyState(
@@ -92,7 +90,7 @@ internal fun EmptyState(
 ) {
     if (hasProvider) {
         ChatEmptyState(agent, agentSetup, startersVisible, onSend = onSuggestion, onPrefill = onStarter,
-            modifier = modifier, code = !chatOnly)
+            modifier = modifier)
         return
     }
     val uiContext = androidx.compose.ui.platform.LocalContext.current

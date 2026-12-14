@@ -101,7 +101,9 @@ fun TerminalScreen(
     var historyDraft by remember { mutableStateOf("") }
     fun submit() {
         if (input.isBlank() || state.busy || state.stopping || workspace == null) return
-        history = (history + input).takeLast(100)
+        if (com.aether.app.tools.SecretRedactor.redactSsh(input) == input && history.lastOrNull() != input) {
+            history = (history + input).takeLast(100)
+        }
         historyIndex = history.size
         terminal.send(input, workspace, sessionId, projectId)
         setInput("")
@@ -121,6 +123,7 @@ fun TerminalScreen(
     val ptySession = ptySessions[ptyKey]
     val ptyDirectory = ptySession?.directory?.collectAsStateWithLifecycle()?.value
     val viewHandle = remember { TerminalViewHandle() }
+    var toolsOpen by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
     val clipboard = remember(uiContext) { uiContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager }
     fun pasteClipboard() {
@@ -150,6 +153,16 @@ fun TerminalScreen(
             // closes it explicitly with the trash icon.
         }
     }
+
+    if (toolsOpen && interactive) DeveloperPanel(
+        ready = ptySession?.running == true,
+        close = { toolsOpen = false },
+        insert = { command ->
+            ptySession?.paste(command)
+            toolsOpen = false
+            viewHandle.showKeyboard()
+        },
+    )
 
     if (showAccess) androidx.compose.material3.AlertDialog(
         onDismissRequest = { showAccess = false },
@@ -203,6 +216,11 @@ fun TerminalScreen(
                                 Icon(Icons.Outlined.MoreVert, contentDescription = uiContext.getString(R.string.terminal_more_actions), tint = scheme.onSurfaceVariant)
                             }
                             com.aether.app.ui.common.ExpressiveDropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                                com.aether.app.ui.common.ExpressiveDropdownMenuItem(
+                                    text = { Text(uiContext.getString(R.string.deck_tools)) },
+                                    leadingIcon = { Icon(Icons.Outlined.Terminal, null) },
+                                    onClick = { showMenu = false; toolsOpen = true },
+                                )
                                 com.aether.app.ui.common.ExpressiveDropdownMenuItem(
                                     text = { Text(uiContext.getString(R.string.terminal_paste)) },
                                     leadingIcon = { Icon(Icons.Outlined.ContentPaste, null) },

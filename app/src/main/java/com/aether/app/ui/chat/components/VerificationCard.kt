@@ -40,15 +40,21 @@ private fun CheckStatus.work(): WorkState = when (this) {
 
 /** Build, test and lint receipt; each recorded command opens as its own terminal panel. */
 @Composable
-internal fun VerificationCard(checks: List<VerificationCheck>) {
+internal fun VerificationCard(
+    checks: List<VerificationCheck>,
+    onPrepare: ((String) -> Unit)? = null,
+) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     val scheme = MaterialTheme.colorScheme
     var expanded by rememberSaveable(checks) { mutableStateOf(false) }
     val failed = checks.count { it.status == CheckStatus.FAILED }
-    val passed = checks.isNotEmpty() && checks.all { it.status == CheckStatus.PASSED }
+    val count = checks.count { it.status == CheckStatus.PASSED }
+    val passed = checks.isNotEmpty() && count == checks.size
+    val stale = checks.any { it.status == CheckStatus.STALE }
     val state = when {
         failed > 0 -> WorkState.Failed
         passed -> WorkState.Done
+        stale -> WorkState.Waiting
         else -> WorkState.Idle
     }
     val label = { status: CheckStatus ->
@@ -62,7 +68,7 @@ internal fun VerificationCard(checks: List<VerificationCheck>) {
     CodeCard(
         onClick = { expanded = !expanded },
         expanded = expanded,
-        accent = state.takeIf { it == WorkState.Failed },
+        accent = state.takeIf { it == WorkState.Failed || it == WorkState.Waiting },
         modifier = Modifier.padding(top = 8.dp),
     ) {
         CodeCardHeader(
@@ -77,17 +83,22 @@ internal fun VerificationCard(checks: List<VerificationCheck>) {
                     showOutcome = false,
                 )
             },
-            title = if (checks.isEmpty()) uiContext.getString(R.string.ui_verification_checks_not_run)
-                else uiContext.getString(R.string.ui_verification).trimEnd(' ', '·', ':'),
-            trailing = {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    checks.groupingBy { it.status }.eachCount().forEach { (status, count) ->
-                        StatusPill("$count", status.work())
-                    }
-                    ExpandChevron(expanded, null)
-                }
+            title = uiContext.getString(when {
+                checks.isEmpty() -> R.string.work_empty
+                failed > 0 -> R.string.work_failed
+                stale -> R.string.work_stale
+                passed -> R.string.work_verified
+                else -> R.string.work_unknown
+            }),
+            subtitle = when {
+                checks.isEmpty() -> null
+                failed > 0 -> uiContext.getString(R.string.work_fail_count, failed, checks.size)
+                else -> uiContext.getString(R.string.work_summary, count, checks.size)
             },
+            trailing = { ExpandChevron(expanded, null) },
         )
+        if (checks.isNotEmpty()) OutcomeStrip(checks.map { it.status.work() },
+            Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp))
         AnimatedVisibility(
             expanded,
             enter = expandVertically(animationSpec = bouncySpec()) + fadeIn(defaultEffectsSpec()),
@@ -98,17 +109,31 @@ internal fun VerificationCard(checks: List<VerificationCheck>) {
                 modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
             ) {
                 if (checks.isEmpty()) Text(
-                    uiContext.getString(R.string.ui_no_build_test_or_lint_result_recorded),
+                    uiContext.getString(R.string.work_empty_detail),
                     style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                 )
-                checks.forEach { check ->
+                if (stale) Text(uiContext.getString(R.string.work_recheck),
+                    style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 8.dp))
+                checks.sortedBy { it.status != CheckStatus.FAILED }.forEach { check ->
                     CodePanel(
                         check.command,
                         label = label(check.status),
                         prompt = "$",
                         tone = if (check.status == CheckStatus.FAILED) WorkState.Failed else null,
                     )
+                    check.diagnostic?.let { diagnostic ->
+                        Text(diagnostic, style = MaterialTheme.typography.bodySmall, color = scheme.error,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                    }
+                }
+                if (onPrepare != null && !passed) {
+                    com.aether.app.ui.common.TextButton(onClick = {
+                        onPrepare(uiContext.getString(if (failed > 0) R.string.work_fail_request else R.string.work_check_request))
+                    }) {
+                        Text(uiContext.getString(if (failed > 0) R.string.work_detail_action else R.string.work_check_action))
+                    }
                 }
             }
         }

@@ -62,6 +62,8 @@ import com.aether.app.ui.common.Button
 import com.aether.app.ui.common.IconButton
 
 private val POPULAR_PACKAGES = listOf(
+    "openssh" to "SSH client, scp and sftp",
+    "sshpass" to "Non-interactive SSH authentication",
     "ripgrep" to "Ultra-fast line-oriented regex search (rg)",
     "jq" to "Lightweight command-line JSON processor",
     "tree" to "Recursive visual directory listing",

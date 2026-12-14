@@ -33,8 +33,10 @@ data class ConversationConfig(
     /** Old nonempty per-chat instructions remain overrides; other chats inherit the app setting. */
     val useGlobalInstructions: Boolean = instructions.isBlank(),
     val agent: ChatAgentProfile? = null,
+    val dotMode: Boolean = false,
 ) {
     val isChat: Boolean get() = kind == ConversationKind.CHAT
+    val isDot: Boolean get() = kind == ConversationKind.CODE && dotMode
 
     fun effectiveInstructions(global: String): String =
         if (!isChat || !personalizationEnabled) "" else

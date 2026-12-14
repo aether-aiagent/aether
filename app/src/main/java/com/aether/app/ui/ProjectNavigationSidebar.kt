@@ -129,6 +129,8 @@ internal fun ProjectNavigationSidebar(
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     val scheme = MaterialTheme.colorScheme
     val glass = LocalAetherGlass.current.mode != AetherGlassMode.OFF
+    val fullScreenMenu = !com.aether.app.ui.LocalDesktopLayout.current
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
     var expandedProjects by rememberSaveable { mutableStateOf(emptyList<String>()) }
     // Workspace groups start open; only the ones the user folds are remembered.
     var collapsedWorkspaces by rememberSaveable { mutableStateOf(emptyList<String>()) }
@@ -166,7 +168,7 @@ internal fun ProjectNavigationSidebar(
             onActions = { if (selecting) toggle(chat.id) else onChatActions(chat) },
             onAction = { if (it == SidebarChatAction.SELECT) onSelectedChatsChange(selection + chat.id) else onAction(chat, it) },
             selecting = selecting, checked = chat.id in selection)
-        if (glass) HorizontalDivider(Modifier.padding(start = if (indented) 40.dp else 20.dp, end = 20.dp),
+        if (glass && !fullScreenMenu) HorizontalDivider(Modifier.padding(start = if (indented) 40.dp else 20.dp, end = 20.dp),
             color = scheme.onSurface.copy(alpha = .16f))
     }
     @Composable fun Footer() {
@@ -218,7 +220,28 @@ internal fun ProjectNavigationSidebar(
                     }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (fullScreenMenu) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = onNewChat, enabled = projectCreationEnabled, shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = scheme.primary, contentColor = scheme.onPrimary),
+                        modifier = Modifier.heightIn(min = 48.dp)) {
+                        Icon(Icons.Outlined.EditNote, null, Modifier.size(22.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(uiContext.getString(if (chatOnly) R.string.settings_telegram_new_chat else R.string.conversation_new_code_chat))
+                    }
+                    Spacer(Modifier.weight(1f))
+                    androidx.compose.material3.Surface(shape = CircleShape, color = scheme.surfaceContainerHigh) {
+                        Row {
+                            ExpressiveIconButton(onClick = { searchOpen = !searchOpen; if (!searchOpen) onQueryChange("") }) {
+                                Icon(Icons.Outlined.Search, uiContext.getString(R.string.ui_search_chats))
+                            }
+                            ExpressiveIconButton(onClick = onSettings) {
+                                Icon(Icons.Outlined.Settings, uiContext.getString(R.string.settings_page_title))
+                            }
+                        }
+                    }
+                }
+            } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SidebarFooterPill(uiContext.getString(R.string.settings_providers_title), Icons.Outlined.Hub,
                     currentRoute == "providers", Modifier.weight(1f), onClick = onProviders)
                 SidebarFooterPill(uiContext.getString(R.string.settings_page_title), Icons.Outlined.Settings,
@@ -228,15 +251,16 @@ internal fun ProjectNavigationSidebar(
     }
     // The drawer's opening focus request should land here, not in chat search.
     val panelBackdrop = if (glass) com.kyant.backdrop.backdrops.rememberLayerBackdrop() else null
-    Surface(color = scheme.surface,
+    Surface(color = if (fullScreenMenu) scheme.surfaceContainerLow else scheme.surface,
         contentColor = scheme.onSurface,
-        centerOpacityFloor = if (glass) .48f else 0f, exportedBackdrop = panelBackdrop,
-        shape = if (glass) RoundedCornerShape(32.dp) else androidx.compose.ui.graphics.RectangleShape,
+        centerOpacityFloor = if (glass) .62f else 0f, exportedBackdrop = panelBackdrop, chrome = fullScreenMenu,
+        shape = if (glass && !fullScreenMenu) RoundedCornerShape(32.dp) else androidx.compose.ui.graphics.RectangleShape,
         modifier = Modifier.fillMaxSize()
             .focusable().semantics { contentDescription = uiContext.getString(R.string.ui_project_and_chat_sidebar) }) {
         CompositionLocalProvider(LocalAetherGlassBackdrop provides (panelBackdrop ?: LocalAetherGlassBackdrop.current)) {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            val short = maxHeight < 440.dp
+        BoxWithConstraints(Modifier.fillMaxSize().then(if (fullScreenMenu) Modifier.statusBarsPadding().navigationBarsPadding().imePadding() else Modifier)) {
+            val menuHeight = maxHeight
+            val short = menuHeight < 440.dp
             val narrow = maxWidth < 280.dp
             val stackTabs = maxWidth < 180.dp * density.fontScale
             @Composable fun Header() {
@@ -248,7 +272,7 @@ internal fun ProjectNavigationSidebar(
                         onSelectAll = { onSelectedChatsChange(if (selection.containsAll(selectableIds)) emptySet() else selection + selectableIds) },
                         onAction = { onSelectedChatsAction(selection, it) })
                     if (!selecting) {
-                    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = 18.dp, end = 8.dp, top = 4.dp),
+                    if (!fullScreenMenu) Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = 18.dp, end = 8.dp, top = 4.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         // Tapping the brand replays its entrance.
                         var brandReplay by remember { mutableIntStateOf(0) }
@@ -260,11 +284,19 @@ internal fun ProjectNavigationSidebar(
                         }
                         ExpressiveIconButton(onClick = onCollapse) { Icon(Icons.AutoMirrored.Outlined.MenuOpen, uiContext.getString(R.string.ui_collapse_sidebar), Modifier.size(19.dp)) }
                     }
-                    com.aether.app.ui.chat.components.ConversationSectionSwitcher(
+                    if (fullScreenMenu) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.End) {
+                            ExpressiveIconButton(onClick = onCollapse) { Icon(Icons.AutoMirrored.Outlined.MenuOpen, uiContext.getString(R.string.ui_collapse_sidebar)) }
+                        }
+                        if (!short && !searchOpen) Spacer(Modifier.height((menuHeight * .17f).coerceIn(28.dp, 140.dp)))
+                        MenuNavigationRow(uiContext.getString(R.string.memory_section_chat), Icons.Outlined.Home, chatOnly, sectionSwitchEnabled) { if (chatOnly) onCollapse() else onSelectSection(com.aether.app.data.ConversationKind.CHAT) }
+                        MenuNavigationRow(uiContext.getString(R.string.memory_section_code), Icons.Outlined.Code, !chatOnly, sectionSwitchEnabled) { if (!chatOnly) onCollapse() else onSelectSection(com.aether.app.data.ConversationKind.CODE) }
+                        MenuNavigationRow(uiContext.getString(R.string.settings_providers_title), Icons.Outlined.Hub, false, true, onProviders)
+                    } else com.aether.app.ui.chat.components.ConversationSectionSwitcher(
                         com.aether.app.data.ConversationConfig(
                             if (chatOnly) com.aether.app.data.ConversationKind.CHAT else com.aether.app.data.ConversationKind.CODE),
                         sectionSwitchEnabled, onSelectSection)
-                    Button(onClick = onNewChat, enabled = projectCreationEnabled,
+                    if (!fullScreenMenu) Button(onClick = onNewChat, enabled = projectCreationEnabled,
                         colors = if (glass) ButtonDefaults.buttonColors(containerColor = androidx.compose.ui.graphics.Color.Transparent,
                             contentColor = scheme.onPrimaryContainer) else ButtonDefaults.buttonColors(containerColor = scheme.primaryContainer,
                             contentColor = scheme.onPrimaryContainer), shape = RoundedCornerShape(20.dp),
@@ -282,7 +314,7 @@ internal fun ProjectNavigationSidebar(
                     }
                     }
                     if (!selecting || !short) {
-                    BasicTextField(query, onQueryChange, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
+                    if (!fullScreenMenu || searchOpen || query.isNotBlank()) BasicTextField(query, onQueryChange, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
                         cursorBrush = SolidColor(scheme.primary), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)
@@ -333,12 +365,12 @@ internal fun ProjectNavigationSidebar(
                 }
             }
             Column(Modifier.fillMaxSize()) {
-                if (!short || selecting) Header()
+                if ((!short && !fullScreenMenu) || selecting) Header()
                 val listDirection = if (androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl) -1 else 1
                 LazyColumn(Modifier.weight(1f).fillMaxWidth()
                     .swapEntrance(chatOnly to projectsView, (if (chatOnly || !projectsView) 1 else -1) * listDirection),
                     contentPadding = PaddingValues(top = 4.dp, bottom = 10.dp)) {
-                    if (short && !selecting) item(key = "sidebar-header") { Header() }
+                    if ((short || fullScreenMenu) && !selecting) item(key = "sidebar-header") { Header() }
                     if (query.isNotBlank()) {
                         if (matching.isNotEmpty()) {
                             item { SidebarSectionHeader(uiContext.getString(R.string.ui_chats), true, null) }
@@ -603,7 +635,7 @@ private fun SidebarChatRow(chat: SessionEntity, selected: Boolean, pinned: Boole
     }
     val active = (selecting && checked) || (!selecting && selected)
     val rowColor by animateColorAsState(if (active) scheme.secondaryContainer
-        else if (focused) scheme.surfaceContainerHigh else scheme.surface, expressiveEffectsSpec(), label = "Chat selection")
+        else if (focused) scheme.surfaceContainerHigh else androidx.compose.ui.graphics.Color.Transparent, expressiveEffectsSpec(), label = "Chat selection")
     val rowCorner by animateDpAsState(if (active) 28.dp else 16.dp, androidx.compose.animation.core.spring(0.65f, 500f), label = "Chat row shape")
     val rowShape = RoundedCornerShape(rowCorner)
     Row(Modifier.fillMaxWidth().padding(start = if (indented) 30.dp else 10.dp, end = 10.dp, top = 2.dp, bottom = 2.dp)) {
@@ -626,7 +658,7 @@ private fun SidebarChatRow(chat: SessionEntity, selected: Boolean, pinned: Boole
                 if (selecting) Checkbox(checked, onCheckedChange = null, modifier = Modifier.padding(end = 8.dp).size(24.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(chat.title, style = MaterialTheme.typography.bodyMedium, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        Text(chat.title, style = MaterialTheme.typography.bodyLarge, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                             color = if (active) scheme.onSecondaryContainer else scheme.onSurface,
                             maxLines = if (LocalDensity.current.fontScale > 1.3f) 2 else 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false))
@@ -662,5 +694,18 @@ private fun SidebarChatRow(chat: SessionEntity, selected: Boolean, pinned: Boole
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun MenuNavigationRow(label: String, icon: ImageVector, active: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 2.dp)
+        .clip(RoundedCornerShape(20.dp)).clickable(enabled = enabled, onClick = onClick)
+        .heightIn(min = 54.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+        Icon(icon, null, Modifier.size(28.dp), tint = scheme.onSurface)
+        Text(label, style = MaterialTheme.typography.headlineSmall, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+            color = scheme.onSurface, modifier = Modifier.weight(1f))
     }
 }

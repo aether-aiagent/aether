@@ -18,6 +18,9 @@ import com.aether.app.data.ThemePalette
 
 val LocalProgressBarStyle = staticCompositionLocalOf { ProgressBarStyle.SQUIGGLY }
 
+/** Avoid expensive decoration on low-memory devices and in battery-saver mode. */
+internal val LocalLiteEffects = staticCompositionLocalOf { false }
+
 /** Chat density, line spacing and side margin from Appearance settings. */
 val LocalChatLayout = androidx.compose.runtime.compositionLocalOf { com.aether.app.data.ChatLayoutStyle() }
 
@@ -53,6 +56,11 @@ fun AetherTheme(
         ThemeMode.DARK, ThemeMode.AMOLED -> true
     }
     val context = LocalContext.current
+    val liteEffects = remember(context) {
+        val activity = context.getSystemService(android.app.ActivityManager::class.java)
+        val power = context.getSystemService(android.os.PowerManager::class.java)
+        activity?.isLowRamDevice == true || power?.isPowerSaveMode == true
+    }
     val personal = remember(customPalette, canvasSeed, dark) {
         when {
             canvasSeed != null -> canvasColorScheme(canvasSeed, dark)
@@ -74,6 +82,7 @@ fun AetherTheme(
         liquidGlass, Build.VERSION.SDK_INT), colorScheme.surface, glassTransparency)
 
     CompositionLocalProvider(
+        LocalLiteEffects provides liteEffects,
         LocalStatusColors provides (if (dark) StatusDark else StatusLight),
         LocalProgressBarStyle provides progressBarStyle,
         LocalChatLayout provides chatLayout,

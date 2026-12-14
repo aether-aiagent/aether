@@ -118,8 +118,13 @@ object SecretRedactor {
 
     private fun segments(name: String) = name.lowercase().split('_', '-', '.')
 
+    // Drop the rest of the line even for quoted, spaced or partially typed secrets.
+    private val sshSecret = Regex("""(?i)\b(?:SSHPASS\s*=|sshpass\b[^\r\n]*?\s-p)[^\r\n]*""")
+
+    fun redactSsh(text: String): String = sshSecret.replace(text, "[SSH redacted]")
+
     fun redact(text: String): String {
-        var out = text
+        var out = redactSsh(text)
         for (rule in PREFIX_RULES) {
             out = rule.regex.replace(out, rule.replacement)
         }

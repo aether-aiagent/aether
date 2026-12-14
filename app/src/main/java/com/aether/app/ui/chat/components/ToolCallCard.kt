@@ -3,6 +3,7 @@ package com.aether.app.ui.chat.components
 import androidx.compose.ui.res.painterResource
 import com.aether.app.ui.theme.expressiveSpatialSpec
 import com.aether.app.R
+import com.aether.app.ui.chat.codeActivityTitle
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -139,7 +140,9 @@ internal fun ToolCallCard(
         }
     }
     val currentDetails = details?.takeIf { it.name == call.name && it.raw == call.argumentsJson }
-    val pretty = currentDetails?.arguments ?: if (expanded) call.argumentsJson.take(3000) else ""
+    val pretty = currentDetails?.arguments ?: if (expanded) {
+        com.aether.app.tools.SecretRedactor.redactSsh(call.argumentsJson.take(3000))
+    } else ""
     val patchDiff = currentDetails?.patch
     val command = currentDetails?.command
     val active = running && result == null
@@ -156,7 +159,7 @@ internal fun ToolCallCard(
     val images = result?.images?.takeIf { call.name != "read_image" && it.isNotEmpty() }
     InlineActivityRow(
         icon = toolIcon(call.name),
-        title = presentation.title,
+        title = uiContext.codeActivityTitle(call, presentation) ?: presentation.title,
         detail = presentation.detail,
         detailMono = call.name in shellTools || call.name in pathTools,
         state = state,
@@ -185,7 +188,7 @@ internal fun ToolCallCard(
                     )
                 }
             }
-            command != null -> CodePanel(command, label = call.name, prompt = "$")
+            command != null -> CodePanel(com.aether.app.tools.SecretRedactor.redactSsh(command), label = call.name, prompt = "$")
             else -> CodePanel(pretty, label = call.name)
         }
         result?.let {

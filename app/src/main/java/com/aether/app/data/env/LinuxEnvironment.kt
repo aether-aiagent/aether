@@ -406,7 +406,9 @@ class LinuxEnvironmentManager(
     val corePackages = listOf("bash", "busybox", "ca-certificates", "termux-exec", "git")
 
     /** Everything a coding agent may need, used by the chat install card. */
-    val fullPackages = corePackages + listOf("gh", "python", "python-pip", "nodejs", "npm")
+    val fullPackages = corePackages + listOf(
+        "gh", "python", "python-pip", "nodejs", "npm", "openssh", "sshpass", "ripgrep", "jq",
+    )
 
     /** Installs [wanted] plus their full dependency closure. Resumes after interruptions. */
     suspend fun install(wanted: List<String>, requester: String = "Manual install",
@@ -726,6 +728,10 @@ class LinuxEnvironmentManager(
         "git" to listOf("bin/git"),
         "termux-exec" to listOf("lib/libtermux-exec-ld-preload.so"),
         "gh" to listOf("bin/gh"),
+        "openssh" to listOf("bin/ssh"),
+        "sshpass" to listOf("bin/sshpass"),
+        "ripgrep" to listOf("bin/rg"),
+        "jq" to listOf("bin/jq"),
         "python" to listOf("bin/python3", "bin/python"),
         "python-pip" to listOf("bin/pip", "bin/pip3"),
         "nodejs" to listOf("bin/node"),
@@ -741,11 +747,10 @@ class LinuxEnvironmentManager(
     fun checkMissing(): String {
         val installed = installedPackages().toSet()
         val missingPkgs = fullPackages.filter { it !in installed }
-        val missingBins = brokenInstalledPackages() + BINARY_PROOF.filterKeys { it in fullPackages && it !in installed }
-            .filterValues { progs -> progs.none { File(prefix, it).exists() } }.keys
+        val missingBins = brokenInstalledPackages()
         return when {
             missingPkgs.isEmpty() && missingBins.isEmpty() ->
-                "All present: bash, git, gh, python, pip, node, npm."
+                "All present: bash, git, gh, python, pip, node, npm, ssh, sshpass, rg, jq."
             else -> buildString {
                 if (missingPkgs.isNotEmpty()) {
                     append("Missing packages: ").append(missingPkgs.joinToString(", "))
@@ -825,7 +830,7 @@ class LinuxEnvironmentManager(
      * the new packages" notice until they run Update; fresh installs never
      * see it because they install the whole set at once.
      */
-    private val LATE_PACKAGES = listOf("gh", "termux-exec")
+    private val LATE_PACKAGES = listOf("gh", "termux-exec", "openssh", "sshpass", "ripgrep", "jq")
 
     /** Packages from [LATE_PACKAGES] missing from an installed prefix. Empty = nothing to fetch. */
     fun latePackagesPending(): List<String> {
@@ -981,6 +986,7 @@ class LinuxEnvironmentManager(
 
     /** Environment for spawned processes (PATH/LD_LIBRARY_PATH/HOME/…). */
     fun processEnv(): Map<String, String> = buildMap {
+        putAll(LinuxPerformancePolicy.environment(context))
         val javaHome = AndroidBuildToolchain.javaHome(prefix, prefix.absolutePath)
         val javaPath = javaHome?.let { ":$it/bin" }.orEmpty()
         put("PATH", "${prefix.absolutePath}/bin:${prefix.absolutePath}/bin/applets$javaPath:/system/bin:/system/xbin:/vendor/bin")
@@ -1016,8 +1022,9 @@ class LinuxEnvironmentManager(
         // plain shell git inside a uid=2000-owned checkout never hits
         // "detected dubious ownership". The same config carries the commit
         // identity + GitHub token rewrite (see gitGlobalConfig).
-        put("GIT_CONFIG_GLOBAL", gitGlobalConfig().absolutePath)
-        put("AETHER_GIT_CONFIG", gitGlobalConfig().absolutePath)
+        val globalConfigPath = gitGlobalConfig().absolutePath
+        put("GIT_CONFIG_GLOBAL", globalConfigPath)
+        put("AETHER_GIT_CONFIG", globalConfigPath)
         // Bug fix: the Termux-built git also reads a SYSTEM config from its old
         // prefix, where reading is denied and git exits 128 before running.
         putAll(gitSystemConfigEnv())
@@ -1330,6 +1337,7 @@ class LinuxEnvironmentManager(
      * /data/local/tmp/aether.
      */
     fun tmpProcessEnv(): Map<String, String> = buildMap {
+        putAll(LinuxPerformancePolicy.environment(context))
         val javaHome = AndroidBuildToolchain.javaHome(prefix, tmpPrefix)
         val javaPath = javaHome?.let { ":$it/bin" }.orEmpty()
         put("PATH", "$tmpPrefix/bin:$tmpPrefix/bin/applets$javaPath:/system/bin:/system/xbin:/vendor/bin")

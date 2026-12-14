@@ -4,6 +4,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SelectedCodeTest {
+    @Test fun customQuestionKeepsTheExactSelectionAndBufferStatus() {
+        val selected = SelectedCode("x.kt", 2, 2, "val s = \"```\"", true)
+        val draft = selected.prompt("Что делает s?", "x.kt · 2", "Черновик", "Только фрагмент")
+        assertTrue(draft.startsWith("Что делает s?\n\nx.kt · 2\nЧерновик\n"))
+        assertTrue(draft.endsWith("````\n${selected.text}\n````"))
+        assertFalse(selected.copy(unsaved = false).prompt("q", "path", "draft", "scope").contains("draft"))
+    }
+
     @Test fun capturesExactPartialLinesAndExcludesUnselectedFinalLine() {
         val text = "before\n  first()\n  second()\nafter"
         val start = text.indexOf("first")

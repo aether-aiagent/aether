@@ -5,6 +5,11 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class DetectMissingToolTest {
+    @Test fun sshTools() {
+        assertEquals("sshpass", detect("bash: sshpass: command not found"))
+        assertEquals("ssh", detect("sh: ssh: not found"))
+        assertNull(detect("ssh: connection refused"))
+    }
 
     private fun detect(output: String) = detectMissingHeadlineTool(output)
 

@@ -30,30 +30,27 @@ object EditorFileCodec {
 
     /** Returns null when bytes look binary (NUL byte present) or are not decodable. */
     fun decode(bytes: ByteArray): Decoded? {
-        if (bytes.size >= 2 && hasPrefix(bytes, UTF16LE_BOM)) {
-            val text = String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE)
-            return finish(text, Charsets.UTF_16LE, true)
+        val (charset, offset) = when {
+            hasPrefix(bytes, UTF16LE_BOM) -> Charsets.UTF_16LE to 2
+            hasPrefix(bytes, UTF16BE_BOM) -> Charsets.UTF_16BE to 2
+            hasPrefix(bytes, UTF8_BOM) -> Charsets.UTF_8 to 3
+            else -> {
+                if (bytes.contains(0.toByte())) return null
+                Charsets.UTF_8 to 0
+            }
         }
-        if (bytes.size >= 2 && hasPrefix(bytes, UTF16BE_BOM)) {
-            val text = String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
-            return finish(text, Charsets.UTF_16BE, true)
-        }
-        if (hasPrefix(bytes, UTF8_BOM)) {
-            val text = String(bytes, 3, bytes.size - 3, Charsets.UTF_8)
-            return finish(text, Charsets.UTF_8, true)
-        }
-        // No BOM: reject binaries early, then strict-UTF-8 decode.
-        if (bytes.contains(0.toByte())) return null
+        // BOM identifies the encoding, not whether the bytes are valid. Reject
+        // malformed input instead of replacing it with U+FFFD and losing data.
         val text = try {
-            Charsets.UTF_8.newDecoder()
+            charset.newDecoder()
                 .onMalformedInput(CodingErrorAction.REPORT)
                 .onUnmappableCharacter(CodingErrorAction.REPORT)
-                .decode(java.nio.ByteBuffer.wrap(bytes))
+                .decode(java.nio.ByteBuffer.wrap(bytes, offset, bytes.size - offset))
                 .toString()
         } catch (_: CharacterCodingException) {
             return null
         }
-        return finish(text, Charsets.UTF_8, false)
+        return finish(text, charset, offset != 0)
     }
 
     private fun finish(text: String, charset: Charset, bom: Boolean): Decoded? {
@@ -73,7 +70,11 @@ object EditorFileCodec {
     /** Encodes [text] (editor-normalized LF) back to the file's original shape. */
     fun encode(decoded: Decoded, text: String): ByteArray {
         val shaped = if (decoded.eol == "\r\n") text.replace("\n", "\r\n") else text
-        val body = shaped.toByteArray(decoded.charset)
+        val encoded = decoded.charset.newEncoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+            .encode(java.nio.CharBuffer.wrap(shaped))
+        val body = ByteArray(encoded.remaining()).also { encoded.get(it) }
         if (!decoded.bom) return body
         val bomBytes = when (decoded.charset) {
             Charsets.UTF_16LE -> UTF16LE_BOM

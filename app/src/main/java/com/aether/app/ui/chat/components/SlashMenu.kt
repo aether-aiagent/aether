@@ -87,9 +87,11 @@ internal data class SlashEntry(
     val aliases: List<String> = emptyList(),
 )
 
-private enum class SlashGroup { COMMANDS, SKILLS, SNIPPETS }
+private enum class SlashGroup { COMMANDS, CODE, STUDIO, SKILLS, SNIPPETS }
 
 private val SlashEntry.group: SlashGroup get() = when (kind) {
+    SlashCommands.Kind.CODING -> SlashGroup.CODE
+    SlashCommands.Kind.VISUAL -> SlashGroup.STUDIO
     SlashCommands.Kind.SKILL -> SlashGroup.SKILLS
     SlashCommands.Kind.SNIPPET -> SlashGroup.SNIPPETS
     else -> SlashGroup.COMMANDS
@@ -117,7 +119,8 @@ internal fun slashRank(entry: SlashEntry, query: String): Int? {
 private fun slashEntries(state: ChatUiState): List<SlashEntry> {
     val ui = LocalContext.current
     fun s(id: Int) = ui.getString(id)
-    return remember(state.skills, state.snippets) {
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    return remember(ui, configuration, state.skills, state.snippets, state.conversation.isChat) {
         val ownGoal = state.skills.any { it.enabled && it.name == "goal" } || state.snippets.any { it.name.equals("goal", ignoreCase = true) }
         val ownReview = state.skills.any { it.enabled && it.name == "review" } || state.snippets.any { it.name.equals("review", ignoreCase = true) }
         buildList {
@@ -139,6 +142,24 @@ private fun slashEntries(state: ChatUiState): List<SlashEntry> {
             add(SlashEntry("/init", s(R.string.slash_init_title), s(R.string.slash_init_hint), SlashCommands.Kind.INIT, Icons.Outlined.Description))
             add(SlashEntry("/env", s(R.string.slash_env_title), s(R.string.slash_env_hint), SlashCommands.Kind.ENV, Icons.Outlined.Terminal))
             add(SlashEntry("/doctor", s(R.string.slash_doctor_title), s(R.string.slash_doctor_hint), SlashCommands.Kind.DOCTOR, Icons.Outlined.HealthAndSafety))
+            if (!state.conversation.isChat) {
+                com.aether.app.ui.chat.CodingCommands.available(state).forEach { action ->
+                    add(SlashEntry(action.command, s(action.title), s(action.hint),
+                        SlashCommands.Kind.CODING, action.icon, s(action.example)))
+                }
+            }
+            val visualCommands = listOf(
+                Triple("/svg", R.string.aether_studio_svg, R.string.aether_studio_svg_hint),
+                Triple("/design", R.string.aether_studio_design, R.string.aether_studio_design_hint),
+                Triple("/interactive", R.string.aether_studio_interactive, R.string.aether_studio_interactive_hint),
+                Triple("/diagram", R.string.aether_studio_diagram, R.string.aether_studio_diagram_hint),
+                Triple("/chart", R.string.aether_studio_chart, R.string.aether_studio_chart_hint),
+            )
+            visualCommands.forEach { (command, title, hint) ->
+                val name = command.removePrefix("/")
+                if (state.conversation.isChat || (state.skills.none { it.enabled && it.name == name } && state.snippets.none { it.name.equals(name, true) }))
+                    add(SlashEntry(command, s(title), s(hint), SlashCommands.Kind.VISUAL, Icons.Outlined.AutoAwesome, s(R.string.aether_studio_request)))
+            }
             // The built-in /plan already loads the plan skill, so it is not listed twice.
             state.skills.filter { it.enabled && it.name != "plan" }.forEach { skill ->
                 add(SlashEntry("/${skill.name}", skill.name, skill.description, SlashCommands.Kind.SKILL, Icons.Outlined.Bolt,
@@ -170,9 +191,10 @@ internal fun SlashSuggestions(
 ) {
     val ui = LocalContext.current
     val scheme = MaterialTheme.colorScheme
-    val entries = slashEntries(state)
+    val allEntries = slashEntries(state)
+    val entries = if (state.conversation.isChat) allEntries.filter { it.kind == SlashCommands.Kind.VISUAL || it.kind == SlashCommands.Kind.BTW } else allEntries
     val typing = menu as? SlashCommands.MenuQuery.Typing
-    var filter by rememberSaveable { mutableIntStateOf(-1) }
+    var filter by rememberSaveable(state.conversation.isChat, typing?.query) { mutableIntStateOf(-1) }
     val groups = remember(entries) { entries.map { it.group }.distinct().sortedBy { it.ordinal } }
     val ranked = remember(entries, typing?.query) {
         typing?.let { t ->
@@ -248,6 +270,8 @@ internal fun SlashSuggestions(
 }
 
 private val SlashGroup.label: Int get() = when (this) {
+    SlashGroup.CODE -> R.string.deck_code
+    SlashGroup.STUDIO -> R.string.deck_studio
     SlashGroup.COMMANDS -> R.string.slash_section_commands
     SlashGroup.SKILLS -> R.string.slash_section_skills
     SlashGroup.SNIPPETS -> R.string.slash_section_snippets
@@ -291,6 +315,8 @@ private fun SlashRow(
 ) {
     val scheme = MaterialTheme.colorScheme
     val (container, tint) = when (entry.group) {
+        SlashGroup.CODE -> scheme.primaryContainer to scheme.onPrimaryContainer
+        SlashGroup.STUDIO -> scheme.tertiaryContainer to scheme.onTertiaryContainer
         SlashGroup.COMMANDS -> scheme.secondaryContainer to scheme.onSecondaryContainer
         SlashGroup.SKILLS -> scheme.tertiaryContainer to scheme.onTertiaryContainer
         SlashGroup.SNIPPETS -> scheme.surfaceContainerHighest to scheme.onSurfaceVariant
@@ -317,10 +343,14 @@ private fun SlashRow(
                 }
             }, style = MaterialTheme.typography.titleSmall.copy(fontFamily = FontFamily.Monospace), maxLines = 1,
                 overflow = TextOverflow.Ellipsis)
-            Text(entry.subtitle, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
-                maxLines = if (hint) 2 else 1, overflow = TextOverflow.Ellipsis)
+            if (entry.kind == SlashCommands.Kind.CODING) {
+                Text(entry.title, style = MaterialTheme.typography.labelLarge)
+            }
+            Text(if (hint && entry.kind == SlashCommands.Kind.CODING) entry.usage ?: entry.subtitle else entry.subtitle,
+                style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+                maxLines = if (hint || entry.group == SlashGroup.CODE) 2 else 1, overflow = TextOverflow.Ellipsis)
         }
-        entry.usage?.let { usage ->
+        entry.usage?.takeUnless { entry.kind == SlashCommands.Kind.CODING }?.let { usage ->
             Surface(shape = CircleShape, color = if (hint) scheme.primaryContainer else scheme.surfaceContainerHighest,
                 contentColor = if (hint) scheme.onPrimaryContainer else scheme.onSurfaceVariant) {
                 Text(usage, Modifier.padding(horizontal = 10.dp, vertical = 4.dp).widthIn(max = 128.dp),

@@ -6,6 +6,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ConversationConfigTest {
+    @Test fun dotSessionsAreExplicitAndRestrictedToCode() {
+        val dot = ConversationConfig(kind = ConversationKind.CODE, dotMode = true, draftText = "draft")
+        val restored = ConversationConfig.decode(ConversationConfig.encode(dot))
+        assertTrue(restored.isDot)
+        assertEquals(dot, restored)
+        assertFalse(dot.copy(kind = ConversationKind.CHAT).isDot)
+        assertFalse(ConversationConfig.decode("""{"kind":"CODE"}""").isDot)
+        assertFalse(ConversationConfig.decode(null).isDot)
+    }
+
     @Test fun globalInstructionsAreInheritedUnlessReplacedAndAreExcludedFromCodeAndUnpersonalizedChat() {
         val chat = ConversationConfig(ConversationKind.CHAT)
         assertEquals("global", chat.effectiveInstructions("global"))

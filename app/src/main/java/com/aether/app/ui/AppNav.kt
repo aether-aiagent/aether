@@ -60,7 +60,6 @@ import androidx.compose.ui.text.font.FontWeight
 import com.aether.app.ui.common.formatTokens
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.style.TextOverflow
@@ -114,8 +113,14 @@ fun AppNav(container: AppContainer) {
     val sessions by container.sessions.sessions.collectAsStateWithLifecycle(initialValue = emptyList())
     // Decoding a session's conversation JSON is a full parse; the sidebar, section motion and
     // filters used to redo it for every session on every recomposition, which made switching lag.
-    val sessionKinds = remember(sessions) {
-        sessions.associate { it.id to com.aether.app.data.ConversationConfig.decode(it.conversationJson).kind }
+    val (sessionKinds, dotSessions) = remember(sessions) {
+        val dots = mutableSetOf<String>()
+        val kinds = sessions.associate { session ->
+            val config = com.aether.app.data.ConversationConfig.decode(session.conversationJson)
+            if (config.isDot) dots.add(session.id)
+            session.id to config.kind
+        }
+        kinds to dots
     }
     // Nullable gate: the synthetic AppSettings() default (onboardingDone=false)
     // used to pass for one frame as a real emission and flash the setup screen
@@ -434,9 +439,10 @@ fun AppNav(container: AppContainer) {
         if (batchBusy) return
         val origin = source?.state?.value
         if (origin != null) {
-            if (kind == origin.conversation.kind) return
+            if (kind == origin.conversation.kind && !origin.conversation.isDot) return
             val here = origin.sessionId?.let { "chat/$it" } ?: "chat?kind=${origin.conversation.kind.name}"
-            if (origin.conversation.kind == com.aether.app.data.ConversationKind.CODE) codeRoute = here else plainRoute = here
+            if (origin.conversation.isChat) plainRoute = here
+            else if (!origin.conversation.isDot) codeRoute = here
         }
         val previous = if (kind == com.aether.app.data.ConversationKind.CODE) codeRoute else plainRoute
         // Chat and Code each start fresh on their first entry in this app session
@@ -448,9 +454,10 @@ fun AppNav(container: AppContainer) {
             com.aether.app.data.ConversationKind.CODE ->
                 settings.codeStart == com.aether.app.data.CodeStartMode.LAST_CODE
         }
-        val last = sessions.firstOrNull { sessionKinds[it.id] == kind && it.id !in settings.archivedSessions }
-            ?.takeIf { resume }
-        val availablePrevious = previous?.takeIf { route -> sessions.any { "chat/${it.id}" == route && it.id !in settings.archivedSessions } }
+        val last = if (resume) sessions.firstOrNull {
+            sessionKinds[it.id] == kind && it.id !in dotSessions && it.id !in settings.archivedSessions
+        } else null
+        val availablePrevious = previous?.takeIf { route -> sessions.any { "chat/${it.id}" == route && it.id !in dotSessions && it.id !in settings.archivedSessions } }
         val target = availablePrevious ?: last?.let { "chat/${it.id}" } ?: "chat?kind=${kind.name}"
         nav.navigateToConversation(target)
     }
@@ -988,7 +995,13 @@ fun AppNav(container: AppContainer) {
                     nav.navigate("settings") { popUpTo("my-ai") { inclusive = true }; launchSingleTop = true }
                 }
             }
-            composable("settings") {
+            composable(
+                "settings",
+                enterTransition = { androidx.compose.animation.EnterTransition.None },
+                exitTransition = { androidx.compose.animation.ExitTransition.None },
+                popEnterTransition = { androidx.compose.animation.EnterTransition.None },
+                popExitTransition = { androidx.compose.animation.ExitTransition.None },
+            ) {
                 SettingsScreen(
                     container = container,
                     onBack = androidx.lifecycle.compose.dropUnlessResumed { nav.popBackStack() },

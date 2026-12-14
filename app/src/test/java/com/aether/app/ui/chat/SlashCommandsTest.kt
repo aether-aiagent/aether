@@ -1,5 +1,6 @@
 package com.aether.app.ui.chat
 
+import com.aether.app.core.response.UserMessageContent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -7,6 +8,31 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SlashCommandsTest {
+    @Test fun codingRequestsRemainReadableThroughEditingAndQueueing() {
+        for (command in listOf("/debug", "/explain", "/tests", "/refactor", "/check", "/implement")) {
+            val user = "$command Пример\nс переносом"
+            val result = resolve(user)
+            assertEquals(SlashCommands.Kind.CODING, result.kind)
+            val agent = checkNotNull(result.agentText)
+            assertEquals(user, UserMessageContent.visibleText(agent))
+            assertEquals(agent, UserMessageContent.edit(user, agent))
+            assertEquals(SlashCommands.Pick.Insert("$command "), SlashCommands.pick(command, "", result.kind))
+            assertEquals("$command Задача", SlashCommands.moveTrailingCommand("Задача $command"))
+            assertEquals("just text", UserMessageContent.edit("just text", agent))
+            assertEquals(command, UserMessageContent.visibleText(checkNotNull(resolve(command).agentText)))
+            val suffix = "\n\n[Attached file: src.kt (text/plain, 3 B)]\n```\nabc\n```"
+            assertEquals(user + suffix, UserMessageContent.visibleText(agent + suffix))
+            assertEquals("$command new", UserMessageContent.visibleText(UserMessageContent.edit("$command new", agent)))
+        }
+    }
+
+    @Test fun codingCommandDoesNotTakeOverCustomNamesOrOrdinaryText() {
+        assertEquals("custom text", SlashCommands.resolve("/check text", emptySet(), mapOf("Check" to "custom \$ARG")) { null }.agentText)
+        assertEquals(SlashCommands.Kind.SKILL, SlashCommands.resolve("/debug x", setOf("debug"), emptyMap()) { "custom" }.kind)
+        val ordinary = "User request: /check\nLook at this"
+        assertEquals(ordinary, UserMessageContent.visibleText(ordinary))
+    }
+
     @Test fun `auto compact aliases stay local and preserve the full amount`() {
         for (command in listOf("/autocompact", "/auto-compact", "/auto_compact", "/auto compact")) {
             val result = resolve("$command 1 million")

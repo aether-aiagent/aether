@@ -72,7 +72,7 @@ internal class StreamFadeState {
 /** Null when this text is not live or the user turned animations off. */
 @Composable
 internal fun rememberStreamFade(length: Int): StreamFadeState? {
-    if (!LocalStreamFade.current) return null
+    if (!LocalStreamFade.current || com.aether.app.ui.theme.LocalLiteEffects.current) return null
     val context = LocalContext.current
     val motion = remember(context) {
         android.provider.Settings.Global.getFloat(context.contentResolver,

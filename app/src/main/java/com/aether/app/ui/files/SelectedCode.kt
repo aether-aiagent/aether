@@ -3,11 +3,26 @@ package com.aether.app.ui.files
 data class SelectedCode(val path: String, val startLine: Int, val endLine: Int, val text: String, val unsaved: Boolean) {
     val location: String get() = if (startLine == endLine) "$path · line $startLine" else "$path · lines $startLine–$endLine"
 
-    fun prompt(action: CodeAction): String {
+    fun prompt(action: CodeAction): String = prompt(
+        instruction = action.instruction,
+        source = "File: $path\nLines: $startLine–$endLine",
+        unsavedNote = "This is a selection from an unsaved editor buffer. Check the current file before making changes.",
+        scope = "Keep the work focused on this selection; read surrounding code if needed.",
+    )
+
+    fun prompt(instruction: String, source: String, unsavedNote: String, scope: String): String {
         val fence = "`".repeat(maxOf(3, (Regex("`+").findAll(text).maxOfOrNull { it.value.length } ?: 0) + 1))
-        return "${action.instruction}\n\nFile: $path\nLines: $startLine–$endLine\n" +
-            (if (unsaved) "This is a selection from an unsaved editor buffer. Check the current file before making changes.\n" else "") +
-            "Keep the work focused on this selection; read surrounding code if needed.\n\n$fence\n$text\n$fence"
+        return buildString {
+            appendLine(instruction.trim())
+            appendLine()
+            appendLine(source)
+            if (unsaved) appendLine(unsavedNote)
+            appendLine(scope)
+            appendLine()
+            appendLine(fence)
+            appendLine(text)
+            append(fence)
+        }
     }
 
     companion object {

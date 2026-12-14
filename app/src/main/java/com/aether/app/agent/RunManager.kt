@@ -1239,14 +1239,10 @@ class RunManager(
         val live = stateOf(sessionId)
         appScope.launch {
             try {
-                if (pending.repair && !linuxEnv.needsRepair()) {
-                    // Nothing actually broken (e.g. self-heal fixed it first):
-                    // answer immediately without a pointless reinstall.
-                    pending.response.complete(true)
-                    return@launch
-                }
+                // install() already skips healthy packages. needsRepair() only checks npm.
                 linuxEnv.install(linuxEnv.fullPackages).getOrThrow()
-                if (linuxEnv.isReady) {
+                val proof = pending.missingTool?.let { HEADLINE_TOOL_BINARIES[it] }
+                if (linuxEnv.isReady && (proof == null || proof.any { java.io.File(linuxEnv.prefix, it).isFile })) {
                     pending.response.complete(true)
                 } else {
                     val msg = (linuxEnv.state.value as? com.aether.app.data.env.EnvState.Failed)

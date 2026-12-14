@@ -19,8 +19,8 @@ internal sealed interface EditorSaveResult {
 internal fun saveEditorFile(fs: WorkspaceFs, path: String, expectedVersion: String, bytes: ByteArray): EditorSaveResult {
     val node = fs.resolve(path)
     check(!node.exists || node.isFile) { "This path is now a folder. Your edits have been kept." }
-    check(!node.exists || node.length <= 16_000_000L) { "The saved file is now too large to compare. Your edits have been kept." }
-    val current = EditorDiskSnapshot(if (node.exists) node.openInputStream()?.use { it.readBytes() }
+    check(!node.exists || node.length <= MAX_EDIT_BYTES) { "The saved file is now too large to compare. Your edits have been kept." }
+    val current = EditorDiskSnapshot(if (node.exists) node.openInputStream()?.use { it.readEditorBytes() }
         ?: error("Could not read the saved file. Your edits have been kept.") else null)
     if (current.version != expectedVersion) return EditorSaveResult.Conflict(current)
     node.writeBytes(bytes)

@@ -18,6 +18,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.aether.app.R
+import com.aether.app.ui.chat.codeActivityStep
 import com.aether.app.agent.CodeActivityGroups
 import com.aether.app.agent.toolPresentation
 import com.aether.app.browser.BrowserToolActivity
@@ -61,9 +62,9 @@ internal fun ExploreGroupCard(
     val working = state == WorkState.Running || state == WorkState.Waiting
     val summary = if (browser) browserSummary(calls) else exploreSummary(calls)
     val focus = active ?: calls.last()
-    val liveStep = remember(focus, results[focus.id], browserTargets[focus.id], working) {
+    val liveStep = remember(context, focus, results[focus.id], browserTargets[focus.id], working) {
         if (browser) BrowserToolActivity.from(focus, results[focus.id], working, browserTargets[focus.id], waiting).action
-        else toolPresentation(focus, results[focus.id]).action
+        else toolPresentation(focus, results[focus.id]).let { context.codeActivityStep(focus, it) ?: it.action }
     }
     val site = if (browser) remember(focus, results[focus.id], browserTargets[focus.id]) {
         BrowserToolActivity.from(focus, results[focus.id], false, browserTargets[focus.id]).site

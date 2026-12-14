@@ -60,6 +60,17 @@ class EditorFileCodecTest {
         )
     }
 
+    @Test fun `malformed BOM encodings are rejected without replacement`() {
+        assertNull(EditorFileCodec.decode(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte(), 0xC3.toByte())))
+        assertNull(EditorFileCodec.decode(byteArrayOf(0xFF.toByte(), 0xFE.toByte(), 0x41)))
+        assertNull(EditorFileCodec.decode(byteArrayOf(0xFE.toByte(), 0xFF.toByte(), 0xD8.toByte(), 0)))
+    }
+
+    @Test fun `unpaired surrogate is not silently replaced during save`() {
+        val decoded = EditorFileCodec.decode("hello".toByteArray())!!
+        assertTrue(runCatching { EditorFileCodec.encode(decoded, "\uD800") }.isFailure)
+    }
+
     private fun assertArrayEquals(a: ByteArray, b: ByteArray) =
         assertTrue("byte arrays differ", a.contentEquals(b))
 }

@@ -9,7 +9,8 @@ object RichResponse {
     /** Raw visual fences: the model writes markup directly, so nothing needs JSON escaping. */
     const val HTML_LANGUAGE = "aether-html"
     const val SVG_LANGUAGE = "aether-svg"
-    private val languages = listOf(LANGUAGE, HTML_LANGUAGE, SVG_LANGUAGE)
+    const val DESIGN_LANGUAGE = "aether-design"
+    private val languages = listOf(LANGUAGE, HTML_LANGUAGE, SVG_LANGUAGE, DESIGN_LANGUAGE)
     const val MAX_JSON_CHARS = 96_000
     const val MAX_VISUAL_CHARS = 64_000
     private val json = Json { ignoreUnknownKeys = true }
@@ -37,7 +38,7 @@ object RichResponse {
     private fun visualNode(language: String, info: String, body: String): Node? {
         if (body.isBlank() || body.length > MAX_VISUAL_CHARS) return null
         val attrs = fenceAttributes(info)
-        val title = attrs["title"].orEmpty().take(80).ifBlank { if (language == SVG_LANGUAGE) "Diagram" else "Interactive visual" }
+        val title = attrs["title"].orEmpty().take(80).ifBlank { when (language) { SVG_LANGUAGE -> "Diagram"; DESIGN_LANGUAGE -> "App design"; else -> "Interactive visual" } }
         if (language == SVG_LANGUAGE) {
             val svg = body.trim()
             if (!svg.startsWith("<svg", ignoreCase = true) || !svg.endsWith("</svg>", ignoreCase = true)) return null

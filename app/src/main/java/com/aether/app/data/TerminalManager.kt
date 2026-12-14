@@ -252,8 +252,9 @@ class TerminalManager(
         }
         workspace?.let { useWorkspace(it) }
         ensureStarted()
-        _state.update { it.copy(busy = true, lastCommand = cmd, lastExitCode = null) }
-        appendLines(listOf("\$ $cmd"))
+        val displayCommand = com.aether.app.tools.SecretRedactor.redactSsh(cmd)
+        _state.update { it.copy(busy = true, lastCommand = displayCommand, lastExitCode = null) }
+        appendLines(listOf("\$ $displayCommand"))
 
         if (remoteWorkspace != null) {
             sendSsh(cmd)

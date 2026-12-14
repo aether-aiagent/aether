@@ -77,7 +77,7 @@ fun toolPresentation(call: ToolCallData, result: ChatMessage? = null): ToolPrese
         }
         "list_dir" -> {
             val path = arg("path") ?: "."
-            ToolPresentation("Listed $path", "Listing $path…", kind = ToolActivityKind.READ)
+            ToolPresentation("Listed $path", "Listing $path…", path, ToolActivityKind.READ)
         }
         "search_files" -> {
             val pattern = arg("pattern") ?: "files"
@@ -120,9 +120,15 @@ fun toolPresentation(call: ToolCallData, result: ChatMessage? = null): ToolPrese
             kind = ToolActivityKind.READ,
         )
         "shell", "device_owner_shell" -> {
-            val command = arg("command")?.trim().orEmpty()
-            val verification = isVerificationCommand(command)
-            val title = if (verification) {
+            val command = com.aether.app.tools.SecretRedactor.redactSsh(arg("command")?.trim().orEmpty())
+            val verification = VerificationEvidence.isCheck(command)
+            val title = if (verification && !isVerificationCommand(command)) {
+                when {
+                    result == null -> "Run project check"
+                    result.isError -> "Check failed"
+                    else -> "Check completed"
+                }
+            } else if (verification) {
                 when {
                     result == null -> "Run tests"
                     result.isError -> "Tests failed"
@@ -138,13 +144,13 @@ fun toolPresentation(call: ToolCallData, result: ChatMessage? = null): ToolPrese
             }
             ToolPresentation(
                 title = title,
-                action = if (verification) "Running tests…" else "Running ${command.take(48).ifBlank { "command" }}…",
+                action = if (verification) "Running checks…" else "Running ${command.take(48).ifBlank { "command" }}…",
                 detail = command.takeIf { it.isNotBlank() },
                 kind = if (verification) ToolActivityKind.VERIFY else ToolActivityKind.COMMAND,
             )
         }
         "shell_background" -> {
-            val command = arg("command")?.trim().orEmpty()
+            val command = com.aether.app.tools.SecretRedactor.redactSsh(arg("command")?.trim().orEmpty())
             ToolPresentation(
                 title = if (result?.isError == true) "Background task failed" else "Started background task",
                 action = "Starting ${command.take(48).ifBlank { "background task" }}…",

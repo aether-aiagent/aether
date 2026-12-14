@@ -63,8 +63,8 @@ android {
         applicationId = "com.aether.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 43
-        versionName = "3.1"
+        versionCode = 44
+        versionName = "3.2"
         buildConfigField("String", "GITHUB_CLIENT_ID", "\"$githubClientId\"")
         buildConfigField("boolean", "PLAY_DISTRIBUTION", (distributionChannel == "play").toString())
         if (hasNdk) {
@@ -113,6 +113,10 @@ android {
             // APK installs without a release keystore. Swap to a dedicated
             // signing config before any public/Play distribution.
             signingConfig = signingConfigs.getByName("debug")
+            // A release APK is never debuggable, regardless of the certificate.
+            // Reuse the existing local key so Android accepts the update.
+            isDebuggable = false
+            isJniDebuggable = false
             val optimize = !providers.gradleProperty("fastApk").isPresent
             isMinifyEnabled = optimize
             isShrinkResources = optimize

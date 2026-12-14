@@ -32,9 +32,11 @@ data class ResponseAttachment(val title: String, val context: String) {
 
 /** Shared display/edit handling keeps both kinds of chat context out of user-facing message text. */
 object UserMessageContent {
-    fun visibleText(text: String): String = ArtifactAttachment.visibleText(ResponseAttachment.visibleText(text))
+    private fun body(text: String) = ArtifactAttachment.visibleText(ResponseAttachment.visibleText(text))
+    fun visibleText(text: String): String = CodeRequests.visibleText(body(text))
+    fun codingCommand(text: String): String? = CodeRequests.commandOf(body(text))
     fun edit(text: String, original: String): String = ResponseAttachment.attach(
-        ArtifactAttachment.attach(text, ArtifactAttachment.fromPrompt(ResponseAttachment.visibleText(original))),
+        ArtifactAttachment.attach(CodeRequests.edit(text, body(original)), ArtifactAttachment.fromPrompt(ResponseAttachment.visibleText(original))),
         ResponseAttachment.fromPrompt(original),
     )
 }

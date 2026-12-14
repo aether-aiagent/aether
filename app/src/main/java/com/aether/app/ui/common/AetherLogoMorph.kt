@@ -179,7 +179,7 @@ private class Slot(val from: FloatArray, val to: FloatArray) {
     }
 }
 
-// The monogram, same geometry as AetherMark's PromptMark (24 unit viewport).
+// The monochrome activity indicator uses a 24 unit viewport.
 private val A_STEM = floatArrayOf(2f, 20.36f, 5.6f, 20.36f, 10.69f, 10.99f, 10.69f, 20.36f, 13.97f, 20.36f, 13.97f, 3.64f, 10.69f, 3.64f)
 private val H_LEG = floatArrayOf(18.72f, 3.64f, 22f, 3.64f, 22f, 20.36f, 18.72f, 20.36f)
 private val STRAP = floatArrayOf(4.55f, 15.44f, 5.92f, 12.82f, 22f, 12.82f, 22f, 15.44f)

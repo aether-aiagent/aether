@@ -135,7 +135,7 @@ internal fun WorkspaceToolsSheet(
         when(mode) {
             WorkspaceToolMode.FILES -> {
                 val target = WorkspaceSearch.quickOpenQuery(query)
-                val current = WorkspaceSearch.quickOpen(index?.paths.orEmpty(), target.name)
+                val current = files
                 current.getOrNull(highlighted.coerceAtMost((current.size - 1).coerceAtLeast(0)))?.let { open(it, target.line) }
             }
             WorkspaceToolMode.COMMANDS -> {

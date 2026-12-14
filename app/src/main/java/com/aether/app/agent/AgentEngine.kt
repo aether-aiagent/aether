@@ -107,6 +107,10 @@ internal val HEADLINE_TOOL_BINARIES: Map<String, List<String>> = mapOf(
     "npm" to listOf("bin/npm"),
     "pip" to listOf("bin/pip", "bin/pip3"),
     "bash" to listOf("bin/bash"),
+    "ssh" to listOf("bin/ssh"),
+    "sshpass" to listOf("bin/sshpass"),
+    "rg" to listOf("bin/rg"),
+    "jq" to listOf("bin/jq"),
 )
 
 /**
@@ -138,7 +142,7 @@ internal fun missingAndroidToolchain(output: String): String? {
         tool.matches(Regex("python[0-9.]*|pip[0-9.]*")) -> "python"
         tool in setOf("node", "npm", "npx", "yarn") -> "node"
         tool in setOf("gcc", "g++", "clang", "make", "cmake", "ninja", "pkg-config") -> "compilers"
-        tool in setOf("curl", "wget", "ssh", "scp", "rsync", "jq", "bash") -> "core-tools"
+        tool in setOf("curl", "wget", "ssh", "sshpass", "rg", "scp", "rsync", "jq", "bash") -> "core-tools"
         else -> null
     }
 }
@@ -409,7 +413,8 @@ class AgentEngine(
                 suppliedMemories = memories.map { com.aether.app.core.SuppliedMemory(it.id, it.text) }
             } else systemPrompt(workspace, mode, fullAccess = fullAccess, repoMapEnabled = repoMapEnabled, sessionId = sessionId, memoryQuery = memoryQuery, memoryAllowed = conversation.personalizationEnabled,
                 memoryChars = memoryChars(), countMemoryUse = countMemoryUse()) +
-                (if (pinnedInstructions.isBlank()) "" else "\n\nPinned user instructions:\n$pinnedInstructions") + startNotes
+                (if (pinnedInstructions.isBlank()) "" else "\n\nPinned user instructions:\n$pinnedInstructions") + startNotes +
+                (if (conversation.isDot) "\n\nYou are Aether, a concise operational assistant. Answer simple questions directly in the user's language. For execution, use actual tools immediately when the request is clear; respect workspace permissions and approvals. Keep user-facing progress to one short sentence per meaningful stage, not a narrated list of every tool call. Delegate independent tasks only when useful. Never invent results, measurements or completed work. End with the result, important verification, and any blocker. For richer answers prefer native aether-ui cards, steps, metrics, tables, writing blocks or calculators; use aether-html or aether-svg for custom self-contained previews, not ordinary fenced HTML. Use real data or explicitly labeled examples. Card actions prefill a prompt for the user to review, never silently execute. Do not duplicate the live tool timeline in the answer." else "")
         var systemPrompt = runSystemPrompt(false)
         var promptSandboxOff = false
         val memoryOn = universalMemory?.isEnabled(sessionId) == true && conversation.personalizationEnabled
@@ -1761,10 +1766,21 @@ class AgentEngine(
         val command = if (com.aether.app.tools.ShellPolicy.isShellTool(call.name)) {
             com.aether.app.tools.ShellPolicy.commandOf(call.argumentsJson)
         } else null
-        val root = workspace.shellRoot
+        val remoteWorkspace = workspace as? com.aether.app.workspace.SshFs
+        val root = remoteWorkspace?.root?.let { java.io.File(it) } ?: workspace.shellRoot
+        // Remote commands use the captured remote scope, not the phone's null shellRoot.
+        val policyCwd = if (remoteWorkspace != null && call.name == "shell") {
+            val requestedCwd = runCatching {
+                kotlinx.serialization.json.Json.parseToJsonElement(call.argumentsJson)
+                    .let { it as? kotlinx.serialization.json.JsonObject }?.get("cwd")
+                    .let { it as? kotlinx.serialization.json.JsonPrimitive }?.content
+            }.getOrNull()
+            try { java.io.File(remoteWorkspace.commandPath(requestedCwd ?: ".")) }
+            catch (e: IllegalArgumentException) { return ToolResult(false, e.message ?: "Invalid SSH working directory") }
+        } else root
         // Full access skips the shell denylist entirely, that is the point of the mode.
         if (mode != PermissionMode.FULL_ACCESS) {
-            com.aether.app.tools.ShellPolicy.denyReason(command.orEmpty(), root, root, runConfig?.skills?.folders().orEmpty())?.let { reason ->
+            com.aether.app.tools.ShellPolicy.denyReason(command.orEmpty(), root, policyCwd, runConfig?.skills?.folders().orEmpty())?.let { reason ->
                 if (com.aether.app.tools.ShellPolicy.isShellTool(call.name)) {
                     return ToolResult(false, reason)
                 }
@@ -1841,9 +1857,10 @@ class AgentEngine(
                 emitEvent(AgentEvent.ApprovalNeeded(request))
                 request.response.await()
             }
+            call.name == "pkg_install" && mode == PermissionMode.FULL_AUTO &&
+                hookAsk == null && workspace !is com.aether.app.workspace.SshFs -> true
             isPkgInstall -> {
-                // Mandatory confirmation: even in FULL_ACCESS or FULL_AUTO mode,
-                // package installation ALWAYS requires explicit user confirmation (Decline or Allow).
+                // Remote, SDK and non-auto package installs retain explicit approval.
                 val preview = when {
                     workspace is com.aether.app.workspace.SshFs -> "Install requested packages on the SSH host for ${workspace.root}."
                     isSdkInstall -> com.aether.app.tools.AndroidSdkInstallTool.preview(call.argumentsJson)
@@ -1983,6 +2000,11 @@ class AgentEngine(
                 )
                 emitEvent(AgentEvent.EnvironmentNeeded(request))
                 if (request.response.await()) {
+                    // A compound command may have already modified a remote system.
+                    if (missingTool == "ssh" || missingTool == "sshpass") {
+                        return executed.copy(output = executed.output +
+                            "\n[Installed $missingTool. Command was not replayed. Check prior effects before retrying.]")
+                    }
                     // Repaired: run the exact same command again for the model.
                     kotlin.coroutines.coroutineContext[TaskBudget]?.check()
                     val retry = try {
@@ -2691,6 +2713,8 @@ Rules:
 - Use paths relative to the selected workspace. The live environment below states its actual path scope and Full access restrictions.
 - Use list_dir/search_files/grep/read_file to explore before making changes.
 - For implementation requests in Act mode, proceed from inspection to actual edits and verification in the same turn; do not stop after a plan or scaffolding unless blocked.
+- Match the user's language. For explanations, start with the observable behavior, follow one concrete input through the relevant functions and define unfamiliar terms briefly. For fixes, connect the symptom to its cause and show how the user can verify the fix.
+- If a check fails, inspect the first actionable diagnostic and affected code before trying another fix. Keep the original assertion meaningful. Run verification commands separately from edits so their exit codes are clear.
 - Locate entry points, callers, existing tests and project build commands with focused searches. Read only relevant ranges when supported; avoid repeatedly loading unchanged files or dumping entire repositories.
 - Preserve existing user changes and public contracts. Review the current diff when Git is available; avoid unrelated formatting, dependency upgrades, and destructive cleanup.
 - For bugs, establish a reproducible failure when practical, trace the root cause, make the smallest robust fix, and add or update a regression test. For new features, cover normal, boundary and failure cases.
@@ -2848,7 +2872,10 @@ ${if (appSettings.subagentsEnabled) "- For broad exploration whose raw output wo
                 append("; access: ").append(if (binding.canEdit) "can edit" else "read only")
                 append("; location: ").append(AetherEnvironmentPrompt.value(fs.displayPath)).append('\n')
                 when {
-                    fs is com.aether.app.workspace.SshFs -> append("SSH workspace: commands, Git, packages and builds run on that host. Local Android root/Shizuku/Linux paths do not apply. Inspect host tools through the workspace's tools; no local fallback is implied.\n")
+                    fs is com.aether.app.workspace.SshFs -> {
+                        append("SSH workspace: commands, Git, packages and builds run on that host. Local Android root/Shizuku/Linux paths do not apply. Inspect host tools through the workspace's tools; no local fallback is implied.\n")
+                        if (fs.root == "/") append("The user selected the entire remote filesystem (/). Use file-tool paths relative to / (e.g. root/project, etc/nginx); shell cwd may be an absolute remote path. Respect remote OS permissions and tool approvals. Work on requested paths only; use background jobs for long commands.\n")
+                    }
                     fs.shellRoot == null -> append("Document-tree workspace: file tools operate through Android's folder grant. No shell cwd exists; shell, background commands and Git cannot execute in this tree.\n")
                     else -> {
                         val device = deviceAccess?.environmentForAgent(binding.id.ifBlank { null }, sessionId)
@@ -2881,7 +2908,7 @@ ${if (appSettings.subagentsEnabled) "- For broad exploration whose raw output wo
                 append("User skills: ").append(AetherEnvironmentPrompt.value(linuxEnv.prefix.parentFile!!.resolve("skills").path)).append("; project skills: .aether/skills/; bundled skill assets are read with skill_view.\n")
                 append("App storage access granted: ").append(linuxEnv.storageAccessGranted).append('\n')
                 if (!linuxEnv.storageAccessGranted) append("Storage access is optional and the user has not granted it. Shared storage (/sdcard, /storage/emulated/0: Download, Documents, DCIM and other device folders) is blocked for file tools and for commands that run as the app user; the app asks the user when a call is blocked. The app workspace and folders the user picked keep working. Do not probe shared storage or route around a block.\n")
-                append("Use the active command's PREFIX, JAVA_HOME and AETHER_SCRATCH; Aether sets PATH and library loading for the execution tier. Never borrow another app/package's prefix or invoke linker/su/sudo workarounds. Use pkg_search/pkg_install instead of apt/pkg directly.\n")
+                append("Use the active command's PREFIX, JAVA_HOME and AETHER_SCRATCH; Aether sets PATH and library loading for the execution tier. Never borrow another app/package's prefix or invoke linker/su/sudo workarounds. Use pkg_search/pkg_install instead of apt/pkg directly. Use rg for code search and jq for structured output when available. For SSH prefer keys or a connected SSH workspace. Never request passwords in chat, pass passwords in command arguments or disable host key verification.\n")
             }
             append(AetherEnvironmentPrompt.toolIndex(tools))
         }

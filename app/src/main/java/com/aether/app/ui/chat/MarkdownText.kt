@@ -97,6 +97,10 @@ import com.aether.app.ui.files.CodeTokenColors
 import com.aether.app.ui.files.CodeTokenizer
 import com.aether.app.ui.theme.AetherMono
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import androidx.compose.runtime.produceState
+import androidx.compose.material.icons.outlined.WrapText
 import kotlinx.coroutines.launch
 import com.aether.app.ui.common.IconButton
 import com.aether.app.ui.common.TextButton
@@ -825,7 +829,7 @@ private fun highlightedCode(
                 // gaps between them verbatim.
                 var cursor = 0
                 tokens.sortedBy { it.start }.forEach { token ->
-                    val start = token.start.coerceIn(0, line.length)
+                    val start = token.start.coerceIn(cursor, line.length)
                     val end = token.end.coerceIn(start, line.length)
                     if (start > cursor) append(line.substring(cursor, start))
                     if (end > start) {
@@ -853,6 +857,8 @@ private fun highlightedCode(
 private fun CodeBlock(code: String, language: String, copySource: (() -> String)? = null) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     val scheme = MaterialTheme.colorScheme
+    val glass = com.aether.app.ui.theme.LocalAetherGlass.current
+    val tokenSurface = if (glass.mode == com.aether.app.ui.theme.AetherGlassMode.OFF) scheme.surface else glass.surface
     var copied by remember { mutableStateOf(false) }
     var expanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -860,37 +866,40 @@ private fun CodeBlock(code: String, language: String, copySource: (() -> String)
 
     // Layout cost scales with block size; giant pasted files render collapsed
     // (one Text of 40 lines) until the user asks for the rest.
-    val lines = code.lines()
-    val collapsed = !expanded && lines.size > CODE_BLOCK_COLLAPSED_LINES
-    val shown = if (collapsed) {
-        lines.take(CODE_BLOCK_COLLAPSED_LINES).joinToString("\n")
-    } else code
-    val hiddenCount = lines.size - CODE_BLOCK_COLLAPSED_LINES
+    val lineCount = remember(code) { code.count { it == '\n' } + 1 }
+    val collapsed = !expanded && lineCount > CODE_BLOCK_COLLAPSED_LINES
+    val shown = remember(code, collapsed) {
+        if (collapsed) code.lineSequence().take(CODE_BLOCK_COLLAPSED_LINES).joinToString("\n") else code
+    }
+    val hiddenCount = lineCount - CODE_BLOCK_COLLAPSED_LINES
+    var wrap by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val visibleLineCount = if (collapsed) CODE_BLOCK_COLLAPSED_LINES else lineCount
+    val gutter = remember(visibleLineCount, wrap) {
+        if (wrap || visibleLineCount > 2_000) "" else (1..visibleLineCount).joinToString("\n")
+    }
 
-    // Highlighting runs on the main thread, so it stays off past a few hundred
-    // lines: an expanded multi-thousand-line dump renders plain rather than
-    // tokenizing every line to draw it once.
-    val lineCache = remember(language, scheme.surface, scheme.onSurface) { CodeLineCache() }
-    val highlighted = remember(shown, language, scheme.surface) {
-        if (lines.size > CODE_BLOCK_HIGHLIGHT_LIMIT) {
-            null
-        } else {
-            highlightedCode(
-                code = shown,
-                language = language,
-                dark = CodeTokenColors.isDarkSurface(scheme.surface),
-                plain = scheme.onSurface,
-                cache = lineCache,
-            )
+    // Bounded background tokenization; plain text is immediately available during streaming.
+    val lineCache = remember(language, tokenSurface, scheme.onSurface) { CodeLineCache() }
+    val highlighted by produceState<AnnotatedString?>(null, shown, language, tokenSurface, scheme.onSurface) {
+        value = null
+        if (shown.length <= 48_000 && visibleLineCount <= CODE_BLOCK_HIGHLIGHT_LIMIT) {
+            // Coalesce bursts of streamed tokens; shared bounded line cache is
+            // protected because cancelled background work can briefly overlap.
+            delay(40)
+            value = withContext(Dispatchers.Default) {
+                synchronized(lineCache) {
+                    highlightedCode(shown, language, CodeTokenColors.isDarkSurface(tokenSurface), scheme.onSurface, lineCache)
+                }
+            }
         }
     }
     // Live code fades in like the prose around it.
-    val fade = rememberStreamFade(shown.length)
+    val fade = if (shown.length <= 12_000) rememberStreamFade(shown.length) else null
     var codeLayout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
 
     Surface(
-        color = scheme.surfaceContainerLowest,
-        shape = MaterialTheme.shapes.medium,
+        color = scheme.surfaceContainerLow,
+        shape = RoundedCornerShape(16.dp),
         border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.5f)),
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -899,16 +908,22 @@ private fun CodeBlock(code: String, language: String, copySource: (() -> String)
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .background(scheme.surfaceContainerHigh)
                     .padding(start = 12.dp, end = 4.dp, top = 2.dp),
             ) {
                 Text(
-                    language.ifBlank { "code" },
+                    language.ifBlank { "code" }.uppercase(),
                     style = MaterialTheme.typography.labelMedium,
                     color = scheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
+                Text(lineCount.toString(), style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+                com.aether.app.ui.common.IconButton(onClick = { wrap = !wrap }) {
+                    Icon(Icons.Outlined.WrapText, stringResource(R.string.aether_code_wrap),
+                        tint = if (wrap) scheme.primary else scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                }
                 androidx.compose.animation.AnimatedVisibility(copied,
                     enter = androidx.compose.animation.fadeIn(tween(160)) + androidx.compose.animation.expandHorizontally(expandFrom = Alignment.End),
                     exit = androidx.compose.animation.fadeOut(tween(160)) + androidx.compose.animation.shrinkHorizontally(shrinkTowards = Alignment.End)) {
@@ -939,29 +954,35 @@ private fun CodeBlock(code: String, language: String, copySource: (() -> String)
                     }
                 }
             }
+            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = .5f))
             com.aether.app.ui.common.LeftToRightContent {
-                Text(
-                    highlighted ?: AnnotatedString(shown),
-                    softWrap = false,
-                    fontFamily = AetherMono,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurface,
-                    onTextLayout = { codeLayout = it },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
-                        .horizontalScroll(rememberScrollState())
-                        .streamFade(fade) { codeLayout },
-                )
+                val codeStyle = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp)
+                Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                    if (gutter.isNotEmpty()) Text(gutter, fontFamily = AetherMono, style = codeStyle,
+                        color = scheme.onSurfaceVariant, textAlign = TextAlign.End,
+                        modifier = Modifier.padding(start = 10.dp, end = 10.dp))
+                    Text(
+                        highlighted?.takeIf { it.text == shown } ?: AnnotatedString(shown),
+                        softWrap = wrap,
+                        fontFamily = AetherMono,
+                        style = codeStyle,
+                        color = scheme.onSurface,
+                        onTextLayout = { codeLayout = it },
+                        modifier = Modifier.weight(1f)
+                            .then(if (wrap) Modifier.padding(horizontal = 12.dp) else Modifier.horizontalScroll(rememberScrollState()).padding(end = 12.dp))
+                            .streamFade(fade) { codeLayout },
+                    )
+                }
             }
-            if (collapsed) {
+            if (lineCount > CODE_BLOCK_COLLAPSED_LINES) {
                 TextButton(
-                    onClick = { expanded = true },
+                    onClick = { expanded = !expanded },
                     modifier = Modifier
                         .align(Alignment.End)
                         .padding(end = 8.dp, bottom = 6.dp),
                 ) {
-                    Text(uiContext.getString(R.string.ui_more_lines_512, (hiddenCount).toString()))
+                    Text(if (collapsed) uiContext.getString(R.string.ui_more_lines_512, hiddenCount.toString())
+                        else stringResource(R.string.aether_code_collapse))
                 }
             }
         }

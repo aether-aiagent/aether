@@ -31,16 +31,7 @@ internal object WorkspaceSearch {
         return QuickOpenQuery(if(line != null) value.substringBeforeLast(':') else value, line)
     }
 
-    private fun readLimited(input: java.io.InputStream): ByteArray {
-        val output = java.io.ByteArrayOutputStream()
-        val chunk = ByteArray(8192)
-        while (output.size() <= MAX_FILE_BYTES) {
-            val read = input.read(chunk, 0, minOf(chunk.size, MAX_FILE_BYTES.toInt() + 1 - output.size()))
-            if (read < 0) break
-            output.write(chunk, 0, read)
-        }
-        return output.toByteArray()
-    }
+    private fun readLimited(input: java.io.InputStream): ByteArray = input.readEditorBytes(MAX_FILE_BYTES)
 
     suspend fun index(fs: WorkspaceFs): WorkspaceFileIndex {
         val paths = linkedSetOf<String>()
@@ -75,30 +66,7 @@ internal object WorkspaceSearch {
         return WorkspaceFileIndex(paths.sortedWith(String.CASE_INSENSITIVE_ORDER), limited, unreadable)
     }
 
-    fun quickOpen(paths: List<String>, query: String): List<String> {
-        val needle = query.trim().lowercase()
-        if (needle.isEmpty()) return paths.take(80)
-        fun score(path: String): Int? {
-            val lower = path.lowercase()
-            val name = lower.substringAfterLast('/')
-            if (name == needle) return 0
-            if (name.startsWith(needle)) return 10 + name.length
-            if (name.contains(needle)) return 100 + name.indexOf(needle)
-            if (lower.contains(needle)) return 200 + lower.indexOf(needle)
-            var from = 0
-            var distance = 0
-            for (c in needle) {
-                val at = lower.indexOf(c, from)
-                if (at < 0) return null
-                distance += at - from
-                from = at + 1
-            }
-            return 400 + distance + lower.length
-        }
-        return paths.mapNotNull { path -> score(path)?.let { it to path } }
-            .sortedWith(compareBy<Pair<Int, String>> { it.first }.thenBy { it.second.length }.thenBy { it.second })
-            .take(80).map { it.second }
-    }
+    fun quickOpen(paths: List<String>, query: String): List<String> = rankQuickOpen(paths, query)
 
     fun expression(options: ProjectSearchOptions): Regex {
         require(options.query.isNotEmpty()) { "Enter text to search." }

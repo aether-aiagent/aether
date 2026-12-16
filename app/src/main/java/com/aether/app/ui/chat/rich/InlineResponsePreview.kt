@@ -71,12 +71,27 @@ internal fun InlineResponsePreview(node: RichResponse.Node.Preview, onFollowUp: 
             .takeIf { node.html.startsWith("<div class=\"hx-svg\">") && it.trim().startsWith("<svg", true) && it.trim().endsWith("</svg>", true) }
     }
     val sourceText = svg ?: node.html
-    val exportHtml = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/html")) { uri ->
-        if (uri != null) scope.launch {
-            exportStatus = withContext(Dispatchers.IO) { runCatching {
-                val html = com.aether.app.artifacts.ArtifactSandbox.frameDocument(artifact, dark, theme = theme)
-                requireNotNull(context.contentResolver.openOutputStream(uri)).use { it.write(html.toByteArray(Charsets.UTF_8)) }
-            }.isSuccess }
+    val exportSvg = remember(svg) { svg?.let { com.aether.app.artifacts.staticSvgForExport(it) } }
+    var requestedRevision by rememberSaveable { mutableStateOf<String?>(null) }
+    var requestedSvg by rememberSaveable { mutableStateOf(false) }
+    val mime = if (exportSvg != null) "image/svg+xml" else "text/html"
+    val saveDocument = rememberLauncherForActivityResult(remember(mime) {
+        ActivityResultContracts.CreateDocument(mime)
+    }) { uri ->
+        val matches = requestedRevision == artifact.revision && requestedSvg == (exportSvg != null)
+        requestedRevision = null
+        if (uri != null && !matches) exportStatus = false
+        if (uri != null && matches) scope.launch {
+            exportStatus = try {
+                withContext(Dispatchers.IO) {
+                    val content = exportSvg ?: com.aether.app.artifacts.ArtifactSandbox.frameDocument(artifact, dark, theme = theme)
+                    requireNotNull(context.contentResolver.openOutputStream(uri)).use {
+                        it.write(content.toByteArray(Charsets.UTF_8))
+                    }
+                }
+                true
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { false }
         }
     }
     val web = remember(artifact.revision, theme, reload) {
@@ -114,7 +129,12 @@ internal fun InlineResponsePreview(node: RichResponse.Node.Preview, onFollowUp: 
                 val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                 clipboard.setPrimaryClip(android.content.ClipData.newPlainText(node.title, sourceText))
             }) { Text(uiContext.getString(R.string.aether_studio_copy)) }
-            TextButton(onClick = { exportStatus = null; exportHtml.launch("aether-preview.html") }) { Text(uiContext.getString(R.string.aether_studio_save)) }
+            TextButton(onClick = {
+                exportStatus = null
+                requestedRevision = artifact.revision
+                requestedSvg = exportSvg != null
+                saveDocument.launch(com.aether.app.artifacts.artifactExportName(node.title, requestedSvg))
+            }) { Text(uiContext.getString(R.string.aether_studio_save) + if (exportSvg != null) " SVG" else " HTML") }
         }
         if (showSource) SelectionContainer {
             Text(sourceText, Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState()).padding(12.dp),

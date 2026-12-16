@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mobile_rewind_preview_unavailable">Could not load the checkpoint preview. Nothing has been changed.</string>
+    <string name="mobile_rewind_retry">Retry preview</string>
+    <string name="mobile_rewind_scope">Preview: this checkpoint through the latest step. Steps: %1$d · Files: %2$d · Messages to remove: %3$d.</string>
+    <string name="mobile_rewind_deletion_warning">Files marked for deletion: %1$d. Review them before restoring.</string>
+    <string name="mobile_rewind_show_more">Show more files (%1$d remaining)</string>
+    <string name="mobile_rewind_confirm">Restore this checkpoint</string>
+</resources>

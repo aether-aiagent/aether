@@ -1,0 +1,11 @@
+<resources>
+    <string name="theme_pack_import">Импорт JSON</string>
+    <string name="theme_pack_busy">Подождите…</string>
+    <string name="theme_pack_effect">Цвета приложения изменятся сразу. Подбор цветов по обоям и фону Canvas отключится. Чтобы вернуть прежний вид, выберите старую палитру или снова включите автоподбор.</string>
+    <string name="theme_pack_failed">Палитра не добавлена</string>
+    <string name="theme_pack_picker_error">Не удалось открыть приложение для выбора файла.</string>
+    <string name="theme_pack_invalid">Выберите локальный JSON в кодировке UTF-8 до 4 КиБ. Обязательные поля: format (aether.palette.v1), name и primary (#RRGGBB). Дополнительно допустимы только secondary и tertiary.</string>
+    <string name="theme_pack_contrast">В одном из режимов контраст текста ниже 4,5:1. Попробуйте другие цвета.</string>
+    <string name="theme_pack_duplicate">Такое название уже есть. Измените поле name в файле и повторите импорт.</string>
+    <string name="theme_pack_save_error">Не удалось сохранить палитру. Проверьте свободное место и попробуйте ещё раз.</string>
+</resources>

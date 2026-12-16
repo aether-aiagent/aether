@@ -9,9 +9,7 @@ import androidx.compose.ui.graphics.Color
 /**
  * Google-blue–seeded Material 3 palettes.
  *
- * These are the fallback schemes used when wallpaper dynamic color is unavailable or
- * disabled (pre-Android 12 devices, or dynamicColor off). The seed is the Google Blue
- * (#0B57D0) used across Google's Material 3 apps.
+ * These schemes back the selectable Blue preset; Studio has its own dark scheme.
  *
  * The tertiary ramp is deliberately a neutral slate instead of the default purple,
  * the UI does not use tertiary for branding, and a purple accent leaking through
@@ -96,17 +94,26 @@ internal val DarkColors = darkColorScheme(
  * from the base scheme untouched, so this works over both the static palette
  * and a wallpaper-derived dynamic one.
  */
-internal fun ColorScheme.amoledSurfaces(): ColorScheme = copy(
-    background = Color.Black,
-    surface = Color.Black,
-    surfaceVariant = Color(0xFF1B1B1F),
-    surfaceContainerLowest = Color.Black,
-    surfaceContainerLow = Color(0xFF0A0A0C),
-    surfaceContainer = Color(0xFF101014),
-    surfaceContainerHigh = Color(0xFF16161A),
-    surfaceContainerHighest = Color(0xFF1D1D22),
-    outlineVariant = Color(0xFF2C2C31),
-)
+internal fun ColorScheme.amoledSurfaces(): ColorScheme {
+    // Keep Studio and imported grayscale themes neutral in both the swatch and the app.
+    // A colored palette still gets its existing cool-toned AMOLED surfaces.
+    val neutral = primary.isNeutralGray() && surface.isNeutralGray()
+    return copy(
+        background = Color.Black,
+        surface = Color.Black,
+        surfaceDim = Color.Black,
+        surfaceBright = if (neutral) Color(0xFF242424) else Color(0xFF242429),
+        surfaceVariant = if (neutral) Color(0xFF1B1B1B) else Color(0xFF1B1B1F),
+        surfaceContainerLowest = Color.Black,
+        surfaceContainerLow = if (neutral) Color(0xFF0A0A0A) else Color(0xFF0A0A0C),
+        surfaceContainer = if (neutral) Color(0xFF101010) else Color(0xFF101014),
+        surfaceContainerHigh = if (neutral) Color(0xFF161616) else Color(0xFF16161A),
+        surfaceContainerHighest = if (neutral) Color(0xFF1E1E1E) else Color(0xFF1D1D22),
+        outlineVariant = if (neutral) Color(0xFF363636) else Color(0xFF2C2C31),
+    )
+}
+
+private fun Color.isNeutralGray(): Boolean = red == green && green == blue
 
 /**
  * The only hardcoded hues in the app: status colors.

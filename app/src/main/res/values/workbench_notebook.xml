@@ -1,0 +1,14 @@
+<resources>
+    <string name="project_notebook_title">Project notebook</string>
+    <string name="project_notebook_notice">These plain-text copies stay on this device. They are not given to the agent automatically.</string>
+    <string name="project_notebook_open">Open project notebook</string>
+    <string name="project_notebook_refresh">Refresh notebook</string>
+    <string name="project_notebook_empty">No notes yet. Open a saved answer in this workspace and choose Save to notebook.</string>
+    <string name="project_notebook_save_answer">Save to notebook</string>
+    <string name="project_notebook_save_notice">Save a plain-text copy in the notebook for «%1$s»? It stays on this device even if you remove the original bookmark.</string>
+    <string name="project_notebook_already_saved">Already in this notebook.</string>
+    <string name="project_notebook_too_long">Only non-empty answers of up to %1$d characters can be copied to the notebook.</string>
+    <string name="project_notebook_error">Notebook unavailable or full. The total limit is 60 notes.</string>
+    <string name="project_notebook_remove">Delete notebook copy</string>
+    <string name="project_notebook_remove_notice">The saved answer and original chat will remain unchanged.</string>
+</resources>

@@ -4,6 +4,10 @@ import com.aether.app.R
 import android.graphics.Typeface
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,13 +25,17 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -53,6 +61,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -71,6 +80,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -78,6 +89,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aether.app.AppContainer
 import com.aether.app.core.Diff
 import com.aether.app.ui.common.AppHeader
+import com.aether.app.ui.theme.LocalLiteEffects
 import io.github.rosemoe.sora.widget.CodeEditor
 import io.github.rosemoe.sora.widget.EditorSearcher
 import io.github.rosemoe.sora.widget.component.EditorAutoCompletion
@@ -350,6 +362,34 @@ internal fun CodeEditorScreen(
         }
     }
 
+    fun applyLineAction(sort: Boolean) {
+        val ed = editorRef ?: return
+        if (saving || ed.isReleased || !editing || !ed.isEditable || previewing) return
+        val source = ed.text.toString()
+        val left = ed.cursor.left
+        val right = ed.cursor.right
+        val revision = editRevision
+        scope.launch {
+            val edit = withContext(Dispatchers.Default) { lineEdit(source, left, right, sort) }
+            if (editorRef !== ed || ed.isReleased || !ed.isEditable || saving || !editing ||
+                editRevision != revision || ed.cursor.left != left || ed.cursor.right != right) return@launch
+            if (edit == null) {
+                Toast.makeText(context, R.string.studio_select_multiple_lines, Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            if (sort && source.substring(edit.start, edit.end) == edit.replacement) {
+                Toast.makeText(context, R.string.studio_lines_sorted, Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            ed.text.beginBatchEdit()
+            try { ed.text.replace(edit.start, edit.end, edit.replacement) }
+            finally { ed.text.endBatchEdit() }
+            val pos = ed.text.indexer.getCharPosition(edit.caret)
+            ed.setSelection(pos.line, pos.column)
+            ed.ensurePositionVisible(pos.line, pos.column)
+        }
+    }
+
     val keyboardSave by androidx.compose.runtime.rememberUpdatedState<() -> Unit>({ if (!saving && dirty) save() })
     BackHandler(enabled = com.aether.app.ui.LocalWorkspacePaneActive.current && dirty && !saving) { requestNavigation(onBack) }
 
@@ -360,6 +400,9 @@ internal fun CodeEditorScreen(
         actions?.save = { if (dirty) save() }
         actions?.find = { showSource(); searchOpen = true }
         actions?.goToLine = { showSource(); gotoOpen = true }
+        actions?.lineActionsAvailable = loadState == Load.Ready && editing && !saving && !previewing && editorRef != null
+        actions?.duplicateLines = { applyLineAction(sort = false) }
+        actions?.sortLines = { applyLineAction(sort = true) }
         actions?.toggleWrap = { container.editorScope.launch { container.settings.setEditorWordWrap(!wordwrapOn) } }
         actions?.outline = { smartAction = SmartEditorAction.OUTLINE }
         actions?.format = { smartAction = SmartEditorAction.FORMAT }
@@ -420,8 +463,14 @@ internal fun CodeEditorScreen(
             )
         }
         if (dirty && !saving) {
-            IconButton(onClick = { save() }) {
-                Icon(Icons.Outlined.Save, contentDescription = uiContext.getString(R.string.settings_action_save), tint = scheme.primary)
+            IconButton(
+                onClick = { save() },
+                colors = IconButtonDefaults.iconButtonColors(
+                    containerColor = scheme.primaryContainer,
+                    contentColor = scheme.onPrimaryContainer,
+                ),
+            ) {
+                Icon(Icons.Outlined.Save, contentDescription = uiContext.getString(R.string.settings_action_save))
             }
         }
         Box {
@@ -439,6 +488,18 @@ internal fun CodeEditorScreen(
                     if (SmartEditorSupport.rename(path)) DropdownMenuItem(text = { Text(uiContext.getString(R.string.ui_rename_symbol)) }, enabled = editorRef != null && !saving, onClick = { menuOpen = false; smartAction = SmartEditorAction.RENAME })
                     DropdownMenuItem(text = { Text(uiContext.getString(R.string.ui_language_support)) }, onClick = { menuOpen = false; languageSupport = true })
                     androidx.compose.material3.HorizontalDivider()
+                }
+                if (editing && !previewing) {
+                    DropdownMenuItem(
+                        text = { Text(uiContext.getString(R.string.studio_duplicate_lines)) },
+                        enabled = editorRef != null && !saving,
+                        onClick = { menuOpen = false; applyLineAction(sort = false) },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(uiContext.getString(R.string.studio_sort_lines)) },
+                        enabled = editorRef != null && !saving && selectedLength > 0,
+                        onClick = { menuOpen = false; applyLineAction(sort = true) },
+                    )
                 }
                 onQuickOpen?.let { action -> DropdownMenuItem(text = { Text(uiContext.getString(R.string.ui_quick_open)) }, leadingIcon = { Icon(Icons.Outlined.OpenInNew, null) }, onClick = { menuOpen = false; action() }) }
                 onProjectSearch?.let { action -> DropdownMenuItem(text = { Text(uiContext.getString(R.string.ui_search_project)) }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, onClick = { menuOpen = false; action() }) }
@@ -510,9 +571,21 @@ internal fun CodeEditorScreen(
             Column {
                 if (workspaceChrome != null) {
                     workspaceChrome()
-                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, content = controls)
-                    androidx.compose.material3.HorizontalDivider(color = scheme.outlineVariant)
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+                        shape = RoundedCornerShape(18.dp),
+                        color = scheme.surfaceContainerHigh,
+                        border = BorderStroke(1.dp, scheme.outlineVariant),
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp).background(
+                                Brush.verticalGradient(listOf(scheme.onSurface.copy(alpha = .055f), Color.Transparent)),
+                            ).padding(horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            content = controls,
+                        )
+                    }
                 } else AppHeader(title = path.substringAfterLast('/'), subtitle = path, onBack = { requestNavigation(onBack) }, actions = controls)
             }
         },
@@ -574,16 +647,15 @@ internal fun CodeEditorScreen(
                 )
 
                 Load.Ready -> Column(Modifier.fillMaxSize()) {
-                    if (dirty) Text(
-                        when {
+                    if (dirty) EditorDraftRibbon(
+                        text = when {
                             draftStatus == EditorDraftStatus.FAILED -> uiContext.getString(R.string.ui_draft_recovery_could_not_be_saved_keep)
                             draftStatus == EditorDraftStatus.SAVING -> uiContext.getString(R.string.ui_saving_draft_on_device)
                             buffer.recovered.value -> uiContext.getString(R.string.ui_recovered_unsaved_draft_file_unchanged)
                             else -> uiContext.getString(R.string.ui_draft_saved_on_device_file_unsaved)
                         },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (draftStatus == EditorDraftStatus.FAILED) scheme.error else scheme.onSurfaceVariant,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                        failed = draftStatus == EditorDraftStatus.FAILED,
+                        pending = saving || draftStatus == EditorDraftStatus.SAVING,
                     )
                     if (onAskAgent != null && selectedLength > 0) Surface(color = scheme.secondaryContainer) {
                         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -773,10 +845,13 @@ internal fun CodeEditorScreen(
                 Text(location, style = MaterialTheme.typography.bodySmall, color = scheme.primary)
                 if (captured.unsaved) Text(uiContext.getString(R.string.work_draft),
                     style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                Text(uiContext.getString(R.string.forge_selection_preview, captured.text.length),
+                    style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
                 Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp), color = scheme.surfaceContainer) {
-                    Text(captured.text.take(700) + if (captured.text.length > 700) "\n…" else "",
+                    Text(captured.text.take(700),
                         fontFamily = com.aether.app.ui.theme.AetherMono, style = MaterialTheme.typography.bodySmall,
-                        maxLines = 7, modifier = Modifier.padding(12.dp))
+                        maxLines = 7, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(12.dp))
                 }
                 Text(uiContext.getString(R.string.ui_choose_an_action_then_review_and_send), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                 OutlinedTextField(
@@ -793,6 +868,8 @@ internal fun CodeEditorScreen(
                 } else {
                     val options = listOf(
                         Triple(R.string.work_explain, R.string.work_sel_explain, Icons.Outlined.Description),
+                        Triple(R.string.forge_selection_review, R.string.forge_selection_review_prompt, Icons.Outlined.BugReport),
+                        Triple(R.string.forge_selection_test_plan, R.string.forge_selection_test_plan_prompt, Icons.Outlined.Checklist),
                         Triple(R.string.work_debug, R.string.work_sel_fix, Icons.Outlined.BugReport),
                         Triple(R.string.work_refactor, R.string.work_sel_refactor, Icons.Outlined.AutoFixHigh),
                         Triple(R.string.work_tests, R.string.work_sel_tests, Icons.Outlined.Checklist),
@@ -898,6 +975,40 @@ internal fun CodeEditorScreen(
     }
 }
 
+@Composable
+private fun EditorDraftRibbon(text: String, failed: Boolean, pending: Boolean) {
+    val scheme = MaterialTheme.colorScheme
+    val lite = LocalLiteEffects.current
+    val shape = RoundedCornerShape(12.dp)
+    val accent = when {
+        failed -> scheme.error
+        pending -> scheme.primary
+        else -> scheme.onSurfaceVariant
+    }
+    val rim by animateColorAsState(
+        targetValue = accent.copy(alpha = .38f),
+        animationSpec = if (lite) snap() else tween(durationMillis = 170),
+        label = "Editor draft status rim",
+    )
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp).semantics {
+            liveRegion = LiveRegionMode.Polite
+        },
+        shape = shape,
+        color = scheme.surfaceContainer,
+        border = BorderStroke(1.dp, rim),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(Icons.Outlined.Description, contentDescription = null, modifier = Modifier.size(16.dp), tint = accent)
+            Text(text, style = MaterialTheme.typography.labelSmall, color = if (failed) scheme.error else scheme.onSurface)
+        }
+    }
+}
+
 /** Maps rich syntax highlight palette onto the editor slots based on current theme mode. */
 private fun applyEditorTheme(ed: CodeEditor, scheme: androidx.compose.material3.ColorScheme) {
     val cs = ed.colorScheme
@@ -935,13 +1046,55 @@ private fun applyEditorTheme(ed: CodeEditor, scheme: androidx.compose.material3.
     set(EditorColorScheme.OPERATOR, token(TokenType.OPERATOR))
 }
 
-/** Rendered Markdown over the editor, using the chat renderer so tables, code and links match chat. */
+private enum class MarkdownReadingWidth(val widthDp: Int?, val caption: Int) {
+    PHONE(320, R.string.mobile_markdown_phone),
+    TABLET(600, R.string.mobile_markdown_tablet),
+    FULL(null, R.string.mobile_markdown_full),
+}
+
+/** A constrained reading column, not a device emulator. Does not fetch document media. */
 @Composable
 private fun MarkdownFilePreview(text: String, scroll: androidx.compose.foundation.ScrollState) {
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).verticalScroll(scroll)) {
-        androidx.compose.foundation.text.selection.SelectionContainer {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                com.aether.app.ui.chat.MarkdownText(text)
+    val scheme = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    var readingWidth by rememberSaveable { mutableStateOf(MarkdownReadingWidth.FULL) }
+    Column(Modifier.fillMaxSize().background(scheme.surfaceContainerLowest)) {
+        Surface(color = scheme.surfaceContainer) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                Text(context.getString(R.string.mobile_markdown_reading_width),
+                    style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    MarkdownReadingWidth.entries.forEach { mode ->
+                        FilterChip(
+                            selected = readingWidth == mode,
+                            onClick = { readingWidth = mode },
+                            label = { Text(context.getString(mode.caption)) },
+                        )
+                    }
+                }
+            }
+        }
+        Box(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll)
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            val width = readingWidth.widthDp?.let { Modifier.widthIn(max = it.dp) } ?: Modifier
+            Surface(
+                modifier = width.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = scheme.surface,
+                border = BorderStroke(1.dp, scheme.outlineVariant),
+            ) {
+                androidx.compose.foundation.text.selection.SelectionContainer {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        com.aether.app.ui.chat.MarkdownText(text, media = false)
+                    }
+                }
             }
         }
     }

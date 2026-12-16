@@ -159,6 +159,7 @@ import com.aether.app.data.RumbleCue
 import com.aether.app.data.audio.TtsPhase
 import com.aether.app.data.audio.TtsState
 import com.aether.app.ui.chat.CopyIconButton
+import com.aether.app.ui.chat.ShareReplyIconButton
 import com.aether.app.ui.chat.FileAttachments
 import com.aether.app.ui.chat.GroqRecordState
 import com.aether.app.ui.chat.LocalChatImagesEnabled
@@ -1088,13 +1089,11 @@ private fun TurnActivity(
     val fresh = running && !state.streamingCommitted
     ChatActivity(
         items, live = running,
-        showThinkingMetrics = true,
+        showReasoning = false,
         thinkingTiming = state.thinkingTiming.takeIf { fresh },
-        reasoningTokens = state.reasoningTokens.takeIf { fresh },
         turnStartedAt = state.turnStartedAt.takeIf { running },
         autoExpand = !settings.chatKeepThinkingCollapsed,
         runningCalls = if (running) state.runningCalls else emptyList(),
-        streamingThinking = if (fresh) state.streamingThinking.orEmpty() else "",
         writing = running && !state.streamingText.isNullOrBlank(),
         streamId = state.streamingMessageId ?: "live",
         onOpenUrl = onOpenUrl,
@@ -1156,6 +1155,7 @@ private fun Answer(
                         preparing = tts.messageId == id && tts.phase == TtsPhase.PREPARING,
                         onClick = { onSpeak(id, reply) },
                     )
+                    ShareReplyIconButton(reply)
                 }
             }
         }

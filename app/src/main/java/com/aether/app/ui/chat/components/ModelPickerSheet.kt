@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -98,13 +99,16 @@ fun ModelPickerSheet(
     modelVisibility: ModelVisibility? = null,
     manageModelsInitially: Boolean = false,
     onAddProvider: (() -> Unit)? = null,
+    compactEntry: Boolean = false,
 ) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     val scheme = MaterialTheme.colorScheme
-    val compactHeight = LocalConfiguration.current.screenHeightDp < 600 * LocalDensity.current.fontScale
+    val configuration = LocalConfiguration.current
+    val fontScale = LocalDensity.current.fontScale
+    val compactHeight = configuration.screenHeightDp < 600 * fontScale
+    val narrowHeader = compactEntry && configuration.screenWidthDp < 460 * fontScale
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val focusManager = LocalFocusManager.current
     val shortcuts = remember(context, modelShortcuts) { modelShortcuts ?: ModelShortcuts.get(context) }
     val visibility = remember(context, modelVisibility) { modelVisibility ?: ModelVisibility.get(context) }
     val saved by shortcuts.state.collectAsStateWithLifecycle()
@@ -121,6 +125,7 @@ fun ModelPickerSheet(
     var managing by rememberSaveable { mutableStateOf(manageModelsInitially) }
     var showAddCustom by rememberSaveable { mutableStateOf(false) }
     var choosingProvider by rememberSaveable { mutableStateOf(false) }
+    var showQuick by rememberSaveable(compactEntry) { mutableStateOf(compactEntry) }
     var showScope by rememberSaveable { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
     var details by remember { mutableStateOf(false) }
@@ -159,6 +164,17 @@ fun ModelPickerSheet(
         if (ChatGptProtocol.isProvider(listedId) && (searching || activeCollection == "All")) results.sortedWith { a, b -> newestChatGptFirst.compare(a.model, b.model) }
         else results
     }
+    val condensed = showQuick && !searching && !choosingProvider && !managing
+    val displayRows = if (condensed) {
+        rows.filter { it.available && it.provider.enabled }.sortedBy {
+            when {
+                it.provider.id == activeProviderId && it.model.id == effective -> 0
+                it.shortcut in saved.favourites -> 1
+                it.shortcut in saved.recent -> 2
+                else -> 3
+            }
+        }.take(5)
+    } else rows
     LaunchedEffect(providers.map { it.id }, listedId) {
         if (listedId != null && providers.none { it.id == listedId }) listedId = null
     }
@@ -204,28 +220,46 @@ fun ModelPickerSheet(
                 trailingIcon = { if ((if (choosingProvider) providerQuery else query).isNotEmpty()) IconButton(onClick = {
                     if (choosingProvider) providerQuery = "" else query = ""
                 }) { Icon(Icons.Filled.Close, uiContext.getString(R.string.settings_search_clear), Modifier.size(18.dp)) } },
-                shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+                shape = if (compactEntry) CircleShape else RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = scheme.surfaceContainerHigh, unfocusedContainerColor = scheme.surfaceContainerHigh,
+                    unfocusedBorderColor = scheme.outlineVariant,
+                ), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
     }
     val glass = LocalAetherGlass.current.mode != AetherGlassMode.OFF
     val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = if (glass) sheetShape else BottomSheetDefaults.ExpandedShape,
-        dragHandle = if (compactHeight) null else ({ BottomSheetDefaults.DragHandle() }),
-        containerColor = if (glass) Color.Transparent else scheme.surface, contentColor = scheme.onSurface) {
-        Column(Modifier.fillMaxWidth().height((LocalConfiguration.current.screenHeightDp * if (compactHeight) .96f else .86f).dp)
-            .navigationBarsPadding().imePadding()) {
+    @Composable
+    fun PickerContent() {
+        val focusManager = LocalFocusManager.current
+        val sheetRatio = when {
+            compactEntry -> if (compactHeight) .90f else if (condensed) .70f else .82f
+            compactHeight -> .94f
+            condensed -> .70f
+            else -> .86f
+        }
+        @Composable
+        fun ScopeButton() {
+            sameModelAcrossChats?.let { shared ->
+                TextButton(onClick = { showScope = true }, enabled = modelScopeEnabled) {
+                    Text(if (shared) uiContext.getString(R.string.ui_all_chats) else uiContext.getString(R.string.ui_this_chat),
+                        style = MaterialTheme.typography.labelMedium)
+                    Icon(Icons.Outlined.ExpandMore, null, Modifier.size(16.dp))
+                }
+            }
+        }
+        val bottomInsets = if (compactEntry) Modifier.imePadding() else Modifier.navigationBarsPadding().imePadding()
+        // The centered window may have less room than screenHeightDp (e.g. split-screen).
+        val panelHeight = if (compactEntry) Modifier.fillMaxHeight(sheetRatio)
+            else Modifier.height((configuration.screenHeightDp * sheetRatio).dp)
+        Column(Modifier.fillMaxWidth().then(panelHeight)
+            .then(bottomInsets).padding(top = if (compactEntry || condensed) 8.dp else 0.dp)) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (choosingProvider) IconButton(onClick = { choosingProvider = false }) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, uiContext.getString(R.string.ui_back_to_models), Modifier.size(20.dp))
                 }
                 Text(if (choosingProvider) uiContext.getString(R.string.ui_switch_provider) else uiContext.getString(R.string.ui_choose_a_model), Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
-                sameModelAcrossChats?.let { shared ->
-                    TextButton(onClick = { showScope = true }, enabled = modelScopeEnabled) {
-                        Text(if (shared) uiContext.getString(R.string.ui_all_chats) else uiContext.getString(R.string.ui_this_chat), style = MaterialTheme.typography.labelMedium)
-                        Icon(Icons.Outlined.ExpandMore, null, Modifier.size(16.dp))
-                    }
-                }
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                if (!narrowHeader) ScopeButton()
                 if (compactHeight && !choosingProvider) IconButton(onClick = { details = true }, enabled = chosenEntry != null) { Icon(Icons.Outlined.Info, uiContext.getString(R.string.ui_selected_model_details), Modifier.size(19.dp)) }
                 IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, uiContext.getString(R.string.settings_action_close), Modifier.size(20.dp)) }
             }
@@ -263,45 +297,59 @@ fun ModelPickerSheet(
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     item {
                         SearchField()
-                        FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
-                            itemVerticalAlignment = Alignment.CenterVertically) {
-                            OutlinedButton(onClick = { focusManager.clearFocus(); choosingProvider = true }, shape = RoundedCornerShape(10.dp)) {
-                                Icon(Icons.Outlined.SwapHoriz, null, Modifier.size(17.dp)); Spacer(Modifier.width(6.dp)); Text(uiContext.getString(R.string.ui_switch_provider))
-                            }
-                            Text(listedProvider?.name ?: uiContext.getString(R.string.settings_provider_all_providers), style = MaterialTheme.typography.labelSmall,
-                                color = scheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (narrowHeader && sameModelAcrossChats != null) {
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.End) { ScopeButton() }
                         }
-                        FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp).selectableGroup(),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            collections.forEach { (key, label) ->
-                                val selected = if (searching) key == "All" else activeCollection == key
-                                val collectionColor by animateColorAsState(
-                                    if (selected) scheme.secondaryContainer else scheme.surface,
-                                    animationSpec = expressiveEffectsSpec(), label = "model collection",
-                                )
-                                Surface(onClick = { collection = key; query = "" }, shape = RoundedCornerShape(9.dp),
-                                    color = collectionColor,
-                                    modifier = Modifier.semantics { this.selected = selected; role = Role.Tab }) {
-                                    Box(Modifier.heightIn(min = 44.dp).padding(horizontal = 12.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
-                                        Text(label, style = MaterialTheme.typography.labelMedium, color = if (selected) scheme.onSecondaryContainer else scheme.onSurfaceVariant)
+                        if (condensed) {
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Text(uiContext.getString(R.string.aether_model_quick_choices), Modifier.weight(1f),
+                                    style = MaterialTheme.typography.labelLarge)
+                                TextButton(onClick = { showQuick = false }) {
+                                    Text(uiContext.getString(R.string.ui_show_all_models))
+                                }
+                            }
+                        } else {
+                            FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
+                                itemVerticalAlignment = Alignment.CenterVertically) {
+                                OutlinedButton(onClick = { focusManager.clearFocus(); choosingProvider = true }, shape = RoundedCornerShape(10.dp)) {
+                                    Icon(Icons.Outlined.SwapHoriz, null, Modifier.size(17.dp)); Spacer(Modifier.width(6.dp)); Text(uiContext.getString(R.string.ui_switch_provider))
+                                }
+                                Text(listedProvider?.name ?: uiContext.getString(R.string.settings_provider_all_providers), style = MaterialTheme.typography.labelSmall,
+                                    color = scheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                            FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp).selectableGroup(),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                collections.forEach { (key, label) ->
+                                    val selected = if (searching) key == "All" else activeCollection == key
+                                    val collectionColor by animateColorAsState(
+                                        if (selected) scheme.secondaryContainer else scheme.surface,
+                                        animationSpec = expressiveEffectsSpec(), label = "model collection",
+                                    )
+                                    Surface(onClick = { collection = key; query = "" }, shape = RoundedCornerShape(9.dp),
+                                        color = collectionColor,
+                                        modifier = Modifier.semantics { this.selected = selected; role = Role.Tab }) {
+                                        Box(Modifier.heightIn(min = 44.dp).padding(horizontal = 12.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+                                            Text(label, style = MaterialTheme.typography.labelMedium, color = if (selected) scheme.onSecondaryContainer else scheme.onSurfaceVariant)
+                                        }
                                     }
                                 }
                             }
-                        }
-                        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(uiContext.resources.getQuantityString(R.plurals.ui_model_count, rows.size, rows.size) + if (showAll) uiContext.getString(R.string.ui_show_all) else "",
-                                Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
-                            TextButton(onClick = { managing = true }) { Text(uiContext.getString(R.string.ui_edit_list), style = MaterialTheme.typography.labelMedium) }
-                            ExpressiveIconButton(onClick = { scope.launch { refresh(scopedProviders.filter { it.enabled || listedId == it.id }.map { it.id }) } }, enabled = !isRefreshing) {
-                                if (isRefreshing) CatalogLoadingIndicator(Modifier.size(20.dp))
-                                else Icon(Icons.Outlined.Refresh, uiContext.getString(R.string.settings_chatgpt_refresh_models), Modifier.size(18.dp))
+                            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(uiContext.resources.getQuantityString(R.plurals.ui_model_count, rows.size, rows.size) + if (showAll) uiContext.getString(R.string.ui_show_all) else "",
+                                    Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+                                TextButton(onClick = { managing = true }) { Text(uiContext.getString(R.string.ui_edit_list), style = MaterialTheme.typography.labelMedium) }
+                                ExpressiveIconButton(onClick = { scope.launch { refresh(scopedProviders.filter { it.enabled || listedId == it.id }.map { it.id }) } }, enabled = !isRefreshing) {
+                                    if (isRefreshing) CatalogLoadingIndicator(Modifier.size(20.dp))
+                                    else Icon(Icons.Outlined.Refresh, uiContext.getString(R.string.settings_chatgpt_refresh_models), Modifier.size(18.dp))
+                                }
                             }
                         }
                         refreshError?.let { Text(uiContext.getString(R.string.ui_couldn_t_refresh_saved_models_remain_available, (it).toString()), Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                             style = MaterialTheme.typography.bodySmall, color = scheme.error) }
                     }
-                    if (rows.isEmpty()) item {
+                    if (displayRows.isEmpty()) item {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(when {
                                 isRefreshing -> uiContext.getString(R.string.ui_loading_provider_catalogs)
@@ -310,11 +358,11 @@ fun ModelPickerSheet(
                                 collection == "Recent" -> uiContext.getString(R.string.ui_models_you_use_will_appear_here)
                                 else -> uiContext.getString(R.string.ui_no_models_match_try_another_search_or)
                             }, color = scheme.onSurfaceVariant)
-                            TextButton(onClick = { collection = "All"; query = ""; showAll = true }) { Text(uiContext.getString(R.string.ui_show_all_models)) }
+                            TextButton(onClick = { showQuick = false; collection = "All"; query = ""; showAll = true }) { Text(uiContext.getString(R.string.ui_show_all_models)) }
                             if (providers.isEmpty()) TextButton(onClick = { onDismiss(); (onAddProvider ?: onManageProviders)() }) { Text(uiContext.getString(R.string.settings_providers_add)) }
                         }
                     }
-                    items(rows, key = { "${it.provider.id.length}:${it.provider.id}:${it.model.id}" }) { result ->
+                    items(displayRows, key = { "${it.provider.id.length}:${it.provider.id}:${it.model.id}" }) { result ->
                         val entry = result.model; val owner = result.provider
                         val capabilities = remember(entry, owner, directoryRevision) { ModelCapabilities.of(entry, owner) }
                         Box(Modifier.padding(horizontal = 12.dp)) { ModelRow(entry, owner, owner.id == chosenProviderId && entry.id == chosenModelId,
@@ -325,10 +373,10 @@ fun ModelPickerSheet(
                             onFavourite = { shortcuts.toggle(result.shortcut) },
                             onClick = { focusManager.clearFocus(); pendingProvider = owner.id; pendingModel = entry.id },
                             capabilities = capabilities, current = owner.id == activeProviderId && entry.id == effective,
-                            onDelete = if (entry.custom) ({ onDeleteCustomModel(owner.id, entry.id) }) else null) }
+                            compact = condensed, onDelete = if (entry.custom) ({ onDeleteCustomModel(owner.id, entry.id) }) else null) }
                     }
                 }
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (!condensed) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     FilterChip(selected = thinkOnly, onClick = { thinkOnly = !thinkOnly }, label = { Text(uiContext.getString(R.string.ui_thinking_only)) },
                         leadingIcon = { Icon(painterResource(R.drawable.ic_brain), null, Modifier.size(15.dp)) })
                     Spacer(Modifier.weight(1f))
@@ -372,6 +420,23 @@ fun ModelPickerSheet(
                     }
                 }
             }
+        }
+    }
+    if (compactEntry) {
+        CenteredModelDialog(
+            onDismiss = onDismiss,
+            color = scheme.surfaceContainer,
+        ) {
+            PickerContent()
+        }
+    } else {
+        ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            shape = if (glass || condensed) sheetShape else BottomSheetDefaults.ExpandedShape,
+            dragHandle = if (compactHeight || condensed) null else ({ BottomSheetDefaults.DragHandle() }),
+            containerColor = if (glass) Color.Transparent else if (condensed) scheme.surfaceContainer else scheme.surface,
+            contentColor = scheme.onSurface,
+        ) {
+            PickerContent()
         }
     }
     enableChoice?.let { choice ->
@@ -421,29 +486,29 @@ private fun ProviderChoiceRow(name: String, detail: String, selected: Boolean, o
 private fun ModelRow(
     entry: ModelEntry, provider: ProviderConfig, selected: Boolean, hidden: Boolean, context: String?,
     note: String?, enabled: Boolean, favourite: Boolean, onFavourite: () -> Unit, onClick: () -> Unit,
-    capabilities: ModelCapabilities, current: Boolean, onDelete: (() -> Unit)?,
+    capabilities: ModelCapabilities, current: Boolean, compact: Boolean, onDelete: (() -> Unit)?,
 ) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     val scheme = MaterialTheme.colorScheme
     val containerColor by animateColorAsState(
-        if (selected) scheme.secondaryContainer else scheme.surface,
+        if (selected) scheme.secondaryContainer else if (compact) scheme.surfaceContainerHigh else scheme.surface,
         animationSpec = expressiveEffectsSpec(), label = "model selection",
     )
     Surface(color = containerColor,
         contentColor = if (selected) scheme.onSecondaryContainer else scheme.onSurface,
-        shape = RoundedCornerShape(13.dp), border = BorderStroke(1.dp, if (selected) scheme.primary.copy(alpha = .65f) else scheme.surface),
+        shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, if (selected) scheme.primary.copy(alpha = .65f) else scheme.outlineVariant.copy(alpha = .55f)),
         modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).heightIn(min = 72.dp).selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+            Row(Modifier.weight(1f).heightIn(min = if (compact) 54.dp else 72.dp).selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
                 .semantics { contentDescription = uiContext.getString(R.string.ui_choose_from, (entry.displayName ?: entry.id).toString(), (provider.name).toString()) }.padding(vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                ModelProviderMark(provider.name, 28.dp)
+                if (!compact) ModelProviderMark(provider.name, 28.dp)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(entry.displayName ?: entry.id, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(listOfNotNull(provider.name, if (current) uiContext.getString(R.string.ui_current) else null, if (hidden) uiContext.getString(R.string.ui_hidden) else null, if (entry.custom) uiContext.getString(R.string.ui_custom) else null, context).joinToString(" · "),
                         style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
                     if (!provider.enabled) Text(uiContext.getString(R.string.ui_disabled_enable_and_use), style = MaterialTheme.typography.labelSmall, color = scheme.primary)
-                    ModelCapabilityLabels(capabilities)
+                    if (!compact) ModelCapabilityLabels(capabilities)
                     note?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant) }
                 }
                 Box(Modifier.size(17.dp), contentAlignment = Alignment.Center) {

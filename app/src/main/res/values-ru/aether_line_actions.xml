@@ -1,0 +1,8 @@
+<resources>
+    <string name="studio_duplicate_lines">Дублировать строки</string>
+    <string name="studio_duplicate_lines_hint">Скопировать текущую строку или выделенные строки ниже</string>
+    <string name="studio_sort_lines">Сортировать выделенные строки</string>
+    <string name="studio_sort_lines_hint">Упорядочить целые строки по возрастанию, сохранив повторы</string>
+    <string name="studio_select_multiple_lines">Для сортировки выделите хотя бы две строки</string>
+    <string name="studio_lines_sorted">Строки уже отсортированы</string>
+</resources>

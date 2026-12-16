@@ -2,6 +2,7 @@ package com.aether.app.ui
 
 import com.aether.app.ui.theme.*
 import com.aether.app.R
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxHeight
 
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
@@ -63,6 +65,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
@@ -136,7 +139,7 @@ fun AppNav(container: AppContainer) {
     // Setup fires exactly once, decided from DataStore's REAL first emission.
     val settings = settingsState
     if (settings == null) {
-        Box(Modifier.fillMaxSize())
+        AppNavLoading()
         return
     }
     // Stay on setup until Skip or Start Aether. Connecting a provider used
@@ -151,7 +154,7 @@ fun AppNav(container: AppContainer) {
         value = com.aether.app.data.ConversationStartup.resolve(launchSettings, previousKind)
     }
     val launch = startup
-    if (launch == null) { Box(Modifier.fillMaxSize()); return }
+    if (launch == null) { AppNavLoading(); return }
     val startDestination = remember {
         when {
             needsSetup -> "setup"
@@ -209,17 +212,27 @@ fun AppNav(container: AppContainer) {
     // Which session the current back stack shows, for drawer highlighting.
     val currentEntry by nav.currentBackStackEntryFlow.collectAsStateWithLifecycle(initialValue = null)
     var draftSessionId by remember { mutableStateOf<String?>(null) }
-    var workspaceChatViewModel by remember { mutableStateOf<ChatViewModel?>(null) }
+    var mountedChat by remember {
+        mutableStateOf<Pair<androidx.navigation.NavBackStackEntry, ChatViewModel>?>(null)
+    }
     var lastConversation by remember { mutableStateOf(com.aether.app.data.ConversationConfig(kind = launch.kind)) }
-    val currentSessionId = when (currentEntry?.destination?.route) {
+    val currentRoute = currentEntry?.destination?.route
+    val isConversationRoute = isConversationDestination(currentRoute)
+    val workspaceChatViewModel = mountedChat?.takeIf { it.first === currentEntry }?.second
+    val activeChatState = workspaceChatViewModel?.state?.collectAsStateWithLifecycle()?.value
+    val currentSessionId = when (currentRoute) {
         "chat/{sessionId}?messageId={messageId}" -> currentEntry?.arguments?.getString("sessionId")
-        "chat?kind={kind}" -> draftSessionId
+        "chat?kind={kind}" -> activeChatState?.sessionId
         else -> null
     }
-    val isConversationRoute = currentEntry?.destination?.route in listOf("chat?kind={kind}", "chat/{sessionId}?messageId={messageId}")
-    val activeChatState = workspaceChatViewModel?.state?.collectAsStateWithLifecycle()?.value
-    val activeConversation = activeChatState?.conversation
+    val draftKind = if (currentRoute == "chat?kind={kind}") {
+        currentEntry?.arguments?.getString("kind")?.let { value ->
+            com.aether.app.data.ConversationKind.entries.firstOrNull { it.name == value }
+        }
+    } else null
+    val activeConversation = activeChatState?.takeIf { it.conversationReady }?.conversation
         ?: sessions.firstOrNull { it.id == currentSessionId }?.let { com.aether.app.data.ConversationConfig.decode(it.conversationJson) }
+        ?: draftKind?.let { com.aether.app.data.ConversationConfig(kind = it) }
         ?: lastConversation
     androidx.compose.runtime.SideEffect {
         if (activeChatState?.conversationReady == true) lastConversation = activeConversation
@@ -276,7 +289,7 @@ fun AppNav(container: AppContainer) {
         val keep = buildSet {
             currentSessionId?.let(::add)
             draftSessionId?.let(::add)
-            workspaceChatViewModel?.state?.value?.sessionId?.let(::add)
+            mountedChat?.second?.state?.value?.sessionId?.let(::add)
             addAll(container.runManager.runningSessionIds.value)
             addAll(settings.pinnedSessions)
         }
@@ -284,7 +297,6 @@ fun AppNav(container: AppContainer) {
             container.sessions.pruneUntouchedChats(keep, setOf("New chat", uiContext.getString(R.string.settings_telegram_new_chat)))
         }
     }
-    val currentRoute = currentEntry?.destination?.route
     val drawerGesturesEnabled = drawerSwipeAllowed(currentRoute)
     // A drawer that was opening on the previous screen must not cover Settings.
     androidx.compose.runtime.LaunchedEffect(drawerGesturesEnabled) {
@@ -365,7 +377,7 @@ fun AppNav(container: AppContainer) {
         if (sessionId == null) {
             draftSessionId = null
             scope.launch { container.settings.setLastActiveSessionId(null) }
-            nav.navigateToConversation("chat?kind=${kind.name}")
+            nav.navigateToConversation("chat?kind=${kind.name}", fresh = true)
         } else {
             val target = messageId?.let { "?messageId=${encode(it)}" }.orEmpty()
             nav.navigateToConversation("chat/${encode(sessionId)}$target")
@@ -461,18 +473,96 @@ fun AppNav(container: AppContainer) {
         val target = availablePrevious ?: last?.let { "chat/${it.id}" } ?: "chat?kind=${kind.name}"
         nav.navigateToConversation(target)
     }
-    val sectionRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
-    fun sectionMotion(from: androidx.navigation.NavBackStackEntry, to: androidx.navigation.NavBackStackEntry): Int {
-        fun kind(entry: androidx.navigation.NavBackStackEntry): com.aether.app.data.ConversationKind? {
-            if (entry.destination.route?.startsWith("chat") != true) return null
-            return entry.arguments?.getString("kind")?.let {
-                runCatching { com.aether.app.data.ConversationKind.valueOf(it) }.getOrNull()
-            } ?: entry.arguments?.getString("sessionId")?.let { sessionKinds[it] }
+    val quietNavigation = LocalLiteEffects.current
+    fun needsDirectNavigation(from: androidx.navigation.NavBackStackEntry, to: androidx.navigation.NavBackStackEntry): Boolean {
+        if (quietNavigation) return true
+        val source = from.destination.route?.substringBefore('?')?.substringBefore('/')
+        val target = to.destination.route?.substringBefore('?')?.substringBefore('/')
+        // On mobile, the chat route also owns the inline More tab. Shortcut
+        // destinations must never fade over either version of that shell.
+        if (!desktopNavigation && (source == "chat" || target == "chat")) return true
+        fun directTabTarget(route: String?) =
+            route == "chat" || route == "settings" || route == "files" || route == "terminal"
+        // Match both directions: popping a tool must not fade the chat shell back
+        // through it. Keep the regular animations for unrelated nested routes.
+        return (source == "chat" && directTabTarget(target)) ||
+            (target == "chat" && directTabTarget(source))
+    }
+    val sidebarShortcuts = remember(nav) {
+        SidebarShortcuts(
+            projects = { nav.navigate("work-projects") { launchSingleTop = true } },
+            scheduled = { nav.navigate("automation") { launchSingleTop = true } },
+            providers = { nav.navigate("providers") { launchSingleTop = true } },
+            drawerShowing = {
+                drawerState.currentValue != DrawerValue.Closed ||
+                    drawerState.targetValue != DrawerValue.Closed || drawerState.isAnimationRunning
+            },
+        )
+    }
+    var openingWorkspaceDot by remember { mutableStateOf(false) }
+    fun openWorkspaceDot(projectId: String) {
+        if (openingWorkspaceDot) return
+        val from = nav.currentBackStackEntry ?: return
+        if (isConversationDestination(from.destination.route)) return
+        val previous = nav.previousBackStackEntry
+        val previousId = previous?.arguments?.getString("sessionId")
+        if (isConversationDestination(previous?.destination?.route) && previousId != null &&
+            previousId in dotSessions && previousId !in settings.archivedSessions &&
+            sessions.any { it.id == previousId && it.projectId == projectId } &&
+            nav.popBackStack()
+        ) {
+            sidebarShortcuts.dismissMoreOnResume = true
+            return
         }
-        val origin = kind(from) ?: return 0
-        val destination = kind(to) ?: return 0
-        val direction = if (origin == destination) 0 else if (destination == com.aether.app.data.ConversationKind.CHAT) 1 else -1
-        return direction * if (sectionRtl) -1 else 1
+        openingWorkspaceDot = true
+        scope.launch {
+            try {
+                val archived = container.settings.settings.first().archivedSessions
+                val dotId = container.sessions.sessions.first().firstOrNull { candidate ->
+                    candidate.projectId == projectId && candidate.id !in archived &&
+                        com.aether.app.data.ConversationConfig.decode(candidate.conversationJson).isDot
+                }?.id
+                if (nav.currentBackStackEntry !== from) return@launch
+                val id = dotId ?: container.sessions.createSession(
+                    "Aether", projectId,
+                    com.aether.app.data.ConversationConfig(
+                        kind = com.aether.app.data.ConversationKind.CODE, dotMode = true
+                    )
+                ).also { container.chatModels.initialize(it) }
+                if (nav.currentBackStackEntry === from) {
+                    // Keep the owning tool/draft behind this workspace-scoped Aether entry.
+                    nav.navigate("chat/${encode(id)}") { launchSingleTop = true }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                workspaceError = e.message ?: uiContext.getString(R.string.ui_could_not_create_chat)
+            } finally {
+                openingWorkspaceDot = false
+            }
+        }
+    }
+    fun openToolsFromOutside() {
+        val from = nav.currentBackStackEntry ?: return
+        if (isConversationDestination(from.destination.route)) return
+        val previous = nav.previousBackStackEntry
+        if (!isConversationDestination(previous?.destination?.route) || !nav.popBackStack()) {
+            // A nested tool may not have an immediate chat parent. Don't pop
+            // the graph: it can hold a draft whose editor is off screen.
+            nav.navigate("chat?kind=CHAT") { launchSingleTop = true }
+        }
+        sidebarShortcuts.dismissMoreOnResume = false
+        sidebarShortcuts.openMoreOnResume = true
+    }
+    fun startFreshChatFromChrome() {
+        val from = nav.currentBackStackEntry ?: return
+        val fromChat = isConversationDestination(from.destination.route)
+        if (fromChat && (mountedChat?.first !== from || sidebarShortcuts.screen?.newChat == null)) return
+        navigateFromSidebar {
+            if (nav.currentBackStackEntry !== from) return@navigateFromSidebar
+            if (fromChat) sidebarShortcuts.screen?.newChat?.invoke()
+            else nav.navigate("chat?kind=${activeKind.name}")
+        }
     }
     @Composable fun Sidebar(opened: Boolean, onCollapse: () -> Unit) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
@@ -491,10 +581,8 @@ fun AppNav(container: AppContainer) {
                     sidebarActivity(true, session.pendingPlan, live)
                 } else sidebarActivity(false, session.pendingPlan)
             },
-            onNewChat = { navigateFromSidebar {
-                // New chats start in the workspace the user last picked, not the open chat's.
-                openChat(null)
-            } }, onChat = { sid -> navigateFromSidebar { openChat(sid) } },
+            onNewChat = ::startFreshChatFromChrome,
+            onChat = { sid -> navigateFromSidebar { openChat(sid) } },
             onMessage = { hit -> navigateFromSidebar { openChat(hit.sessionId, hit.messageId) } },
             onProjectChat = { project -> if (!creatingProjectChat) {
                 creatingProjectChat = true
@@ -520,22 +608,41 @@ fun AppNav(container: AppContainer) {
             onAutomation = { navigateFromSidebar { nav.navigate("automation") { launchSingleTop = true } } },
             onProviders = { navigateFromSidebar { nav.navigate("providers") { launchSingleTop = true } } },
             onSettings = { navigateFromSidebar { nav.navigate("settings") { launchSingleTop = true } } },
+            resumeWorkspaceId = currentWorkspace?.id,
             workspaceLabel = if (chatWorkspaceContext) uiContext.getString(R.string.ui_workspaces_for_this_chat) else uiContext.getString(R.string.ui_workspace), workspaceSummary = workspaceSummary,
             onWorkspaces = { selectedChatIds = emptyList(); scope.launch { drawerState.close() }; showWorkspaceSheet = true },
             onCollapse = { if (!batchBusy) { selectedChatIds = emptyList(); onCollapse() } },
             opened = opened,
-            currentRoute = currentRoute, projectCreationEnabled = !creatingProjectChat,
+            currentRoute = currentRoute,
+            projectCreationEnabled = !creatingProjectChat && !batchBusy &&
+                (!isConversationRoute || (workspaceChatViewModel != null && sidebarShortcuts.screen?.newChat != null)),
+            onMoreFromOutside = if (!isConversationRoute && !batchBusy) {
+                { navigateFromSidebar(::openToolsFromOutside) }
+            } else null,
+            onDotFromOutside = if (!isConversationRoute && !batchBusy && !openingWorkspaceDot) {
+                currentWorkspace?.id?.let { id -> { navigateFromSidebar { openWorkspaceDot(id) } } }
+            } else null,
             changesSummary = changes.takeIf { it.isNotEmpty() }?.let { uiContext.getString(R.string.ui_files_changed_758, (it.size).toString()) },
             onChanges = { currentSessionId?.let { sid -> navigateFromSidebar { nav.navigate("changes/${encode(sid)}") } } },
             snackbar = sidebarSnackbar,
             chatOnly = activeConversation.isChat,
-            sectionSwitchEnabled = workspaceChatViewModel?.state?.value?.let { it.conversationReady && !it.conversationSaving } ?: true,
+            sectionSwitchEnabled = !batchBusy && (!isConversationRoute || activeChatState?.let {
+                it.conversationReady && !it.conversationSaving && !it.busy
+            } == true),
             onSelectSection = { kind ->
                 searchQuery = ""
                 val source = workspaceChatViewModel
                 if (source != null && isConversationRoute) {
                     source.requestSectionSwitch(kind)?.let { error -> scope.launch { sidebarSnackbar.showSnackbar(error) } }
-                } else navigateFromSidebar { selectSection(kind) }
+                } else navigateFromSidebar {
+                    val previous = nav.previousBackStackEntry
+                    val toHome = kind == com.aether.app.data.ConversationKind.CHAT
+                    if (toHome && !isConversationRoute && isConversationDestination(previous?.destination?.route) &&
+                        previous?.arguments?.getString("sessionId") !in dotSessions && nav.popBackStack()
+                    ) {
+                        sidebarShortcuts.dismissMoreOnResume = true
+                    } else selectSection(kind)
+                }
             },
             projectsView = settings.sidebarProjects && !activeConversation.isChat,
             onProjectsViewChange = { scope.launch { container.settings.setSidebarProjects(it) } },
@@ -610,6 +717,7 @@ fun AppNav(container: AppContainer) {
     }
 
     androidx.compose.runtime.CompositionLocalProvider(
+        LocalSidebarShortcuts provides sidebarShortcuts,
         LocalDesktopLayout provides desktopNavigation,
         LocalDesktopInput provides (settings.workspaceLayout == com.aether.app.data.WorkspaceLayoutMode.DESKTOP),
         LocalDesktopNavigationGuard provides desktopGuard,
@@ -628,11 +736,10 @@ fun AppNav(container: AppContainer) {
             // Passing the state gives the sheet Material's predictive back: it follows the back swipe and shrinks before closing.
             if (!desktopNavigation) ModalDrawerSheet(
                 drawerState = drawerState,
-                modifier = if (glass) Modifier.onSizeChanged { glassDrawerWidth = it.width }
-                    .padding(horizontal = 10.dp).statusBarsPadding().navigationBarsPadding().padding(vertical = 8.dp) else Modifier,
-                drawerShape = if (glass) androidx.compose.foundation.shape.RoundedCornerShape(32.dp) else androidx.compose.material3.DrawerDefaults.shape,
+                modifier = Modifier.fillMaxWidth().onSizeChanged { glassDrawerWidth = it.width },
+                drawerShape = androidx.compose.ui.graphics.RectangleShape,
                 drawerContainerColor = if (glass) androidx.compose.ui.graphics.Color.Transparent else MaterialTheme.colorScheme.surface,
-                windowInsets = if (glass) androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0) else androidx.compose.material3.DrawerDefaults.windowInsets,
+                windowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
             ) {
                 androidx.compose.runtime.CompositionLocalProvider(
                     LocalAetherGlassCaptureActive provides glassDrawerCapture,
@@ -647,7 +754,7 @@ fun AppNav(container: AppContainer) {
             if (desktopNavigation && desktopKeyboard.handler?.invoke(event) == true) true
             else if (!desktopNavigation || !event.isCtrlPressed) false
             else when (event.key) {
-                Key.N -> { if (event.type == KeyEventType.KeyUp) desktopGuard.navigate { openChat(null) }; true }
+                Key.N -> { if (event.type == KeyEventType.KeyUp) startFreshChatFromChrome(); true }
                 Key.Comma -> { if (event.type == KeyEventType.KeyUp) desktopGuard.navigate {
                     nav.navigate("settings") { launchSingleTop = true }
                 }; true }
@@ -667,45 +774,35 @@ fun AppNav(container: AppContainer) {
             modifier = Modifier.weight(1f).recordAetherGlassScene(LocalAetherGlassScene.current),
             navController = nav,
             startDestination = startDestination,
-            // Section changes share an expressive fade-through and a short directional move.
+            // Swap the chat shell as one surface: the input, tab bar and More
+            // must not become visible through the next screen as it comes in.
             enterTransition = {
-                val direction = sectionMotion(initialState, targetState)
-                if (direction == 0) fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                if (needsDirectNavigation(initialState, targetState)) androidx.compose.animation.EnterTransition.None
+                else fadeIn(tween(220, easing = FastOutSlowInEasing)) +
                     slideInVertically(tween(240, easing = FastOutSlowInEasing)) { it / 28 }
-                // The new section fades in on top right away while the old one stays solid
-                // underneath, so the window background never shows through mid-switch.
-                else fadeIn(tween(200, easing = FastOutSlowInEasing)) +
-                    androidx.compose.animation.slideInHorizontally(com.aether.app.ui.theme.defaultSpatialSpec()) { it / 14 * direction }
             },
             exitTransition = {
-                val direction = sectionMotion(initialState, targetState)
-                if (direction == 0) fadeOut(tween(180, easing = FastOutSlowInEasing))
-                else fadeOut(tween(100, delayMillis = 200)) +
-                    androidx.compose.animation.slideOutHorizontally(com.aether.app.ui.theme.defaultSpatialSpec()) { -it / 24 * direction }
+                if (needsDirectNavigation(initialState, targetState)) androidx.compose.animation.ExitTransition.None
+                else fadeOut(tween(180, easing = FastOutSlowInEasing))
             },
             popEnterTransition = {
-                val direction = sectionMotion(initialState, targetState)
-                if (direction == 0) fadeIn(tween(220, easing = FastOutSlowInEasing))
-                // The new section fades in on top right away while the old one stays solid
-                // underneath, so the window background never shows through mid-switch.
-                else fadeIn(tween(200, easing = FastOutSlowInEasing)) +
-                    androidx.compose.animation.slideInHorizontally(com.aether.app.ui.theme.defaultSpatialSpec()) { it / 14 * direction }
+                if (needsDirectNavigation(initialState, targetState)) androidx.compose.animation.EnterTransition.None
+                else fadeIn(tween(220, easing = FastOutSlowInEasing))
             },
             popExitTransition = {
-                val direction = sectionMotion(initialState, targetState)
-                if (direction == 0) fadeOut(tween(180, easing = FastOutSlowInEasing)) +
+                if (needsDirectNavigation(initialState, targetState)) androidx.compose.animation.ExitTransition.None
+                else fadeOut(tween(180, easing = FastOutSlowInEasing)) +
                     slideOutVertically(tween(200, easing = FastOutSlowInEasing)) { it / 28 }
-                else fadeOut(tween(100, delayMillis = 200)) +
-                    androidx.compose.animation.slideOutHorizontally(com.aether.app.ui.theme.defaultSpatialSpec()) { -it / 24 * direction }
             },
         ) {
             composable("chat?kind={kind}", arguments = listOf(navArgument("kind") { defaultValue = "CODE" })) { entry ->
                 val kind = runCatching { com.aether.app.data.ConversationKind.valueOf(entry.arguments?.getString("kind").orEmpty()) }
                     .getOrDefault(com.aether.app.data.ConversationKind.CODE)
                 val vm: ChatViewModel = viewModel(factory = ChatViewModel.factory(container, null, kind))
-                androidx.compose.runtime.DisposableEffect(vm) {
-                    workspaceChatViewModel = vm
-                    onDispose { if (workspaceChatViewModel === vm) workspaceChatViewModel = null }
+                androidx.compose.runtime.DisposableEffect(entry, vm) {
+                    val mount = entry to vm
+                    mountedChat = mount
+                    onDispose { if (mountedChat === mount) mountedChat = null }
                 }
                 val draftState by vm.state.collectAsStateWithLifecycle()
                 androidx.compose.runtime.LaunchedEffect(draftState.sessionId) { draftSessionId = draftState.sessionId }
@@ -754,9 +851,10 @@ fun AppNav(container: AppContainer) {
                 } ?: if (sessionId == launch.sessionId) launch.kind else com.aether.app.data.ConversationKind.CODE
                 val vm: ChatViewModel =
                     viewModel(factory = ChatViewModel.factory(container, sessionId, initialKind))
-                androidx.compose.runtime.DisposableEffect(vm) {
-                    workspaceChatViewModel = vm
-                    onDispose { if (workspaceChatViewModel === vm) workspaceChatViewModel = null }
+                androidx.compose.runtime.DisposableEffect(entry, vm) {
+                    val mount = entry to vm
+                    mountedChat = mount
+                    onDispose { if (mountedChat === mount) mountedChat = null }
                 }
                 ChatWorkspaceScreen(
                     viewModel = vm,
@@ -883,9 +981,40 @@ fun AppNav(container: AppContainer) {
                 )
             }
             composable("automation") {
+                val origin = nav.previousBackStackEntry?.takeIf { isConversationDestination(it.destination.route) }
+                val originSessionId = origin?.arguments?.getString("sessionId")
+                val originIsDot = originSessionId != null && originSessionId in dotSessions
+                val originWorkspaceId = sessions.firstOrNull { it.id == originSessionId }?.projectId
+                    ?: currentWorkspace?.id
+                fun popToOriginChat(): Boolean {
+                    if (origin == null || !nav.popBackStack()) return false
+                    // System Back retains More. A deliberate dock selection
+                    // reveals the conversation instead.
+                    sidebarShortcuts.dismissMoreOnResume = true
+                    return true
+                }
+                val goHome = androidx.lifecycle.compose.dropUnlessResumed {
+                    if (originIsDot || !popToOriginChat()) {
+                        selectSection(com.aether.app.data.ConversationKind.CHAT)
+                    }
+                }
+                val goDot = androidx.lifecycle.compose.dropUnlessResumed {
+                    if (!originIsDot || !popToOriginChat()) originWorkspaceId?.let(::openWorkspaceDot)
+                }
+                val dock: (@Composable () -> Unit)? = if (desktopNavigation) null else {
+                    {
+                        com.aether.app.ui.chat.components.LiquidNavigationDock(
+                            isDot = false,
+                            onChat = goHome,
+                            onDot = goDot.takeIf { originIsDot || (originWorkspaceId != null && !openingWorkspaceDot) },
+                            onMore = null,
+                        )
+                    }
+                }
                 com.aether.app.ui.automation.AutomationScreen(container,
                     onBack = androidx.lifecycle.compose.dropUnlessResumed { nav.popBackStack() },
-                    onOpenSession = { openChat(it) })
+                    onOpenSession = { openChat(it) },
+                    bottomDock = dock)
             }
             composable("work-projects") {
                 com.aether.app.ui.projects.WorkProjectsScreen(container, onBack = androidx.lifecycle.compose.dropUnlessResumed { nav.popBackStack() },
@@ -1108,6 +1237,9 @@ fun AppNav(container: AppContainer) {
             answer = answer,
             chatTitle = sessions.firstOrNull { it.id == answer.sessionId }?.title.orEmpty(),
             loadText = container.sessions::savedAnswerText,
+            notebookDestination = sessions.firstOrNull { it.id == answer.sessionId }?.projectId?.let { id ->
+                allWorkspaces.firstOrNull { it.id == id }?.let { it.id to it.name }
+            },
             onOpenChat = { viewingSavedAnswer = null; navigateFromSidebar { openChat(answer.sessionId, answer.messageId) } },
             onRemove = {
                 viewingSavedAnswer = null
@@ -1344,12 +1476,27 @@ private fun SessionAction(
     }
 }
 
+@Composable
+private fun AppNavLoading() {
+    Box(
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+            Text(stringResource(R.string.ui_loading_chat), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
 private fun encode(value: String): String = android.net.Uri.encode(value)
 
 /** Conversations are peer destinations; Back must not replay previously selected chats. */
-private fun androidx.navigation.NavHostController.navigateToConversation(route: String) {
+private fun androidx.navigation.NavHostController.navigateToConversation(route: String, fresh: Boolean = false) {
     navigate(route) {
         popUpTo(graph.id)
-        launchSingleTop = true
+        // A deliberate New Chat gets a new entry and view model even if
+        // the outgoing screen already used the same draft route.
+        launchSingleTop = !fresh
     }
 }

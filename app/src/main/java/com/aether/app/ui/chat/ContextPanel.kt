@@ -74,7 +74,6 @@ import com.aether.app.ui.common.TextButton
 fun ContextUsageContent(state: ChatUiState) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     val scheme = MaterialTheme.colorScheme
-    val used = state.contextUsed.toLong().coerceAtLeast(0)
     val provider = state.activeProvider
     val local = provider?.let { com.aether.app.local.LocalModelCatalog.isLocal(it.id) } == true
     val learnedLimit = provider?.let { p -> state.effectiveModel?.let { m ->
@@ -83,9 +82,15 @@ fun ContextUsageContent(state: ChatUiState) {
         provider?.let { p -> state.catalogs[p.id]?.firstOrNull { it.id == state.effectiveModel }?.contextTokens }, learnedLimit)
     val localLimit = if (local && state.taskControl.provider?.id == provider?.id) state.taskControl.maxContext else com.aether.app.agent.ChatContextPolicy.LIMIT
     val max = (if (state.conversation.isChat) com.aether.app.agent.ChatContextPolicy.limit(localLimit, modelLimit, local)
-        else com.aether.app.ui.chat.components.codeContextLimit(state)).toLong().coerceAtLeast(1)
-    val fraction = (used.toFloat() / max.toFloat()).coerceIn(0f, 1f)
-    val estimate = state.estimate
+        else com.aether.app.ui.chat.components.contextLimit(state)).toLong().coerceAtLeast(1)
+    val budget = ContextBudget(max, state.estimate?.total, state.usage.lastInput)
+    val used = budget.used
+    val fraction = budget.fraction
+    val estimate = state.estimate?.takeIf { budget.estimated }
+    val summarized = !state.taskControl.summaryOverride.isNullOrBlank() || state.messages.any {
+        it.role == com.aether.app.core.Role.SYSTEM &&
+            it.text.startsWith(com.aether.app.agent.AgentEngine.COMPACTION_PREFIX)
+    }
     // Fresh prompt tokens = total input minus cache reads/writes (pi semantics).
     val freshInput = (state.usage.totalInput - state.usage.totalCached - state.usage.totalCacheWrite)
         .coerceAtLeast(0)
@@ -133,14 +138,21 @@ fun ContextUsageContent(state: ChatUiState) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // Context window dial.
         Surface(color = scheme.surfaceContainer, shape = RoundedCornerShape(28.dp), modifier = Modifier.fillMaxWidth()) {
-            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            if (used == null) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(uiContext.getString(R.string.ui_context_window) + ": " + formatTokenCount(max),
+                        style = MaterialTheme.typography.titleMedium)
+                    Text(uiContext.getString(R.string.context_window_pending),
+                        color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                }
+            } else Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Box(Modifier.size(104.dp), contentAlignment = Alignment.Center) {
                     com.aether.app.ui.common.AppCircularProgressIndicator(
                         progress = { dial.value }, modifier = Modifier.fillMaxSize(),
                         color = dialColor, trackColor = scheme.surfaceContainerHighest,
                     )
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("%.0f%%".format(dial.value * 100), style = MaterialTheme.typography.titleLarge,
+                        Text("%.0f%%".format(dial.value.coerceIn(0f, 1f) * 100), style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.SemiBold, color = scheme.onSurface)
                         Text(uiContext.getString(R.string.context_used), style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
                     }
@@ -150,7 +162,9 @@ fun ContextUsageContent(state: ChatUiState) {
                     Text("${formatTokenCount(used)} / ${formatTokenCount(max)}", style = MaterialTheme.typography.titleMedium,
                         fontFamily = AetherMono)
                     val chip by animateColorAsState(if (tight) scheme.errorContainer else scheme.secondaryContainer, label = "Context free chip")
-                    Text(uiContext.getString(R.string.context_free_tokens, formatTokenCount((max - used).coerceAtLeast(0))),
+                    val excess = budget.excess ?: 0L
+                    Text(if (excess > 0) uiContext.getString(R.string.aether_context_excess, formatTokenCount(excess))
+                        else uiContext.getString(R.string.context_free_tokens, formatTokenCount(requireNotNull(budget.remaining))),
                         style = MaterialTheme.typography.labelMedium,
                         color = if (tight) scheme.onErrorContainer else scheme.onSecondaryContainer,
                         modifier = Modifier.background(chip, CircleShape).padding(horizontal = 10.dp, vertical = 4.dp))
@@ -158,9 +172,24 @@ fun ContextUsageContent(state: ChatUiState) {
             }
         }
 
-        Surface(color = scheme.surfaceContainerLow, shape = RoundedCornerShape(28.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (used != null) {
+                Text(uiContext.getString(if (budget.estimated) R.string.context_window_estimate
+                    else R.string.context_window_last_request), style = MaterialTheme.typography.bodyMedium)
+                Text(uiContext.getString(R.string.aether_context_scope),
+                    style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                if (tight) Text(uiContext.getString(R.string.aether_context_tight),
+                    style = MaterialTheme.typography.labelLarge, color = scheme.error)
+            }
+            if (state.compactionNote != null || summarized) {
+                Text(state.compactionNote ?: uiContext.getString(R.string.context_window_summarized),
+                    style = MaterialTheme.typography.bodySmall, color = scheme.primary)
+            }
+        }
+
+        if (estimate != null) Surface(color = scheme.surfaceContainerLow, shape = RoundedCornerShape(28.dp), modifier = Modifier.fillMaxWidth()) {
             Box(Modifier.padding(16.dp)) {
-                ContextBreakdownSection(estimate = estimate, used = used.toInt(), limit = max.toInt())
+                ContextBreakdownSection(estimate = estimate, used = estimate.total, limit = max.toInt())
             }
         }
 

@@ -1,0 +1,8 @@
+<resources>
+    <string name="bench_turn_review_filter">Filter by path</string>
+    <string name="bench_turn_review_sort_original">Use original order</string>
+    <string name="bench_turn_review_sort_largest">Sort by most changed lines</string>
+    <string name="bench_turn_review_matches">Showing %1$d of %2$d matching files</string>
+    <string name="bench_turn_review_no_matches">No recorded paths match</string>
+    <string name="bench_turn_review_more">Show more files</string>
+</resources>

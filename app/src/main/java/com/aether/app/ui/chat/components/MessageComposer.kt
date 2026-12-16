@@ -124,6 +124,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -149,6 +150,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.res.painterResource
 import com.aether.app.R
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import com.aether.app.data.AppSettings
 import com.aether.app.ui.chat.GroqRecordState
@@ -166,9 +168,9 @@ private val CancelDistance = 92.dp
 private val LockDistance = 68.dp
 
 /**
- * The message composer with a floating mobile pill that gently opens on focus:
+ * The message composer keeps one mobile row whether empty, focused, or typing:
  * - Theme-colored Send, separate voice and attachment controls
- * - Soft-square leading button for attachments & skills
+ * - Rotating attachment control and a directional highlight on focus
  * - Morphing send/mic action button
  * - Compact waveform capsule and gesture guidance for Groq Whisper
  * - Inbuilt audio fallback
@@ -219,8 +221,8 @@ internal fun MessageComposer(
     contextRing: ContextRing? = null,
     /** Coding-only permission mode control, anchored immediately to the left of the text field. */
     permissionControl: (@Composable () -> Unit)? = null,
-    /** Phone: show model and reasoning beside attachments only on input focus. */
-    modelControl: (@Composable () -> Unit)? = null,
+    /** Phone: model and effort are accessible via + without taking a row from the editor. */
+    onOpenModelSettings: (() -> Unit)? = null,
     modelControlOpen: Boolean = false,
     modifier: Modifier = Modifier,
     attachments: @Composable () -> Unit = {},
@@ -229,6 +231,8 @@ internal fun MessageComposer(
     /** Coding-only: holding send while the agent works picks when this one message is read. */
     onSendSteered: ((SteeringMode) -> Unit)? = null,
     onTakePhoto: (() -> Unit)? = null,
+    /** Branded assistant uses the query hint, without changing its coding behavior. */
+    questionPrompt: Boolean = false,
 ) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     val desktop = com.aether.app.ui.LocalDesktopLayout.current
@@ -299,16 +303,12 @@ internal fun MessageComposer(
     val showQueueSend = busy && canSend
     val showStopOnly = busy && !canSend
 
-    val ringAlpha by animateFloatAsState(
-        targetValue = if (focused) 1f else 0f,
-        animationSpec = defaultEffectsSpec(),
-        label = "composerRing",
-    )
-
+    val centerIdleHint = !desktop && !focused && !imeOpen && !isGroqActive && !canSend && !busy && !isInbuiltListening
+    val phoneDark = !desktop && MaterialTheme.colorScheme.surface.luminance() < .45f
     val buttonColor by animateColorAsState(
         targetValue = when {
             showStopOnly -> MaterialTheme.colorScheme.error
-            canSend || isGroqLocked -> MaterialTheme.colorScheme.primary
+            canSend || isGroqLocked -> if (phoneDark) Color(0xFF0095D5) else ConversationPalette.User
             else -> MaterialTheme.colorScheme.surfaceContainerHighest
         },
         animationSpec = expressiveEffectsSpec(),
@@ -317,7 +317,7 @@ internal fun MessageComposer(
     val iconColor by animateColorAsState(
         targetValue = when {
             showStopOnly -> MaterialTheme.colorScheme.onError
-            canSend || isGroqLocked -> MaterialTheme.colorScheme.onPrimary
+            canSend || isGroqLocked -> ConversationPalette.Text
             else -> MaterialTheme.colorScheme.onSurfaceVariant
         },
         animationSpec = expressiveEffectsSpec(),
@@ -354,7 +354,7 @@ internal fun MessageComposer(
         }
     }
 
-    val actionSize = if (desktopInput) 36.dp else if (desktop) 52.dp else 44.dp
+    val actionSize = if (desktopInput) 36.dp else if (desktop) 52.dp else 48.dp
     val leading: @Composable () -> Unit = {
         // Leading button: discard recording when locked, otherwise attachments/skills
         if (isGroqActive) {
@@ -379,6 +379,11 @@ internal fun MessageComposer(
                 onToggleAutoSend = onToggleAutoSend,
                 size = actionSize,
                 contextRing = if (chatOnly) null else contextRing,
+                // Keep the clean + on phones even while typing. The ring still
+                // appears when the context is nearing its limit or the menu is open.
+                quietContextRing = !desktop,
+                onOpenModelSettings = onOpenModelSettings,
+                onAskAsideAction = onAskAside.takeIf { !desktop && busy && value.text.isNotBlank() && !isGroqActive },
             )
         }
 
@@ -387,18 +392,17 @@ internal fun MessageComposer(
         if (isGroqActive) {
             VoiceRecorderCapsule(groqRecordState, recordingDurationMs, levels, cancelArmed, Modifier.weight(1f))
         } else {
-            // Floating text pill with soft ring on focus
+            // The outer composer draws the single focus ring.
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(26.dp))
-                    .background(Color.Transparent),
+                    .clip(RoundedCornerShape(if (desktop) 26.dp else 12.dp)),
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = if (!desktop || desktopInput) 8.dp else 16.dp),
+                        .padding(horizontal = if (!desktop) 4.dp else if (desktopInput) 8.dp else 16.dp),
                 ) {
                     if (!attachedSkill.isNullOrBlank()) {
                         Surface(
@@ -436,7 +440,11 @@ internal fun MessageComposer(
                             modifier = Modifier.padding(end = 8.dp),
                         )
                     }
-                    val inputTextStyle = MaterialTheme.typography.bodyLarge.copy(
+                    val body = MaterialTheme.typography.bodyLarge
+                    val inputTextStyle = body.copy(
+                        fontSize = if (desktop) body.fontSize else 16.sp,
+                        lineHeight = if (desktop) body.lineHeight else 22.sp,
+                        letterSpacing = if (desktop) body.letterSpacing else 0.sp,
                         fontFamily = if (chatOnly || !desktop) MaterialTheme.typography.bodyLarge.fontFamily
                             else androidx.compose.ui.text.font.FontFamily.Monospace,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -486,7 +494,8 @@ internal fun MessageComposer(
                             }
                         },
                         lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 1, maxHeightInLines = visibleLines),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        cursorBrush = SolidColor(if (MaterialTheme.colorScheme.onSurface.luminance() > .45f)
+                            ConversationPalette.Accent else ConversationPalette.User),
                         keyboardOptions = KeyboardOptions(
                             capitalization = if (chatOnly) KeyboardCapitalization.Sentences else KeyboardCapitalization.None,
                             autoCorrectEnabled = chatOnly,
@@ -497,7 +506,11 @@ internal fun MessageComposer(
                             // BasicTextField owns scrolling, selection and IME composition.
                             Box(
                                 Modifier.fillMaxWidth()
-                                    .heightIn(min = if (desktop && !desktopInput) 72.dp else 44.dp)
+                                    .heightIn(min = when {
+                                        !desktop -> 48.dp
+                                        desktopInput -> 44.dp
+                                        else -> 72.dp
+                                    })
                                     .padding(vertical = inputPadding),
                                 contentAlignment = Alignment.CenterStart,
                             ) {
@@ -506,32 +519,25 @@ internal fun MessageComposer(
                                         isInbuiltListening -> uiContext.getString(R.string.ui_listening)
                                         !attachedSkill.isNullOrBlank() -> uiContext.getString(R.string.ui_add_a_note_or_send)
                                         busy -> uiContext.getString(R.string.ui_queue_message)
+                                        !desktop && (chatOnly || questionPrompt) -> uiContext.getString(R.string.composer_match_prompt)
                                         !chatOnly -> uiContext.getString(R.string.ui_describe_a_task)
-                                        else -> uiContext.getString(R.string.ui_message)
+                                        else -> uiContext.getString(R.string.aether_chat_collaborate)
                                     },
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.align(if (centerIdleHint) Alignment.Center else Alignment.CenterStart),
                                     style = inputTextStyle,
-                                    color = if (isInbuiltListening) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = when {
+                                        isInbuiltListening -> MaterialTheme.colorScheme.primary
+                                        phoneDark -> Color(0xFFB6B6B6)
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
                                 )
                                 innerTextField()
                             }
                         },
                     )
                 }
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .border(
-                            width = 1.dp,
-                            color = if (desktop || !isGroqActive) Color.Transparent else if (ringAlpha > 0f) {
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.55f * ringAlpha)
-                            } else {
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-                            },
-                            shape = RoundedCornerShape(26.dp),
-                        ),
-                )
             }
         }
 
@@ -577,19 +583,47 @@ internal fun MessageComposer(
                     shape = RoundedCornerShape(corner),
                     colors = IconButtonDefaults.iconButtonColors(
                         containerColor = if (isInbuiltListening) MaterialTheme.colorScheme.primary else Color.Transparent,
-                        contentColor = if (isInbuiltListening) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        contentColor = when {
+                            isInbuiltListening -> MaterialTheme.colorScheme.onPrimary
+                            phoneDark -> Color.White
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                     ),
                 ) {
-                    Icon(painterResource(R.drawable.ic_chat_mic), null, Modifier.size(18.dp))
+                    Icon(painterResource(R.drawable.ic_chat_mic), null, Modifier.size(22.dp))
                 }
             }
         }
     }
     val trailing: @Composable () -> Unit = {
-        // Action button on the right.
-        //
-        // Native press feedback changes the painted shape, keeping actionSize
-        // and the clickable area steady while the input grows or shrinks.
+        // Keep a 48 dp target even though the mobile send face is just 32 dp.
+        val send: @Composable (String) -> Unit = { label ->
+            ExpressiveIconButton(preserveFill = desktop,
+                glassDecoration = desktop,
+                onClick = { if (sendAllowed) { haptics.performHapticFeedback(HapticFeedbackType.Confirm); onSend() } },
+                enabled = sendAllowed,
+                modifier = Modifier.size(actionSize).semantics { contentDescription = label },
+                shape = RoundedCornerShape(corner),
+                colors = IconButtonDefaults.iconButtonColors(
+                    containerColor = if (desktop) buttonColor else Color.Transparent,
+                    disabledContainerColor = Color.Transparent,
+                    contentColor = iconColor,
+                ),
+            ) {
+                if (desktop) {
+                    Icon(painterResource(R.drawable.ic_chat_arrow_up), null, Modifier.size(24.dp))
+                } else {
+                    val colors = MaterialTheme.colorScheme
+                    Box(Modifier.size(32.dp).background(
+                        if (sendAllowed) buttonColor else colors.surfaceContainerHighest, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(painterResource(R.drawable.ic_chat_arrow_up), null, Modifier.size(19.dp),
+                            tint = if (sendAllowed) iconColor else colors.onSurfaceVariant)
+                    }
+                }
+            }
+        }
         when {
             isGroqActive && isGroqLocked -> {
                 ExpressiveIconButton(preserveFill = true,
@@ -618,22 +652,7 @@ internal fun MessageComposer(
                 onSendSteered = onSendSteered,
             )
 
-            showQueueSend -> {
-                ExpressiveIconButton(preserveFill = true,
-                    onClick = { if (sendAllowed) { haptics.performHapticFeedback(HapticFeedbackType.Confirm); onSend() } },
-                    enabled = sendAllowed,
-                    modifier = Modifier.size(actionSize)
-                        .semantics { contentDescription = uiContext.getString(R.string.ui_queue_message) },
-                    shape = RoundedCornerShape(corner),
-                    colors = IconButtonDefaults.iconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
-                ) {
-                    Icon(painterResource(R.drawable.ic_chat_arrow_up), null, Modifier.size(20.dp))
-                }
-            }
-
+            showQueueSend -> send(uiContext.getString(R.string.ui_queue_message))
 
             showStopOnly -> {
                 ExpressiveIconButton(preserveFill = true,
@@ -647,18 +666,7 @@ internal fun MessageComposer(
                 }
             }
 
-            canSend -> {
-                ExpressiveIconButton(preserveFill = true,
-                    onClick = { if (sendAllowed) { haptics.performHapticFeedback(HapticFeedbackType.Confirm); onSend() } },
-                    enabled = sendAllowed,
-                    modifier = Modifier.size(actionSize)
-                        .semantics { contentDescription = uiContext.getString(R.string.ui_send_message) },
-                    shape = RoundedCornerShape(corner),
-                    colors = IconButtonDefaults.iconButtonColors(containerColor = buttonColor, contentColor = iconColor),
-                ) {
-                    Icon(painterResource(R.drawable.ic_chat_arrow_up), null, Modifier.size(20.dp))
-                }
-            }
+            canSend -> send(uiContext.getString(R.string.ui_send_message))
 
             else -> voice()
         }
@@ -670,90 +678,99 @@ internal fun MessageComposer(
     ) { collapsed -> if (collapsed) 0.dp else slotSize }
     val recorderContent: @Composable () -> Unit = {
         CompositionLocalProvider(LocalAetherGlassBackdrop provides (LocalAetherGlassChromeBackdrop.current ?: LocalAetherGlassBackdrop.current)) {
-        // animateContentSize clips drawing outside its bounds, including the hold-to-lock rail.
-        Column(if (isGroqActive) Modifier else Modifier.animateContentSize(
-            animationSpec = expressiveSpatialSpec(), alignment = Alignment.BottomCenter,
-        )) {
-            if (!isGroqActive) attachments()
-            val stackedInput = !desktop && !isGroqActive
-            if (stackedInput) Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp)) { field() }
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = if (isGroqActive) 64.dp else 0.dp).padding(horizontal = 4.dp,
-                    vertical = if (isGroqActive || focused && !desktop && LocalAetherGlass.current.mode == AetherGlassMode.OFF) 8.dp else 4.dp),
-                verticalAlignment = if (isGroqActive) Alignment.CenterVertically else inputAlignment,
-            ) {
-                Box(Modifier.width(slotSize), contentAlignment = Alignment.Center) { leading() }
-                if (!chatOnly && !isGroqActive) permissionControl?.let { control ->
-                    Box(Modifier.width(48.dp), contentAlignment = Alignment.Center) { control() }
-                }
-                if (stackedInput) {
-                    if (modelControl != null) {
-                        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                            androidx.compose.animation.AnimatedVisibility(
-                                visible = focused || modelControlOpen,
-                                enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(140)),
-                                exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(100)),
-                            ) { modelControl() }
-                        }
-                    } else Spacer(Modifier.weight(1f))
-                } else field()
-                // The held mic retains its node and position until release or lock.
-                Box(Modifier.width(voiceSlotWidth.coerceAtLeast(0.dp)), contentAlignment = Alignment.Center) {
-                    // Expose a touch target only after the slot has fully reopened.
-                    if (!voiceSlot.currentState && !voiceSlot.targetState) {
-                        if (showQueueSend && !isGroqActive && onAskAside != null) AskAsideButton(actionSize, onAskAside) else voice()
+            Column(if (isGroqActive) Modifier else Modifier.animateContentSize(
+                animationSpec = expressiveSpatialSpec(), alignment = Alignment.BottomCenter,
+            )) {
+                if (!isGroqActive) attachments()
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = if (isGroqActive) 64.dp else 0.dp).padding(
+                        horizontal = if (desktop || isGroqActive) 4.dp else 0.dp,
+                        vertical = if (isGroqActive) 8.dp else if (desktop) 4.dp else 0.dp,
+                    ),
+                    verticalAlignment = if (isGroqActive) Alignment.CenterVertically else inputAlignment,
+                ) {
+                    Box(Modifier.width(slotSize), contentAlignment = Alignment.Center) { leading() }
+                    if (!chatOnly && !isGroqActive) permissionControl?.let { control ->
+                        Box(Modifier.width(48.dp), contentAlignment = Alignment.Center) { control() }
                     }
-                }
-                Box(Modifier.width(slotSize), contentAlignment = Alignment.Center) {
-                    when {
-                        isGroqLocked -> trailing()
-                        isGroqActive -> Spacer(Modifier.size(actionSize))
-                        canSend || showStopOnly -> trailing()
-                        onLiveMode != null -> ExpressiveIconButton(preserveFill = true,
-                            onClick = { haptics.performHapticFeedback(HapticFeedbackType.Confirm); onLiveMode() },
-                            modifier = Modifier.size(actionSize).semantics { contentDescription = uiContext.getString(R.string.live_start) },
-                            shape = CircleShape,
-                            colors = IconButtonDefaults.iconButtonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary)) {
-                            LiveGlyph(color = MaterialTheme.colorScheme.onPrimary)
+                    // Keep the editor in this same weighted slot. Ordinary one-line text
+                    // never creates a second actions row, regardless of focus or IME.
+                    field()
+                    if (desktop) {
+                        Box(Modifier.width(voiceSlotWidth.coerceAtLeast(0.dp)), contentAlignment = Alignment.Center) {
+                            if (!voiceSlot.currentState && !voiceSlot.targetState) {
+                                if (showQueueSend && !isGroqActive && onAskAside != null) AskAsideButton(actionSize, onAskAside) else voice()
+                            }
                         }
-                        else -> ExpressiveIconButton(preserveFill = true, onClick = {}, enabled = false,
-                            modifier = Modifier.size(actionSize).semantics { contentDescription = uiContext.getString(R.string.ui_send_message) },
-                            shape = CircleShape,
-                            colors = IconButtonDefaults.iconButtonColors(
-                                disabledContainerColor = if (modelControl != null) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.primary.copy(alpha = .38f),
-                                disabledContentColor = if (modelControl != null) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .65f) else if (com.aether.app.ui.theme.LocalAetherGlass.current.mode != com.aether.app.ui.theme.AetherGlassMode.OFF) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onPrimary)) {
-                            Icon(painterResource(R.drawable.ic_chat_arrow_up), null, Modifier.size(20.dp))
+                        Box(Modifier.width(slotSize), contentAlignment = Alignment.Center) {
+                            when {
+                                isGroqLocked -> trailing()
+                                isGroqActive -> Spacer(Modifier.size(actionSize))
+                                canSend || showStopOnly -> trailing()
+                                onLiveMode != null -> ExpressiveIconButton(
+                                    preserveFill = true,
+                                    onClick = { haptics.performHapticFeedback(HapticFeedbackType.Confirm); onLiveMode() },
+                                    modifier = Modifier.size(actionSize).semantics { contentDescription = uiContext.getString(R.string.live_start) },
+                                    shape = CircleShape,
+                                    colors = IconButtonDefaults.iconButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary),
+                                ) {
+                                    LiveGlyph(color = MaterialTheme.colorScheme.onPrimary, size = 23.dp)
+                                }
+                                else -> ExpressiveIconButton(
+                                    preserveFill = true, onClick = {}, enabled = false,
+                                    modifier = Modifier.size(actionSize).semantics { contentDescription = uiContext.getString(R.string.ui_send_message) },
+                                    shape = CircleShape,
+                                    colors = IconButtonDefaults.iconButtonColors(
+                                        disabledContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = .38f),
+                                        disabledContentColor = if (LocalAetherGlass.current.mode != AetherGlassMode.OFF)
+                                            MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onPrimary),
+                                ) {
+                                    Icon(painterResource(R.drawable.ic_chat_arrow_up), null, Modifier.size(24.dp))
+                                }
+                            }
+                        }
+                    } else {
+                        // Keep one mic composition while the main task ends, including during
+                        // a hold gesture. The aside action lives in + rather than displacing it.
+                        if (busy && !isGroqActive) Box(Modifier.width(slotSize), contentAlignment = Alignment.Center) {
+                            trailing()
+                        }
+                        Box(Modifier.width(slotSize), contentAlignment = Alignment.Center) {
+                            when {
+                                isGroqLocked -> trailing()
+                                isGroqTranscribing -> Spacer(Modifier.size(actionSize))
+                                isGroqActive || busy || !canSend -> voice()
+                                else -> trailing()
+                            }
                         }
                     }
                 }
             }
         }
-        }
     }
     val scheme = MaterialTheme.colorScheme
     val glass = LocalAetherGlass.current.mode != AetherGlassMode.OFF
     if (!desktop) {
-        val expanded = focused && !isGroqActive
-        val inset by animateDpAsState(if (glass) 16.dp else 12.dp,
-            expressiveSpatialSpec(), label = "composerInset")
-        val pillCorner by animateDpAsState(if (isGroqActive) 30.dp else if (modelControl != null) 24.dp else 26.dp,
-            expressiveSpatialSpec(), label = "composerCorner")
-        val elevation by animateDpAsState(if (expanded && !glass) 2.dp else 0.dp,
-            expressiveSpatialSpec(), label = "composerElevation")
-        val outline by animateColorAsState(when {
-            glass -> scheme.outlineVariant.copy(alpha = if (modelControl != null) { if (expanded) .8f else .40f } else { if (expanded) .9f else .55f })
-            isGroqActive -> Color.Transparent
-            expanded -> scheme.primary.copy(alpha = .55f)
-            else -> scheme.outlineVariant.copy(alpha = .55f)
-        }, expressiveEffectsSpec(), label = "composerOutline")
-        Column(modifier.fillMaxWidth().padding(horizontal = inset, vertical = 8.dp * com.aether.app.ui.theme.LocalChatLayout.current.density.scale)
-            .testTag("message-composer")
-            .shadow(elevation, RoundedCornerShape(pillCorner), clip = false)
-            .aetherGlassChrome(if (modelControl != null) scheme.surfaceContainer else scheme.surfaceContainerHigh,
-                RoundedCornerShape(pillCorner), centerOpacityFloor = if (glass) .76f else 0f)
-            .border(1.dp, outline, RoundedCornerShape(pillCorner))) { recorderContent() }
+        // Use a stable width as well as height, so focus does not reflow a long draft.
+        val pillCorner by animateDpAsState(
+            if (inputLineCount > 1 && !isGroqActive) 23.dp else 30.dp,
+            fastSpatialSpec(), label = "composerCorner",
+        )
+        Box(
+            modifier.fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 5.dp * com.aether.app.ui.theme.LocalChatLayout.current.density.scale)
+                .testTag("message-composer"),
+        ) {
+            AetherGlassComposerShell(
+                shape = RoundedCornerShape(pillCorner),
+                focused = focused || modelControlOpen || isGroqActive || isInbuiltListening,
+                cancelling = isGroqActive && cancelArmed,
+                modifier = Modifier.matchParentSize(),
+            )
+            recorderContent()
+        }
     } else {
         Column(modifier.fillMaxWidth()
             .padding(horizontal = if (desktopInput) 12.dp else 20.dp, vertical = if (desktopInput) 6.dp else 12.dp)
@@ -1015,7 +1032,9 @@ private fun HuliaMicButton(
                 contentAlignment = Alignment.Center,
             ) {
                 Crossfade(targetState = cancelArmed, animationSpec = expressiveEffectsSpec(), label = "micCancelGlyph") { cancelling ->
-                    if (cancelling) TrashGlyph(color = glyphColor) else MicGlyph(color = glyphColor)
+                    if (cancelling) TrashGlyph(color = glyphColor) else Icon(
+                        painterResource(R.drawable.ic_chat_mic), null, Modifier.size(22.dp), tint = glyphColor,
+                    )
                 }
             }
         }
@@ -1038,7 +1057,10 @@ private fun ComposerLeadingButton(
     onToggleAutoSend: (() -> Unit)? = null,
     size: Dp = 52.dp,
     contextRing: ContextRing? = null,
+    quietContextRing: Boolean = false,
     onTakePhoto: (() -> Unit)? = null,
+    onOpenModelSettings: (() -> Unit)? = null,
+    onAskAsideAction: (() -> Unit)? = null,
 ) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     val haptics = LocalHapticFeedback.current
@@ -1049,6 +1071,9 @@ private fun ComposerLeadingButton(
         if (contextRing != null) ContextRingPlusButton(
             meter = contextRing.meter,
             active = expanded || contextOpen,
+            // Preserve provider-derived warnings and all context actions.
+            showRing = !quietContextRing || expanded || contextOpen ||
+                (contextRing.meter.known && contextRing.meter.fraction >= .75f),
             size = size,
             onClick = { haptics.performHapticFeedback(HapticFeedbackType.Confirm); expanded = true },
             onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); contextOpen = true },
@@ -1057,13 +1082,13 @@ private fun ComposerLeadingButton(
             glassDecoration = false,
             modifier = Modifier.size(size)
                 .semantics { contentDescription = uiContext.getString(R.string.ui_message_actions) },
-            shape = if (LocalAetherGlass.current.mode != AetherGlassMode.OFF) CircleShape else RoundedCornerShape(17.dp),
+            shape = CircleShape,
             colors = IconButtonDefaults.iconButtonColors(
                 containerColor = if (expanded) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
                 contentColor = if (expanded) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
             ),
         ) {
-            Icon(painterResource(R.drawable.ic_chat_plus), null, Modifier.size(18.dp))
+            AetherGlassComposerPlus(open = expanded)
         }
 
         DropdownMenu(
@@ -1085,6 +1110,18 @@ private fun ComposerLeadingButton(
                 )
                 androidx.compose.material3.HorizontalDivider()
             }
+            if (onAskAsideAction != null) DropdownMenuItem(
+                text = { Text(uiContext.getString(R.string.btw_composer_action)) },
+                leadingIcon = { Icon(painterResource(R.drawable.ic_chat_btw), null, Modifier.size(18.dp)) },
+                onClick = { expanded = false; onAskAsideAction() },
+                modifier = Modifier.testTag("composer-ask-aside"),
+            )
+            if (onOpenModelSettings != null) DropdownMenuItem(
+                text = { Text(uiContext.getString(R.string.settings_local_models_model_settings)) },
+                leadingIcon = { Icon(painterResource(R.drawable.ic_brain), null, modifier = Modifier.size(18.dp)) },
+                onClick = { expanded = false; onOpenModelSettings() },
+                modifier = Modifier.testTag("composer-model-item"),
+            )
             if (onTakePhoto != null) DropdownMenuItem(
                 text = { Text(uiContext.getString(R.string.aether_take_photo)) },
                 leadingIcon = { Icon(androidx.compose.material.icons.Icons.Outlined.PhotoCamera, null, modifier = Modifier.size(20.dp)) },
@@ -1162,6 +1199,7 @@ private fun ComposerLeadingButton(
 private fun ContextRingPlusButton(
     meter: ContextMeter,
     active: Boolean,
+    showRing: Boolean,
     size: Dp,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
@@ -1174,8 +1212,6 @@ private fun ContextRingPlusButton(
     val progress by animateFloatAsState(meter.fraction, expressiveEffectsSpec(), label = "plusRingProgress")
     val container by animateColorAsState(if (active) scheme.secondaryContainer else Color.Transparent,
         expressiveEffectsSpec(), label = "plusRingContainer")
-    val glyph by animateColorAsState(if (active) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
-        expressiveEffectsSpec(), label = "plusRingGlyph")
     val ringSize = (size - 6.dp).coerceIn(30.dp, 40.dp)
     val actions = uiContext.getString(R.string.ui_message_actions)
     val contextLabel = uiContext.getString(R.string.ui_context_and_usage)
@@ -1205,11 +1241,11 @@ private fun ContextRingPlusButton(
                 .indication(interactions, ripple())
                 .drawWithContent {
                     drawContent()
-                    drawContextRing(meter, 2.5.dp, progress)
+                    if (showRing) drawContextRing(meter, 2.5.dp, progress)
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(painterResource(R.drawable.ic_chat_plus), null, Modifier.size(18.dp), tint = glyph)
+            AetherGlassComposerPlus(open = active, inMeter = true)
         }
     }
 }
@@ -1237,7 +1273,8 @@ private fun QueueSendButton(
     val glass = LocalAetherGlass.current.mode != AetherGlassMode.OFF
     val face = if (glass) 40.dp else size
     val shape = RoundedCornerShape(corner.coerceAtMost(face / 2))
-    val fill = if (enabled) scheme.primary else scheme.primary.copy(alpha = .38f)
+    val fill = if (enabled) ConversationPalette.User else scheme.surfaceContainerHighest
+    val ink = if (enabled) ConversationPalette.Text else scheme.onSurfaceVariant.copy(alpha = .65f)
     val sendLabel = uiContext.getString(R.string.ui_queue_message)
     val chooseLabel = uiContext.getString(R.string.steering_send_menu_label)
     Box {
@@ -1263,10 +1300,10 @@ private fun QueueSendButton(
                     .then(if (glass) Modifier.aetherGlass(fill, shape) else Modifier)
                     .clip(shape)
                     .background(if (glass) fill.copy(alpha = fill.alpha * .88f) else fill)
-                    .indication(interactions, ripple(color = scheme.onPrimary)),
+                    .indication(interactions, ripple(color = ink)),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(painterResource(R.drawable.ic_chat_arrow_up), null, Modifier.size(20.dp), tint = scheme.onPrimary)
+                Icon(painterResource(R.drawable.ic_chat_arrow_up), null, Modifier.size(24.dp), tint = ink)
             }
         }
         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {

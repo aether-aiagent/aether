@@ -36,6 +36,9 @@ internal class EditorActions {
     var save: (() -> Unit)? = null
     var find: (() -> Unit)? = null
     var goToLine: (() -> Unit)? = null
+    var lineActionsAvailable by mutableStateOf(false)
+    var duplicateLines: (() -> Unit)? = null
+    var sortLines: (() -> Unit)? = null
     var toggleWrap: (() -> Unit)? = null
     var outline: (() -> Unit)? = null
     var format: (() -> Unit)? = null
@@ -142,6 +145,16 @@ internal fun WorkspaceEditorScreen(
         WorkspaceCommand("Go to line", "Jump to a line in the active document", Icons.Outlined.FormatListNumbered) { runCommand(actions.goToLine) },
         WorkspaceCommand("Toggle word wrap", "Wrap long lines in the editor", Icons.Outlined.WrapText) { runCommand(actions.toggleWrap) },
     ).filter { actions.textAvailable } + listOfNotNull(
+        if (actions.lineActionsAvailable) WorkspaceCommand(
+            uiContext.getString(R.string.studio_duplicate_lines),
+            uiContext.getString(R.string.studio_duplicate_lines_hint),
+            Icons.Outlined.ContentCopy,
+        ) { runCommand(actions.duplicateLines) } else null,
+        if (actions.lineActionsAvailable) WorkspaceCommand(
+            uiContext.getString(R.string.studio_sort_lines),
+            uiContext.getString(R.string.studio_sort_lines_hint),
+            Icons.Outlined.SortByAlpha,
+        ) { runCommand(actions.sortLines) } else null,
         active?.takeIf { SmartEditorSupport.outline(it) }?.let { WorkspaceCommand("Code outline", "Jump to a function, class or document symbol", Icons.Outlined.AccountTree) { runCommand(actions.outline) } },
         active?.takeIf { SmartEditorSupport.format(it) }?.let { WorkspaceCommand("Format Document", "Format the draft · Undo available", Icons.Outlined.AutoFixHigh) { runCommand(actions.format) } },
         active?.takeIf { SmartEditorSupport.navigation(it) }?.let { WorkspaceCommand("Go to Definition", "Open the symbol's project definition", Icons.Outlined.SubdirectoryArrowRight) { runCommand(actions.definition) } },

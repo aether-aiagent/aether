@@ -27,11 +27,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.aether.app.R
 import com.aether.app.agent.LiveTranscript
 import com.aether.app.ui.chat.components.LiveGlyph
+import com.aether.app.ui.chat.components.UserBubble
 
 /** A saved Live Mode conversation in the chat, collapsed to one line until opened. */
 @Composable
@@ -41,7 +41,7 @@ internal fun LiveTranscriptCard(messageId: String, text: String, onLongPress: ()
     Surface(
         Modifier.fillMaxWidth().animateContentSize(),
         shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = androidx.compose.ui.graphics.Color.Transparent,
     ) {
         Column {
             Row(
@@ -71,10 +71,10 @@ internal fun LiveTranscriptCard(messageId: String, text: String, onLongPress: ()
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     exchanges.forEach { exchange ->
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(exchange.user, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                            if (exchange.reply.isNotBlank()) Text(exchange.reply, style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (exchange.user.isNotBlank()) UserBubble(exchange.user)
+                            if (exchange.reply.isNotBlank()) Text(exchange.reply, style = answerBodyStyle(),
+                                color = MaterialTheme.colorScheme.onSurface)
                         }
                     }
                 }

@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.aether.app.core.ImageRef
 import com.aether.app.core.LocalPortProbe
 import com.aether.app.core.WebPreviewTarget
@@ -65,9 +66,9 @@ import com.aether.app.ui.theme.LocalStatusColors
 import com.aether.app.ui.common.IconButton
 
 /**
- * User messages are neutral gray bubbles (not the old accent-filled ones) so the
- * conversation's color budget stays spent on status, not chrome. Assistant text
- * is un-bubbled markdown.
+ * User messages use high-contrast white text on a deep blue-teal fill.
+ * On a phone, outgoing messages share one trailing edge in Chat, Aether and Code.
+ * The desktop coding view keeps its terminal alignment.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -83,11 +84,11 @@ internal fun UserBubble(
 ) {
     val press = remember { MutableInteractionSource() }
     val uiContext = androidx.compose.ui.platform.LocalContext.current
-    val scheme = MaterialTheme.colorScheme
-    val bubbleShape = if (terminalStyle) RoundedCornerShape(18.dp, 18.dp, 18.dp, 6.dp) else RoundedCornerShape(18.dp, 18.dp, 5.dp, 18.dp)
+    val bubbleShape = if (terminalStyle) RoundedCornerShape(20.dp, 20.dp, 20.dp, 7.dp)
+        else RoundedCornerShape(24.dp)
     val hasBubble = text.isNotBlank() || fileChips.isNotEmpty() || (images.isNotEmpty() && imageDir == null)
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val bubbleMaxWidth = if (terminalStyle) maxWidth else minOf(560.dp, maxWidth * 0.88f)
+        val bubbleMaxWidth = if (terminalStyle) maxWidth else minOf(560.dp, maxWidth * 0.84f)
         Column(Modifier.fillMaxWidth(), horizontalAlignment = if (terminalStyle) Alignment.Start else Alignment.End,
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             // Photos sit above the bubble as their own media block, like a messaging app,
@@ -102,27 +103,30 @@ internal fun UserBubble(
                 )
             }
             if (hasBubble) Surface(
-                color = if (task != null) scheme.primaryContainer else scheme.surfaceContainerHigh,
-                border = if (terminalStyle && task == null) BorderStroke(1.dp, scheme.outlineVariant) else null,
-                contentColor = if (task != null) scheme.onPrimaryContainer else scheme.onSurface,
+                color = if (terminalStyle) ConversationPalette.User else ConversationPalette.OutgoingBubble,
+                border = if (terminalStyle) BorderStroke(1.dp, ConversationPalette.Text.copy(alpha = .18f)) else null,
+                contentColor = ConversationPalette.Text,
                 shape = bubbleShape,
                 modifier = Modifier.widthIn(max = bubbleMaxWidth).let { m ->
                     if (onLongPress != null) {
                         m.expressivePressFeedback(press).clip(bubbleShape)
-                            .combinedClickable(interactionSource = press, indication = ripple(color = scheme.primary),
-                                onClick = {}, onLongClick = onLongPress)
+                            .combinedClickable(interactionSource = press, indication = ripple(color = ConversationPalette.Text),
+                                onClick = {}, onLongClick = onLongPress,
+                                onLongClickLabel = uiContext.getString(R.string.ui_more_options))
                     } else m
                 },
             ) {
                 Column(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.padding(horizontal = 15.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = if (terminalStyle) 16.dp else 17.dp,
+                        vertical = if (terminalStyle) 11.dp else 10.dp),
                 ) {
                     if (imageDir == null) images.forEach { img ->
                         AttachmentChip(
                             name = img.caption?.takeIf { it.isNotBlank() } ?: img.name,
                             detail = uiContext.getString(R.string.ui_image),
                             icon = Icons.Outlined.Image,
+                            userBubble = true,
                         )
                     }
                     fileChips.forEach { chip ->
@@ -130,6 +134,7 @@ internal fun UserBubble(
                             name = chip.name,
                             detail = chip.sizeLabel,
                             icon = Icons.Outlined.Description,
+                            userBubble = true,
                         )
                     }
                     if (task != null) {
@@ -141,7 +146,13 @@ internal fun UserBubble(
                         }
                     }
                     val body = if (task != null) text.removePrefix(task.command).trimStart() else text
-                    if (body.isNotBlank()) Text(body, style = MaterialTheme.typography.bodyLarge)
+                    if (body.isNotBlank()) {
+                        val bodyStyle = MaterialTheme.typography.bodyLarge
+                        Text(
+                            body, color = ConversationPalette.Text,
+                            style = if (terminalStyle) bodyStyle else bodyStyle.copy(fontSize = 17.sp, lineHeight = 24.sp),
+                        )
+                    }
                 }
             }
         }
@@ -153,12 +164,19 @@ internal fun AttachmentChip(
     name: String,
     detail: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
+    userBubble: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val fill = if (userBubble) ConversationPalette.User else scheme.surfaceContainer
+    val content = if (userBubble) ConversationPalette.Text else scheme.onSurface
+    val detailColor = if (userBubble) ConversationPalette.Text else scheme.onSurfaceVariant
+    val borderColor = if (userBubble) ConversationPalette.Text.copy(alpha = .32f)
+        else scheme.outlineVariant.copy(alpha = .45f)
     Surface(
         shape = RoundedCornerShape(10.dp),
-        color = scheme.surfaceContainer,
-        border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.45f)),
+        color = fill,
+        contentColor = content,
+        border = BorderStroke(1.dp, borderColor),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -167,7 +185,7 @@ internal fun AttachmentChip(
             Icon(
                 icon,
                 contentDescription = null,
-                tint = scheme.onSurfaceVariant,
+                tint = detailColor,
                 modifier = Modifier.size(16.dp),
             )
             Spacer(Modifier.width(7.dp))
@@ -182,7 +200,7 @@ internal fun AttachmentChip(
             Text(
                 detail,
                 style = MaterialTheme.typography.labelSmall,
-                color = scheme.onSurfaceVariant,
+                color = detailColor,
             )
         }
     }

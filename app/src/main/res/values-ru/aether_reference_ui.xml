@@ -1,0 +1,11 @@
+<resources>
+    <string name="aether_chat_good_morning">Доброе утро</string>
+    <string name="aether_chat_good_day">Добрый день</string>
+    <string name="aether_chat_good_evening">Добрый вечер</string>
+    <string name="aether_chat_how_help">Чем я могу вам помочь?</string>
+    <string name="aether_chat_collaborate">Работайте вместе с Aether</string>
+    <string name="aether_effort_default">Восстановить усилие по умолчанию</string>
+    <string name="aether_nav_home">Главная</string>
+    <string name="aether_hub_search">Поиск</string>
+    <string name="aether_model_quick_choices">Быстрый выбор</string>
+</resources>

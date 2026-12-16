@@ -1,0 +1,11 @@
+<resources>
+    <string name="theme_pack_import">Import JSON</string>
+    <string name="theme_pack_busy">One moment…</string>
+    <string name="theme_pack_effect">This changes app colors immediately and turns off wallpaper and Canvas color matching. To switch back, choose your previous palette or turn color matching back on.</string>
+    <string name="theme_pack_failed">Palette not added</string>
+    <string name="theme_pack_picker_error">No file picker is available.</string>
+    <string name="theme_pack_invalid">Choose a local UTF-8 JSON file up to 4 KiB. Required fields: format (aether.palette.v1), name and primary (#RRGGBB). Only secondary and tertiary are optional.</string>
+    <string name="theme_pack_contrast">Text contrast drops below 4.5:1 in at least one mode. Try different colors.</string>
+    <string name="theme_pack_duplicate">That name is already in use. Rename the palette in your file before importing it.</string>
+    <string name="theme_pack_save_error">Could not save this palette. Check the available space and try again.</string>
+</resources>

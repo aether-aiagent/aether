@@ -485,6 +485,15 @@ interface AetherDao {
     @Query("SELECT * FROM messages WHERE sessionId = :sessionId ORDER BY createdAt ASC, rowid ASC")
     suspend fun messages(sessionId: String): List<MessageEntity>
 
+    // Read a bounded text projection: no tool results, attachment data, or full-session materialization.
+    @Query("""
+        SELECT role || ': ' || substr(text, -32000) FROM messages
+        WHERE sessionId = :sessionId AND role IN ('USER', 'ASSISTANT')
+          AND toolCallId IS NULL AND trim(text) <> ''
+        ORDER BY createdAt DESC, rowid DESC LIMIT 96
+    """)
+    suspend fun recentContinuationExcerpts(sessionId: String): List<String>
+
     @Query("SELECT text FROM messages WHERE sessionId = :sessionId AND role = 'TOOL' AND toolCallId = :toolCallId ORDER BY createdAt DESC, rowid DESC LIMIT 1")
     suspend fun toolOutput(sessionId: String, toolCallId: String): String?
 

@@ -1,0 +1,8 @@
+<resources>
+    <string name="diff_quality_title">Quick checks</string>
+    <string name="diff_quality_scope">All parsed additions, not just the selected block. Hints only; no tests run.</string>
+    <string name="diff_quality_conflicts">Possible conflict markers: %1$d</string>
+    <string name="diff_quality_todos">TODO / FIXME / HACK: %1$d</string>
+    <string name="diff_quality_spaces">Trailing spaces or tabs: %1$d</string>
+    <string name="diff_quality_examples"> · e.g. lines %1$s</string>
+</resources>

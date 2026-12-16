@@ -1,0 +1,19 @@
+<resources>
+    <string name="mobile_pr_draft_review">Проверка перед публикацией</string>
+    <string name="mobile_pr_draft_route">%1$s: %2$s → %3$s</string>
+    <string name="mobile_pr_draft_distinct_branches">Исходная и целевая ветки различаются.</string>
+    <string name="mobile_pr_draft_same_branch">Исходная и целевая ветки совпадают.</string>
+    <string name="mobile_pr_draft_title_present">Заголовок заполнен.</string>
+    <string name="mobile_pr_draft_title_missing">Заполните заголовок, чтобы скопировать черновик.</string>
+    <string name="mobile_pr_draft_manual">Описание изменено вручную. Проверьте сведения о тестах сами.</string>
+    <string name="mobile_pr_draft_no_session">Чат не привязан. Сведений о проверках здесь нет.</string>
+    <string name="mobile_pr_draft_checks_off">Данные о проверках из чата не включены.</string>
+    <string name="mobile_pr_draft_checks_unavailable">Не удалось загрузить сведения о проверках из чата.</string>
+    <string name="mobile_pr_draft_no_checks">В чате нет записей о запуске проверок.</string>
+    <string name="mobile_pr_draft_counts">В чате: прошло %1$d · не прошло %2$d · не подтверждено или устарело %3$d.</string>
+    <string name="mobile_pr_draft_copy_note">В буфер обмена попадут ветки, заголовок и текущее описание. Ничего не публикуется.</string>
+    <string name="mobile_pr_draft_too_long">Черновик слишком длинный для копирования здесь.</string>
+    <string name="mobile_pr_draft_copy">Скопировать черновик PR</string>
+    <string name="mobile_pr_draft_copied">Черновик скопирован, не опубликован.</string>
+    <string name="mobile_pr_draft_copy_failed">Не удалось скопировать черновик.</string>
+</resources>

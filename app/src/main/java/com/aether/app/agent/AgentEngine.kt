@@ -547,7 +547,7 @@ class AgentEngine(
                 break
             }
             // Auto-compact before the request grows past the context budget.
-            val estimate = estimateContext(working, requestSystemPrompt, tools, withBreakdown = true)
+            var estimate = estimateContext(working, requestSystemPrompt, tools, withBreakdown = true)
             emit(AgentEvent.EstimatedContext(estimate))
             val autoCompactSetting = if (conversation.isChat) 0 else autoCompactTokens()
             val compactThreshold = budget.recovery.scaled(if (conversation.isChat) ChatContextPolicy.compactAt(budget.limit, requestOptions.maxOutputTokens)
@@ -572,10 +572,12 @@ class AgentEngine(
                     working.addAll(compacted)
                     // The window just shrank: refresh the context panel now
                     // instead of waiting for the next request's usage row.
-                    emit(AgentEvent.EstimatedContext(estimateContext(working, requestSystemPrompt, tools, withBreakdown = true)))
+                    estimate = estimateContext(working, requestSystemPrompt, tools, withBreakdown = true)
+                    emit(AgentEvent.EstimatedContext(estimate))
                 }
-                if (conversation.isChat && estimateContext(working, requestSystemPrompt, tools).total >= compactThreshold) {
-                    emit(AgentEvent.Error("The latest message is too large for the available context. Shorten it or choose a model with a larger context."))
+                val limitAfterCompaction = if (conversation.isChat) compactThreshold else budget.limit
+                if (estimate.total >= limitAfterCompaction) {
+                    emit(AgentEvent.Error("The remaining context is too large. Shorten your message or choose a model with a larger context."))
                     break
                 }
             }

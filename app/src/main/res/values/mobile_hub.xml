@@ -1,0 +1,10 @@
+<resources>
+    <string name="aether_hub_all_tools">All tools</string>
+    <string name="aether_hub_pinned_tools">Pinned (%1$d)</string>
+    <string name="aether_hub_no_pins">Press and hold a tool to pin it to the top.</string>
+    <string name="aether_hub_pin">Pin %1$s</string>
+    <string name="aether_hub_unpin">Unpin %1$s</string>
+    <string name="aether_hub_pin_hint">Press and hold a tool to pin it to the top or unpin it.</string>
+    <string name="aether_hub_space">Spaces</string>
+    <string name="aether_hub_agents">Agents</string>
+</resources>

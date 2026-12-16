@@ -18,6 +18,7 @@ import com.aether.app.core.ChatMessage
 import com.aether.app.core.Role
 import com.aether.app.data.SessionRepository
 import com.aether.app.ui.chat.CopyIconButton
+import com.aether.app.ui.chat.ShareReplyIconButton
 import com.aether.app.ui.chat.CustomPromptChip
 import com.aether.app.ui.chat.ResumeSplitButton
 import com.aether.app.ui.common.IconButton
@@ -75,11 +76,14 @@ internal fun ChatAnswerVersions(sessionId: String, messages: List<ChatMessage>, 
                 if (content == null) CircularProgressIndicator(Modifier.size(24.dp))
                 else if (content.isEmpty()) Text(stringResource(R.string.chat_saved_answer_unavailable))
                 else {
-                    ChatActivity(content, autoExpand = false, showThinkingMetrics = true)
+                    ChatActivity(content, autoExpand = false, showReasoning = false)
                     val answer = content.lastOrNull { it.role == Role.ASSISTANT && it.toolCalls.isEmpty() && it.text.isNotBlank() }?.text.orEmpty()
-                    AssistantText(answer, chatImages = com.aether.app.core.ChatResponseImages.available(content), onOpenUrl = onOpenUrl?.let { open -> { url -> previewPosition = null; open(url) } })
+                    AssistantAnswerBubble(answer, chatImages = com.aether.app.core.ChatResponseImages.available(content), onOpenUrl = onOpenUrl?.let { open -> { url -> previewPosition = null; open(url) } })
                     if (onOpenUrl != null) ChatSources(content) { url -> previewPosition = null; onOpenUrl(url) }
-                    CopyIconButton(answer)
+                    if (answer.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
+                        CopyIconButton(answer)
+                        ShareReplyIconButton(answer)
+                    }
                 }
             }
         }

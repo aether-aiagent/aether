@@ -41,6 +41,21 @@ class EditorDraftStoreTest {
         assertEquals(EditorDraftStatus.SAVED, store.status(key).first())
     }
 
+    @Test fun outOfEditorEditsWaitForQueuedAndRecoveredDraftsFromOtherChats() = withStore { root, store ->
+        val other = EditorDraftStore.key("another chat", null, "/other", "src/main.py")
+        assertFalse(store.hasAnyDraft())
+        store.submit(other, draft())
+        assertTrue(store.hasAnyDraft())
+        store.flush(other)
+        assertTrue(EditorDraftStore(root).hasAnyDraft())
+        store.submit(other, null)
+        assertTrue(store.hasAnyDraft()) // Recovery still exists until discard reaches disk.
+        store.flush(other)
+        assertFalse(store.hasAnyDraft())
+        File(root, "$key.json").writeText("damaged draft")
+        assertTrue(store.hasAnyDraft())
+    }
+
     @Test fun keysIsolateFilesChatsAndWorkspacesWithoutReadablePaths() {
         assertEquals(key, EditorDraftStore.key("chat", "project", "/workspace", "./code.kt"))
         assertNotEquals(key, EditorDraftStore.key("another chat", "project", "/workspace", "code.kt"))
@@ -59,6 +74,7 @@ class EditorDraftStoreTest {
     @Test fun failedWritesStayVisibleAndRetainTheInMemoryDraft() = withStore { root, _ ->
         val blocked = File(root, "not-a-directory").apply { writeText("keep") }
         val store = EditorDraftStore(blocked)
+        assertTrue(store.hasAnyDraft()) // Cannot prove an unreadable draft directory is clear.
         store.submit(key, draft()); store.flush(key)
         assertEquals(EditorDraftStatus.FAILED, store.status(key).first())
         assertEquals(draft(), store.read(key))

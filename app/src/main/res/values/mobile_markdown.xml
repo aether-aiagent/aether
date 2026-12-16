@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mobile_markdown_reading_width">Preview width</string>
+    <string name="mobile_markdown_phone">Phone · 320 dp</string>
+    <string name="mobile_markdown_tablet">Tablet · 600 dp</string>
+    <string name="mobile_markdown_full">Full width</string>
+</resources>

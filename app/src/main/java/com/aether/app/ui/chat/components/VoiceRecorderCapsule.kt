@@ -7,6 +7,8 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -14,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.StrokeCap
@@ -41,16 +44,19 @@ internal fun VoiceRecorderCapsule(
 ) {
     val scheme = MaterialTheme.colorScheme
     val accent by animateColorAsState(
-        if (cancelArmed) scheme.onErrorContainer else scheme.primary,
+        if (cancelArmed) scheme.onErrorContainer else scheme.onSurface,
         expressiveEffectsSpec(), label = "voice capsule accent",
     )
     val surface by animateColorAsState(
-        if (cancelArmed) scheme.errorContainer else scheme.primary.copy(alpha = .14f).compositeOver(scheme.surfaceContainerHigh),
+        if (cancelArmed) scheme.errorContainer else scheme.surfaceContainerHigh,
         expressiveEffectsSpec(), label = "voice capsule surface",
     )
+    val capsule = RoundedCornerShape(50)
+    val glass = Brush.verticalGradient(listOf(accent.copy(alpha = .08f).compositeOver(surface), surface))
+    val rim = Brush.verticalGradient(listOf(accent.copy(alpha = .26f), accent.copy(alpha = .06f)))
     Crossfade(
         targetState = state == GroqRecordState.TRANSCRIBING,
-        modifier = modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(22.dp)).background(surface),
+        modifier = modifier.heightIn(min = 44.dp).clip(capsule).background(glass).border(1.dp, rim, capsule),
         animationSpec = expressiveEffectsSpec(), label = "voice capsule content",
     ) { processing ->
         Row(
@@ -67,6 +73,8 @@ internal fun VoiceRecorderCapsule(
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             } else {
+                // A steady indicator is still visible during silence or with motion disabled.
+                Box(Modifier.size(8.dp).clip(CircleShape).background(if (cancelArmed) accent else scheme.error))
                 VoiceWaveform(levels, accent, Modifier.weight(1f))
                 val seconds = durationMs.coerceAtLeast(0) / 1000
                 Text(
@@ -93,8 +101,8 @@ private fun VoiceWaveform(levels: List<Float>, color: Color, modifier: Modifier)
             val samples = levels.takeLast(count)
             target = List(count) { index ->
                 val source = index - (count - samples.size)
-                val current = samples.getOrNull(source) ?: 0f
-                val before = samples.getOrNull(source - 1) ?: current
+                val current = samples.getOrNull(source)?.takeIf { it.isFinite() } ?: 0f
+                val before = samples.getOrNull(source - 1)?.takeIf { it.isFinite() } ?: current
                 sqrt(((before + current * 2) / 3).coerceIn(0f, 1f))
             }
             blend.snapTo(0f)

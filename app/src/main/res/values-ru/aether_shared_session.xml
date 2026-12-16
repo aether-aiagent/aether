@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="aether_share_title">Общая сессия</string>
+    <string name="aether_share_chat">Чат</string>
+    <string name="aether_share_scope">Гости смогут читать и копировать недавние и новые сообщения этого чата. Проверь текст на секреты. Вложения, инструменты и настройки не передаются.</string>
+    <string name="aether_share_preview">Предпросмотр сообщений · %1$d</string>
+    <string name="aether_share_you">Ты</string>
+    <string name="aether_share_collapse">Скрыть предпросмотр · %1$d</string>
+    <string name="aether_share_empty">Пока нечего показать. Сообщения с вложениями и некоторые ответы с инструментами не передаются.</string>
+    <string name="aether_share_network">HTTPS на всех IPv4-интерфейсах (0.0.0.0:6779), не только по Wi-Fi. Используй доверенную сеть и серверный сертификат, которому доверяет устройство гостя. Не обходи предупреждения браузера.</string>
+    <string name="aether_share_address_hint">Нужен IP или адрес телефона из сертификата. Возможные адреса в сети:</string>
+    <string name="aether_share_no_address">Локальный IP не найден. Проверь сеть и разрешение на доступ к ней. Используй HTTPS и порт 6779.</string>
+    <string name="aether_share_pick">Выбрать PKCS#12 (.p12 / .pfx)</string>
+    <string name="aether_share_change">Сменить сертификат</string>
+    <string name="aether_share_cert_password">Пароль сертификата</string>
+    <string name="aether_share_guest_password">Пароль для гостей</string>
+    <string name="aether_share_password_hint">Придумай отдельный пароль для гостей: 12–128 печатных символов ASCII. Никому не передавай файл сертификата и пароль от него.</string>
+    <string name="aether_share_consent">Текст проверен. Разрешаю показывать эти и новые сообщения.</string>
+    <string name="aether_share_start">Начать показ</string>
+    <string name="aether_share_starting">Проверка сертификата и открытие порта 6779…</string>
+    <string name="aether_share_viewers">IP-адресов зрителей за 20 с: %1$d</string>
+    <string name="aether_share_login">Логин: aether\nДля входа нужен пароль для гостей. Если страница не открывается, проверь доступ к локальной сети на телефоне.</string>
+    <string name="aether_share_stop_hint">Сверни окно, чтобы продолжить переписку. Если закрыть окно, сменить чат или приложение, показ остановится. У гостей могут остаться копии сообщений.</string>
+    <string name="aether_share_live">Идёт показ · %1$d IP</string>
+    <string name="aether_share_hide">Свернуть</string>
+    <string name="aether_share_stop">Остановить</string>
+    <string name="aether_share_cert_error">Не удалось открыть сертификат. Нужен действующий серверный PKCS#12 до 512 КиБ с закрытым ключом и верным паролем.</string>
+    <string name="aether_share_network_error">Показ остановлен. Проверь доступ к локальной сети и убедись, что порт 6779 свободен.</string>
+    <string name="aether_share_preview_error">Не удалось подготовить безопасный предпросмотр. Показ отключён.</string>
+    <string name="aether_share_public_mode">Прямой доступ из интернета по IPv4</string>
+    <string name="aether_share_public_ip">Публичный IPv4-адрес</string>
+    <string name="aether_share_public_setup">На роутере перенаправьте TCP-порт 6779 на этот телефон. Импортируйте сертификат, которому доверяет браузер, с этим IP в поле SAN. Текущий чат смогут читать все, кто знает гостевой пароль. Показ длится до 30 минут.</string>
+    <string name="aether_share_public_url">Публичная ссылка · доступ извне не проверен</string>
+    <string name="aether_share_public_password_hint">Задайте уникальный случайный пароль для гостей: 20–128 печатных символов ASCII. Не используйте пароль сертификата.</string>
+    <string name="aether_share_public_cert_error">В сертификате нет этого публичного IPv4 в поле IP SAN.</string>
+    <string name="aether_share_public_timeout">Публичная сессия завершилась через 30 минут.</string>
+</resources>

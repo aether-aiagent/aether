@@ -178,10 +178,22 @@ fun FallbackEditorSheet(
                             color = MaterialTheme.colorScheme.error)
                         else if (restricted) Text(stringResource(R.string.settings_fallback_same_provider_skip), style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (privacy && provider != null) Text(runCatching { java.net.URI(
-                            if (provider.id == AetherProvider.ID) AetherProvider.pool[target.model]?.baseUrl ?: provider.baseUrl else provider.baseUrl
-                        ).host }.getOrNull() ?: uiContext.getString(R.string.ui_local_device), style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        // Mirror routedProvider's per-model destination without exposing credentials,
+                        // query parameters, or private paths. Unknown is never assumed to be local.
+                        val destination = provider?.let { route ->
+                            val address = if (route.id == AetherProvider.ID)
+                                AetherProvider.pool[target.model]?.baseUrl ?: route.baseUrl
+                            else route.baseUrl
+                            if (com.aether.app.local.LocalModelCatalog.isLocal(route.id) && address.startsWith("local://")) {
+                                uiContext.getString(R.string.ui_local_device)
+                            } else {
+                                runCatching { java.net.URI(address) }.getOrNull()?.let { uri ->
+                                    uri.host?.let { host -> if (uri.port >= 0) "$host:${uri.port}" else host }
+                                }
+                            }
+                        } ?: uiContext.getString(R.string.ui_unknown)
+                        Text(destination, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (editable) Box {
                         IconButton(onClick = { menu = true }, enabled = !saving) { Icon(Icons.Rounded.MoreVert, uiContext.getString(R.string.ui_fallback_actions, (index + 1).toString())) }
@@ -237,13 +249,13 @@ fun FallbackEditorSheet(
             }
             item { Text(stringResource(R.string.settings_fallback_policy_note),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            item { Text((if (shown.enabled) uiContext.getString(R.string.ui_only_your_selected_connection_and_the_models)
+                else if (chatMode != null && mode != FallbackMode.DEFAULT) uiContext.getString(R.string.ui_automatic_switching_is_off_for_this_chat_989)
+                else uiContext.getString(R.string.ui_no_default_chain_is_enabled_connected_account)) +
+                uiContext.getString(R.string.ui_data_retention_follows_each_provider_s_policy),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             item { TextButton(onClick = { privacy = !privacy }) { Text(if (privacy) uiContext.getString(R.string.ui_hide_privacy_routing) else uiContext.getString(R.string.ui_privacy_routing)) } }
             if (privacy) {
-                item { Text((if (shown.enabled) uiContext.getString(R.string.ui_only_your_selected_connection_and_the_models)
-                    else if (chatMode != null && mode != FallbackMode.DEFAULT) uiContext.getString(R.string.ui_automatic_switching_is_off_for_this_chat_989)
-                    else uiContext.getString(R.string.ui_no_default_chain_is_enabled_connected_account)) +
-                    uiContext.getString(R.string.ui_data_retention_follows_each_provider_s_policy),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 item {
                     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(shown.sameProviderOnly, enabled = editable && !saving, role = Role.Switch,
                         onValueChange = { update(draft.copy(sameProviderOnly = it)) }), verticalAlignment = Alignment.CenterVertically) {

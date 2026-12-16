@@ -1,80 +1,127 @@
 package com.aether.app.ui.chat.components
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material3.*
+import androidx.compose.material.icons.outlined.AccountTree
+import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.material.icons.outlined.Terminal
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aether.app.R
+import com.aether.app.ui.common.AetherMark
 
 @Composable
 internal fun DotIdentityBar(workspace: String, busy: Boolean, enabled: Boolean, onNew: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Spacer(Modifier.size(48.dp))
-        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-            com.aether.app.ui.common.AetherMark(44.dp)
-            Text("Aether", style = MaterialTheme.typography.titleMedium)
-            if (workspace.isNotBlank()) Text(workspace, style = MaterialTheme.typography.labelSmall,
-                color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (busy) LinearProgressIndicator(Modifier.width(64.dp).padding(top = 4.dp))
-        }
-        Surface(shape = CircleShape, color = scheme.surfaceContainerHigh) {
-            IconButton(onClick = onNew, enabled = enabled) {
-                Icon(Icons.Default.Add, stringResource(R.string.settings_telegram_new_chat))
-            }
+    // MainHeader already shows the project. Keep its name in the action label for TalkBack.
+    val newChat = if (workspace.isBlank()) stringResource(R.string.settings_telegram_new_chat)
+        else stringResource(R.string.landing_new_chat_in, workspace)
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        AetherMark(24.dp)
+        Text(
+            stringResource(R.string.aether_studio_wordmark),
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.titleSmall,
+            color = scheme.onSurface, fontWeight = FontWeight.SemiBold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        if (busy) CircularProgressIndicator(Modifier.size(16.dp), color = scheme.onSurfaceVariant, strokeWidth = 2.dp)
+        IconButton(onClick = onNew, enabled = enabled, modifier = Modifier.size(48.dp)) {
+            Icon(Icons.Default.Add, newChat, Modifier.size(20.dp))
         }
     }
 }
 
-/** Optional starters only fill the composer; no commands run until the user sends. */
+/** The welcome stays quiet; optional starters only fill the draft. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AetherStartPanel(modifier: Modifier, showStarters: Boolean, onPrefill: (String) -> Unit) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val ru = context.resources.configuration.locales[0].language == "ru"
+    val imeVisible = WindowInsets.isImeVisible
+    if (!showStarters || imeVisible) {
+        AetherWelcome(modifier)
+        return
+    }
     val scheme = MaterialTheme.colorScheme
-    val starters = if (ru) listOf(
-        "Разобраться в проекте" to "Изучи текущий проект и кратко объясни его структуру и важные проблемы. Пока ничего не меняй.",
-        "Проверить сервер" to "Проверь состояние выбранного сервера или рабочего окружения только командами чтения. Покажи результаты и предложи дальнейшие действия.",
-        "Создать интерфейс" to "Помоги создать интерактивный HTML-интерфейс. Сначала уточни назначение, затем покажи рабочее превью в чате."
-    ) else listOf(
-        "Explore project" to "Inspect the current project and briefly explain its structure and important issues. Do not change files yet.",
-        "Check server" to "Inspect the selected server or workspace with read-only commands. Report results and suggest next steps.",
-        "Create interface" to "Help me create an interactive HTML interface. Clarify its purpose, then show a working preview in chat."
+    val starters = listOf(
+        ChatStarter(
+            icon = Icons.Outlined.AccountTree,
+            label = stringResource(R.string.aether_starter_explore_label),
+            text = stringResource(R.string.aether_starter_explore_prompt),
+            hint = stringResource(R.string.aether_starter_explore_hint),
+        ),
+        ChatStarter(
+            icon = Icons.Outlined.Terminal,
+            label = stringResource(R.string.aether_starter_server_label),
+            text = stringResource(R.string.aether_starter_server_prompt),
+            hint = stringResource(R.string.aether_starter_server_hint),
+        ),
+        ChatStarter(
+            icon = Icons.Outlined.Code,
+            label = stringResource(R.string.aether_starter_interface_label),
+            text = stringResource(R.string.aether_starter_interface_prompt),
+            hint = stringResource(R.string.aether_starter_interface_hint),
+        ),
     )
-    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        if (showStarters) Column(
-            Modifier.widthIn(max = 420.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(if (ru) "С чего начнём?" else "What shall we work on?",
-                style = MaterialTheme.typography.titleLarge, color = scheme.onSurface)
-            Spacer(Modifier.height(8.dp))
-            starters.forEach { (label, prompt) ->
-                Surface(onClick = { onPrefill(prompt) }, shape = RoundedCornerShape(22.dp),
-                    color = scheme.surfaceContainerHigh, contentColor = scheme.onSurface,
-                    modifier = Modifier.fillMaxWidth()) {
-                    Row(Modifier.padding(horizontal = 16.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                        Icon(Icons.Default.Add, null, Modifier.size(18.dp), tint = scheme.onSurfaceVariant)
-                    }
+    var examplesOpen by remember { mutableStateOf(false) }
+    Column(
+        modifier.fillMaxWidth().padding(horizontal = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        AetherWelcome(Modifier.weight(1f))
+        // The previous always-open cards now live in a single optional action near the composer.
+        Box {
+            TextButton(onClick = { examplesOpen = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+                Icon(Icons.Outlined.Lightbulb, contentDescription = null, modifier = Modifier.size(16.dp),
+                    tint = scheme.onSurfaceVariant)
+                Spacer(Modifier.width(7.dp))
+                Text(stringResource(R.string.aether_home_examples), color = scheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelLarge)
+            }
+            DropdownMenu(
+                expanded = examplesOpen,
+                onDismissRequest = { examplesOpen = false },
+                modifier = Modifier.widthIn(max = 310.dp),
+            ) {
+                starters.forEach { starter ->
+                    DropdownMenuItem(
+                        text = {
+                            Column {
+                                Text(starter.label, style = MaterialTheme.typography.labelLarge)
+                                starter.hint?.let {
+                                    Text(it, style = MaterialTheme.typography.bodySmall,
+                                        color = scheme.onSurfaceVariant)
+                                }
+                            }
+                        },
+                        leadingIcon = { Icon(starter.icon, contentDescription = null, modifier = Modifier.size(20.dp)) },
+                        onClick = {
+                            examplesOpen = false
+                            onPrefill(starter.text)
+                        },
+                    )
                 }
             }
         }

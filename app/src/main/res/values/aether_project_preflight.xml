@@ -1,0 +1,11 @@
+<resources>
+    <string name="aether_preflight_title">Project preflight</string>
+    <string name="aether_preflight_scope">Checks known paths only. No files are opened and no tests are run.</string>
+    <string name="aether_preflight_local_only">Available for file-backed local projects.</string>
+    <string name="aether_preflight_loading">Checking paths…</string>
+    <string name="aether_preflight_scan">Check project</string>
+    <string name="aether_preflight_error">Could not check all candidate paths. Try again.</string>
+    <string name="aether_preflight_manifests">Build manifests: %1$d</string>
+    <string name="aether_preflight_tests">Test folders: %1$d</string>
+    <string name="aether_preflight_instructions">Instruction paths: %1$d</string>
+</resources>

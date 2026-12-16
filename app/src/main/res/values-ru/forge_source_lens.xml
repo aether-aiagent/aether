@@ -1,0 +1,5 @@
+<resources>
+    <string name="source_lens_whole_term">Целый термин</string>
+    <string name="source_lens_extension">Расширение файла (необязательно)</string>
+    <string name="source_lens_extension_invalid">Укажите одно расширение, например kt или .kt.</string>
+</resources>

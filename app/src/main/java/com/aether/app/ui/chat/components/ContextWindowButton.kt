@@ -44,7 +44,7 @@ internal class ContextRing(
 )
 
 @Composable
-private fun contextLimit(state: ChatUiState): Int {
+internal fun contextLimit(state: ChatUiState): Int {
     // Local runs can use a smaller device-configured window than the global setting.
     val localRun = state.activeProvider?.let { provider ->
         com.aether.app.local.LocalModelCatalog.isLocal(provider.id) &&

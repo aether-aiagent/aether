@@ -1,0 +1,10 @@
+<resources>
+    <string name="handoff_title">Перенос задачи</string>
+    <string name="handoff_note">Только введённый текст, без истории, файлов и настроек. Файл не шифруется: уберите секреты. Импорт заменяет только этот временный черновик после подтверждения. Ничего не запускается. При закрытии черновик очищается.</string>
+    <string name="handoff_project">Название проекта</string>
+    <string name="handoff_task">Задача и следующий шаг</string>
+    <string name="handoff_preview">Проверьте текст из файла</string>
+    <string name="handoff_apply">Заменить черновик</string>
+    <string name="handoff_saved">Сохранено в текстовый файл.</string>
+    <string name="handoff_error">Проверьте доступ, оба поля и возможные секреты. Для импорта нужен текст AETHER-HANDOFF/1 до 16 КиБ.</string>
+</resources>

@@ -1,0 +1,13 @@
+<resources>
+    <string name="bench_handoff_templates">Добавить шаблон в черновик</string>
+    <string name="bench_handoff_count">%1$d / %2$d символов</string>
+    <string name="bench_handoff_progress">Ход проекта</string>
+    <string name="bench_handoff_bug">Разбор ошибки</string>
+    <string name="bench_handoff_goal">Цель</string>
+    <string name="bench_handoff_done">Что сделано</string>
+    <string name="bench_handoff_evidence">Проверки и результаты</string>
+    <string name="bench_handoff_next">Следующий шаг</string>
+    <string name="bench_handoff_symptom">Фактическое поведение</string>
+    <string name="bench_handoff_expected">Ожидаемое поведение</string>
+    <string name="bench_handoff_checked">Что уже проверено</string>
+</resources>

@@ -16,6 +16,9 @@ import com.aether.app.AppContainer
 import com.aether.app.agent.MemoryNotes
 import com.aether.app.ui.common.AppHeader
 import com.aether.app.workspace.ProjectMemory
+import com.aether.app.workspace.DecisionJournal
+import com.aether.app.workspace.FileFs
+import com.aether.app.workspace.SshFs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -36,6 +39,10 @@ fun ProjectMemoryScreen(container: AppContainer, projectId: String, onBack: () -
     var error by remember { mutableStateOf<String?>(null) }
     var discardFor by rememberSaveable { mutableStateOf<String?>(null) }
     var saved by remember { mutableStateOf(false) }
+    var decision by rememberSaveable(projectId) { mutableStateOf("") }
+    var reason by rememberSaveable(projectId) { mutableStateOf("") }
+    var journal by remember(projectId) { mutableStateOf<String?>(null) }
+    var journalError by remember(projectId) { mutableStateOf(false) }
     val dirty = loaded && draft != baseline
     val scope = rememberCoroutineScope()
 
@@ -52,10 +59,11 @@ fun ProjectMemoryScreen(container: AppContainer, projectId: String, onBack: () -
         }
     }
     LaunchedEffect(project?.id) { if (project != null && !loaded) load() }
-    fun leave() { if (!busy) { if (dirty) discardFor = "back" else onBack() } }
+    fun leave() { if (!busy) { if (dirty || decision.isNotBlank() || reason.isNotBlank()) discardFor = "back" else onBack() } }
     BackHandler { leave() }
 
-    val ssh = remember(project) { project?.let { runCatching { container.workspace.fsFor(it) }.getOrNull() as? com.aether.app.workspace.SshFs } }
+    val workspace = remember(project) { project?.let { runCatching { container.workspace.fsFor(it) }.getOrNull() } }
+    val ssh = workspace as? SshFs
     com.aether.app.ui.settings.SettingsExpressiveTheme {
     Scaffold(topBar = {
         Column {
@@ -68,6 +76,8 @@ fun ProjectMemoryScreen(container: AppContainer, projectId: String, onBack: () -
             Text(uiContext.getString(R.string.ui_notes_shared_by_chats_in_this_project), style = MaterialTheme.typography.bodyMedium)
             if (project == null) Text(uiContext.getString(R.string.ui_this_project_is_no_longer_available))
             else {
+                ProjectPreflightCard(workspace)
+                ProjectNotebookPanel(project.id)
                 if (busy) AppLinearProgressIndicator(Modifier.fillMaxWidth())
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
                 if (loaded) {
@@ -105,6 +115,70 @@ fun ProjectMemoryScreen(container: AppContainer, projectId: String, onBack: () -
                 }
                 TextButton(onClick = { if (dirty) discardFor = "reload" else load() }, enabled = !busy,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(if (loaded) uiContext.getString(R.string.ui_reload_latest_notes) else uiContext.getString(R.string.ui_retry)) }
+                HorizontalDivider()
+                Text(uiContext.getString(R.string.adr_title), style = MaterialTheme.typography.titleMedium)
+                if (workspace is FileFs) {
+                    Text(uiContext.getString(R.string.adr_info), style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(onClick = {
+                        val captured = project
+                        busy = true
+                        scope.launch {
+                            try {
+                                journal = withContext(Dispatchers.IO) {
+                                    val fs = container.workspace.fsFor(captured)
+                                    DecisionJournal.read(fs)
+                                }
+                                journalError = false
+                            } catch (e: CancellationException) { throw e }
+                            catch (_: Exception) { journalError = true }
+                            finally { busy = false }
+                            }
+                        }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                            Text(uiContext.getString(if (journal == null) R.string.adr_open else R.string.adr_refresh))
+                        }
+                        if (journalError) Text(uiContext.getString(R.string.adr_error), color = MaterialTheme.colorScheme.error)
+                        journal?.let { expected ->
+                            OutlinedTextField(decision, { if (it.length <= 160) decision = it },
+                                label = { Text(uiContext.getString(R.string.adr_decision)) }, singleLine = true,
+                                enabled = !busy, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(reason, { if (it.length <= 2000) reason = it },
+                                label = { Text(uiContext.getString(R.string.adr_reason)) }, maxLines = 6,
+                                enabled = !busy, modifier = Modifier.fillMaxWidth())
+                            Button(onClick = {
+                                val captured = project
+                                val title = decision
+                                val why = reason
+                                busy = true
+                                scope.launch {
+                                    try {
+                                        val updated = withContext(Dispatchers.IO) {
+                                            val fs = container.workspace.fsFor(captured)
+                                            val next = DecisionJournal.append(expected, title, why)
+                                            container.runManager.withIdleWorkspace(fs,
+                                                busyMessage = uiContext.getString(R.string.ui_a_task_is_working_in_this_project)) {
+                                                DecisionJournal.save(fs, expected, next)
+                                            }
+                                            next
+                                        }
+                                        journal = updated; decision = ""; reason = ""; journalError = false
+                                    } catch (e: CancellationException) { throw e }
+                                    catch (_: Exception) { journalError = true }
+                                    finally { busy = false }
+                                }
+                            }, enabled = !busy && decision.isNotBlank() && reason.isNotBlank(),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                                Text(uiContext.getString(R.string.adr_add))
+                            }
+                            if (expected.isNotEmpty()) androidx.compose.foundation.text.selection.SelectionContainer {
+                                Text(expected, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                } else {
+                    Text(uiContext.getString(R.string.adr_unsupported), style = MaterialTheme.typography.bodySmall)
+                }
+                HorizontalDivider()
+                KnowledgeExportPanel(projectId, baseline.takeIf { loaded && error == null },
+                    journal.takeIf { workspace is FileFs && !journalError }, busy) { busy = it }
             }
         }
     }

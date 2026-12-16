@@ -1,0 +1,5 @@
+<resources>
+    <string name="source_lens_whole_term">Whole term</string>
+    <string name="source_lens_extension">File extension (optional)</string>
+    <string name="source_lens_extension_invalid">Enter one extension, such as kt or .kt.</string>
+</resources>

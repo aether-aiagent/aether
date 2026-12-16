@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_voice_speaking">Говорит</string>
+    <string name="live_voice_paused">Пауза</string>
+    <string name="live_voice_stop_short">Прервать</string>
+    <string name="live_voice_end_short">Завершить</string>
+    <string name="live_voice_mic_short">Микрофон</string>
+</resources>

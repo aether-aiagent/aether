@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="aether_starter_title">С чего начнём?</string>
+    <string name="aether_starter_explore_label">Разобраться в проекте</string>
+    <string name="aether_starter_explore_prompt">Изучи текущий проект и кратко объясни его структуру и важные проблемы. Пока ничего не меняй.</string>
+    <string name="aether_starter_server_label">Проверить сервер</string>
+    <string name="aether_starter_server_prompt">Проверь состояние выбранного сервера или рабочего окружения только командами чтения. Покажи результаты и предложи дальнейшие действия.</string>
+    <string name="aether_starter_interface_label">Создать интерфейс</string>
+    <string name="aether_starter_interface_prompt">Помоги создать интерактивный HTML-интерфейс. Сначала уточни назначение, затем покажи рабочее превью в чате.</string>
+    <string name="aether_studio_wordmark">Aether Studio</string>
+    <string name="aether_studio_intro">Черновик можно изменить перед отправкой.</string>
+    <string name="aether_starter_explore_hint">Понять структуру проекта до правок.</string>
+    <string name="aether_starter_server_hint">Узнать состояние без изменений.</string>
+    <string name="aether_starter_interface_hint">Набросать идею и посмотреть превью в чате.</string>
+    <string name="aether_starter_prefill">Вставить черновик</string>
+    <string name="aether_starter_send">Отправить запрос сразу</string>
+</resources>

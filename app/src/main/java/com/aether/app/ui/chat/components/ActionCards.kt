@@ -265,6 +265,26 @@ internal fun PlanApprovalCard(
             }
         },
     ) {
+        val hints = remember(plan) { planPrecheck(plan) }
+        val notes = buildList<String> {
+            if (hints.blank) add(uiContext.getString(R.string.plan_hint_blank))
+            if (hints.mentions.isNotEmpty()) add(uiContext.getString(R.string.plan_hint_words,
+                hints.mentions.joinToString { (line, word) -> "$line: «$word»" }))
+            if (hints.empty.isNotEmpty()) add(uiContext.getString(R.string.plan_hint_empty, hints.empty.joinToString()))
+            if (hints.repeated.isNotEmpty()) add(uiContext.getString(R.string.plan_hint_repeat,
+                hints.repeated.joinToString { (line, first) -> "$line = $first" }))
+            if (hints.long.isNotEmpty()) add(uiContext.getString(R.string.plan_hint_long, hints.long.joinToString()))
+            if (hints.partial) add(uiContext.getString(R.string.plan_hint_partial))
+        }
+        if (notes.isNotEmpty()) {
+            Surface(color = MaterialTheme.colorScheme.tertiaryContainer,
+                shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(uiContext.getString(R.string.plan_hint_title), style = MaterialTheme.typography.labelLarge)
+                    Text(notes.joinToString("\n"), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
         if (longPlan && !expanded) {
             Text(plan.take(2_000), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

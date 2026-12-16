@@ -1,0 +1,4 @@
+<resources>
+    <string name="local_engine_unavailable_title">Local inference unavailable</string>
+    <string name="local_engine_unavailable_body">This build cannot load the local engine. You can manage GGUF files, but running models, converting Safetensors and benchmarking require a compatible build with native libraries.</string>
+</resources>

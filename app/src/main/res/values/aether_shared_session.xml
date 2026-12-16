@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="aether_share_title">Shared session</string>
+    <string name="aether_share_chat">Chat</string>
+    <string name="aether_share_scope">Guests can read and copy recent text from this chat and new messages while sharing. Check for secrets. Attachments, tools and settings stay private.</string>
+    <string name="aether_share_preview">Preview messages · %1$d</string>
+    <string name="aether_share_you">You</string>
+    <string name="aether_share_collapse">Hide preview · %1$d</string>
+    <string name="aether_share_empty">No eligible text yet. Messages with attachments and some assisted replies are omitted.</string>
+    <string name="aether_share_network">HTTPS on all IPv4 interfaces (0.0.0.0:6779), not just Wi-Fi. Only use a trusted network. Use a server certificate already trusted by the guest device. Never bypass browser warnings.</string>
+    <string name="aether_share_address_hint">Use the phone IP or hostname listed on your certificate. Possible local addresses:</string>
+    <string name="aether_share_no_address">No private IP found. Check the network and local access permission. Use HTTPS on port 6779.</string>
+    <string name="aether_share_pick">Choose PKCS#12 (.p12 / .pfx)</string>
+    <string name="aether_share_change">Change certificate</string>
+    <string name="aether_share_cert_password">Certificate password</string>
+    <string name="aether_share_guest_password">Guest password</string>
+    <string name="aether_share_password_hint">Use a separate, unique guest password: 12–128 printable ASCII characters. Never give guests the certificate or its password.</string>
+    <string name="aether_share_consent">I checked the preview and want to share these and new messages.</string>
+    <string name="aether_share_start">Start sharing</string>
+    <string name="aether_share_starting">Checking the certificate and opening port 6779…</string>
+    <string name="aether_share_viewers">Viewer IPs in the last 20 s: %1$d</string>
+    <string name="aether_share_login">Username: aether\nUse the guest password. If the page is unreachable, check local network access on the phone.</string>
+    <string name="aether_share_stop_hint">Minimize to chat while sharing. Closing this window, leaving this chat or switching apps ends sharing. Guests can keep copies already received.</string>
+    <string name="aether_share_live">Sharing · %1$d IPs</string>
+    <string name="aether_share_hide">Minimize</string>
+    <string name="aether_share_stop">Stop</string>
+    <string name="aether_share_cert_error">Cannot open this certificate. Select a valid PKCS#12 server identity up to 512 KiB with a private key and the correct password.</string>
+    <string name="aether_share_network_error">Sharing stopped. Check local network access and whether port 6779 is free.</string>
+    <string name="aether_share_preview_error">Cannot prepare a safe preview. Sharing is off.</string>
+    <string name="aether_share_public_mode">Direct internet access by IPv4</string>
+    <string name="aether_share_public_ip">Public IPv4 address</string>
+    <string name="aether_share_public_setup">Forward TCP 6779 on your router to this phone. Import a browser-trusted certificate whose IP SAN matches the public address. This shares the current chat with anyone who knows the guest password for up to 30 minutes.</string>
+    <string name="aether_share_public_url">Public link · external access not checked</string>
+    <string name="aether_share_public_password_hint">Use a unique random guest password: 20–128 printable ASCII characters. Do not reuse the certificate password.</string>
+    <string name="aether_share_public_cert_error">The certificate does not list this public IPv4 address as an IP SAN.</string>
+    <string name="aether_share_public_timeout">The 30-minute public session has ended.</string>
+</resources>

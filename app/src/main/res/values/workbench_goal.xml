@@ -1,0 +1,9 @@
+<resources>
+    <string name="workbench_goal_summary">Goal check summary</string>
+    <string name="workbench_goal_no_criteria">No criteria recorded.</string>
+    <string name="workbench_goal_criteria">Marked done by the goal checker: %1$d of %2$d criteria</string>
+    <string name="workbench_goal_checks">Saved checks: %1$d · Marked reached: %2$d · Blocked: %3$d · Failed: %4$d</string>
+    <string name="workbench_goal_report_note">These are recorded goal-check results, not independent verification or evidence that tests passed.</string>
+    <string name="workbench_goal_copy">Copy counts</string>
+    <string name="workbench_goal_copied">Counts copied</string>
+</resources>

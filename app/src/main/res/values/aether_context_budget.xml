@@ -1,0 +1,5 @@
+<resources>
+    <string name="aether_context_excess">%1$s over limit</string>
+    <string name="aether_context_scope">The window includes messages, system instructions, tool definitions and overhead. Space left is not a reply limit. Session totals below add up all requests.</string>
+    <string name="aether_context_tight">Little space left. Shorten the next message or start a new conversation with a summary.</string>
+</resources>

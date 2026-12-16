@@ -80,7 +80,6 @@ internal fun EmptyState(
     onAddProvider: () -> Unit,
     chatOnly: Boolean = false,
     agent: com.aether.app.data.ChatAgentProfile? = null,
-    agentSetup: (@Composable () -> Unit)? = null,
     /** Fill the chat list's viewport (fillParentMaxHeight) so content can center. */
     modifier: Modifier = Modifier,
     /** Chat starters that need the user's words go to the composer instead of sending. */
@@ -89,7 +88,7 @@ internal fun EmptyState(
     startersVisible: Boolean = true,
 ) {
     if (hasProvider) {
-        ChatEmptyState(agent, agentSetup, startersVisible, onSend = onSuggestion, onPrefill = onStarter,
+        ChatEmptyState(agent, startersVisible, onSend = onSuggestion, onPrefill = onStarter,
             modifier = modifier)
         return
     }

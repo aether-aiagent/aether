@@ -1,5 +1,7 @@
 <div align="center">
 
+[Aether Studio 3.3: обновления и сборка в Termux →](AETHER-STUDIO-3.3-RU.md)
+
 <img src=".github/assets/icon.svg" alt="Aether logo" width="128">
 
 # Aether

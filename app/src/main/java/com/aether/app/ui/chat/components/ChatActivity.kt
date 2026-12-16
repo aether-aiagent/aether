@@ -52,6 +52,7 @@ import com.aether.app.core.ToolCallData
 import com.aether.app.ui.common.IconButton
 import com.aether.app.data.RumbleCue
 import com.aether.app.ui.common.TextButton
+import com.aether.app.ui.theme.LocalLiteEffects
 
 /** One chronological disclosure for a Chat turn; the final answer stays outside. */
 @Composable
@@ -60,6 +61,7 @@ internal fun ChatActivity(
     live: Boolean = false,
     streamingThinking: String = "",
     writing: Boolean = false,
+    showReasoning: Boolean = true,
     runningCalls: List<ToolCallData> = emptyList(),
     streamId: String = "live",
     streamingCommentary: String = "",
@@ -71,24 +73,33 @@ internal fun ChatActivity(
     onOpenUrl: (String) -> Unit = {},
     onStep: (RumbleCue) -> Unit = {},
 ) {
-    val entries = remember(messages, runningCalls, streamingThinking, streamId, streamingCommentary) {
-        ChatActivityPresentation.timeline(messages, runningCalls, streamingThinking, streamId, streamingCommentary)
+    val entries = remember(messages, runningCalls, streamingThinking, streamId, streamingCommentary, showReasoning) {
+        ChatActivityPresentation.timeline(
+            messages, runningCalls, streamingThinking, streamId, streamingCommentary, includeReasoning = showReasoning,
+        )
     }
-    if (!live && entries.isEmpty()) return
+    if (entries.isEmpty() && (!live || (!showReasoning && writing))) return
     val thoughtChunks = remember { mutableMapOf<String, com.aether.app.core.ReasoningTextChunks.Stream>() }
     val active = remember(messages, runningCalls) { ChatActivityPresentation.activeCall(messages, runningCalls) }
     val research = remember(messages) { ChatActivityPresentation.researchProgress(messages) }
+    val receipts = remember(entries) {
+        // The timeline has already deduplicated call IDs and excluded internal handoffs.
+        mobileToolReceipts(entries.asSequence().filterIsInstance<ChatActivityPresentation.Entry.Tool>()
+            .map { it.result?.isError })
+    }
     val lastTool = remember(entries) {
         entries.filterIsInstance<ChatActivityPresentation.Entry.Tool>().lastOrNull()
     }
-    // Tool updates are two-second notices; resumed thinking does not shorten them.
+    // Only completed tools time out. An active tool remains visible until it stops.
     val phaseKey = active?.let { "${it.id}:running" }
         ?: lastTool?.takeIf { it.result != null }?.let { "${it.call.id}:finished" }
     var showToolPhase by remember(phaseKey) { mutableStateOf(phaseKey != null) }
     LaunchedEffect(phaseKey, live) {
         showToolPhase = live && phaseKey != null
-        if (showToolPhase) kotlinx.coroutines.delay(2_000)
-        showToolPhase = false
+        if (showToolPhase && active == null) {
+            kotlinx.coroutines.delay(2_000)
+            showToolPhase = false
+        }
     }
     val completedPhase = showToolPhase && active == null && lastTool?.result != null
     val seconds = messages.sumOf { it.thinkingMs }.coerceAtLeast(0) / 1000
@@ -96,7 +107,8 @@ internal fun ChatActivity(
         live && showToolPhase && active != null -> activityLabel(active.name, true)
         live && completedPhase -> if (lastTool!!.result?.isError == true) stringResource(R.string.chat_tool_failed) else activityLabel(lastTool.call.name, false)
         live && writing -> stringResource(R.string.chat_writing_reply)
-        live -> stringResource(R.string.chat_thinking)
+        live -> stringResource(if (showReasoning) R.string.chat_thinking else R.string.chat_working)
+        !showReasoning -> stringResource(R.string.ui_work_summary)
         seconds > 0 && !showThinkingMetrics -> stringResource(R.string.chat_thought_duration,
             com.aether.app.ui.common.formatDuration(seconds * 1000))
         else -> stringResource(R.string.chat_thought)
@@ -121,6 +133,7 @@ internal fun ChatActivity(
         streamingThinking.isNotEmpty() || thinkingTiming?.startedAt != null
     // The brand intro plays for a turn that has just started, and for one still waiting on
     // the model when it comes back into view, but not for a turn already under way.
+    val liteEffects = LocalLiteEffects.current
     var introDone by rememberSaveable(turnStartedAt != null) {
         mutableStateOf(!(live && turnStartedAt != null &&
             (!modelStarted || com.aether.app.agent.ThinkingTiming.now() - turnStartedAt < 1_500) &&
@@ -129,13 +142,14 @@ internal fun ChatActivity(
     }
     Column(Modifier.fillMaxWidth()) {
     // The intro ends on the same glyph in the same spot, so a short crossfade is all the handoff needs.
-    AnimatedContent(introDone || !live, transitionSpec = {
-        fadeIn(tween(160)) togetherWith fadeOut(tween(120))
+    AnimatedContent(introDone || !live || liteEffects, transitionSpec = {
+        fadeIn(tween(if (liteEffects) 0 else 160)) togetherWith fadeOut(tween(if (liteEffects) 0 else 120))
     }, label = "Chat turn intro") { showActivity ->
     if (!showActivity) ChatTurnIntro(started = modelStarted || !live, onFinished = { introDone = true }) else
     ChatActivityRow(title, if (live && showToolPhase) (active ?: lastTool?.call?.takeIf { completedPhase })?.name else null, live, entries.isNotEmpty(), followLatest = live, autoExpand = autoExpand,
         writing = live && writing && active == null,
         progress = research,
+        receipts = receipts,
         trailing = if (showThinkingMetrics) ({ ChatThinkingMetrics(messages, streamingThinking, thinkingTiming, reasoningTokens, live,
             turnStartedAt = turnStartedAt, streamId = streamId) }) else null) {
         entries.forEach { entry ->
@@ -167,7 +181,7 @@ internal fun ChatActivity(
     }
     }
     // While the answer is being written the chips sit under it instead (see ChatScreen).
-    if (live && introDone && !writing) {
+    if (live && (introDone || liteEffects) && !writing) {
         val sources = remember(messages) { ChatActivityPresentation.sources(messages) }
         LiveSourceChips(sources, messages.firstNotNullOfOrNull { it.turnId }, onOpenUrl)
     }
@@ -267,6 +281,7 @@ private fun ChatActivityRow(
     /** The answer is streaming: the working log steps aside so the reply has the focus. */
     writing: Boolean = false,
     progress: ChatActivityPresentation.ResearchProgress? = null,
+    receipts: MobileToolReceipts? = null,
     trailing: (@Composable () -> Unit)? = null,
     compactPreview: Boolean = false,
     inlineDetails: (@Composable () -> Unit)? = null,
@@ -361,7 +376,7 @@ private fun ChatActivityRow(
     val scheme = MaterialTheme.colorScheme
     val detailHeight = (LocalConfiguration.current.screenHeightDp * .5f).dp.coerceIn(220.dp, 420.dp)
     val context = androidx.compose.ui.platform.LocalContext.current
-    val motion = remember(context) { android.provider.Settings.Global.getFloat(context.contentResolver,
+    val motion = !LocalLiteEffects.current && remember(context) { android.provider.Settings.Global.getFloat(context.contentResolver,
         android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f }
     // A card the reader opens scrolls itself into view, through any card it sits in,
     // once its expand animation settles. Auto-opened live logs leave scrolling alone.
@@ -384,7 +399,14 @@ private fun ChatActivityRow(
         val header: @Composable () -> Unit = {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ChatActivityGlyph(tool, live, motion)
+                    Surface(
+                        modifier = Modifier.size(32.dp),
+                        shape = RoundedCornerShape(11.dp),
+                        color = if (live) scheme.secondaryContainer.copy(alpha = .55f) else scheme.surfaceContainerHigh,
+                        border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = .65f)),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) { ChatActivityGlyph(tool, live, motion) }
+                    }
                     AnimatedContent(title, transitionSpec = {
                         (fadeIn(tween(if (motion) 180 else 0)) + slideInVertically { if (motion) it / 3 else 0 }) togetherWith
                             fadeOut(tween(if (motion) 100 else 0))
@@ -395,19 +417,34 @@ private fun ChatActivityRow(
                 trailing?.invoke()
             }
         }
-        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 40.dp) {
+        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 48.dp) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             if (expandable) TextButton(onClick = { pauseParent(); detailScroll?.pause(); expanded = !expanded; revealOnOpen = expanded }, modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 4.dp)) { header() }
+                shape = RoundedCornerShape(16.dp), contentPadding = PaddingValues(horizontal = 6.dp)) { header() }
             else Box(Modifier.weight(1f).heightIn(min = 36.dp).padding(horizontal = 4.dp), contentAlignment = Alignment.CenterStart) { header() }
             if (expanded && inlineDetails == null) IconButton(onClick = { pauseParent(); detailScroll?.pause(); following = false; readerOpen = true }) {
                 Icon(Icons.Outlined.OpenInFull, stringResource(R.string.chat_activity_full_view), Modifier.size(18.dp))
             }
             }
         }
+        receipts?.let {
+            val caption = if (it.failed == 0) {
+                stringResource(R.string.mobile_tool_receipts, it.received, it.total)
+            } else {
+                stringResource(R.string.mobile_tool_receipts_failed, it.received, it.total, it.failed)
+            }
+            Surface(
+                modifier = Modifier.padding(start = 6.dp, top = 2.dp, bottom = 4.dp),
+                shape = RoundedCornerShape(12.dp),
+                color = scheme.surfaceContainerHigh,
+            ) {
+                Text(caption, Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.labelSmall, color = scheme.onSurface)
+            }
+        }
         AnimatedVisibility(expanded && expandable,
-            enter = fadeIn(tween(120)) + expandVertically(com.aether.app.ui.theme.expressiveSpatialSpec()),
-            exit = fadeOut(tween(100)) + shrinkVertically(com.aether.app.ui.theme.expressiveSpatialSpec())) {
+            enter = if (motion) fadeIn(tween(120)) + expandVertically(com.aether.app.ui.theme.expressiveSpatialSpec()) else EnterTransition.None,
+            exit = if (motion) fadeOut(tween(100)) + shrinkVertically(com.aether.app.ui.theme.expressiveSpatialSpec()) else ExitTransition.None) {
             CompositionLocalProvider(LocalActivityInteraction provides { following = false; userDragged = true }, LocalActivityDepth provides depth + 1) {
                 Surface(shape = RoundedCornerShape(if (inline) 16.dp else 20.dp), color = scheme.surfaceContainerLow,
                     border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = .45f))) {

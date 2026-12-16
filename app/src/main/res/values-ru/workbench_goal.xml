@@ -1,0 +1,9 @@
+<resources>
+    <string name="workbench_goal_summary">Сводка проверок цели</string>
+    <string name="workbench_goal_no_criteria">Критерии ещё не записаны.</string>
+    <string name="workbench_goal_criteria">Проверка цели отметила выполненными %1$d из %2$d критериев</string>
+    <string name="workbench_goal_checks">Сохранено проверок: %1$d · Цель отмечена достигнутой: %2$d · Заблокировано: %3$d · Ошибок: %4$d</string>
+    <string name="workbench_goal_report_note">Это записанные результаты проверки цели, а не независимое подтверждение или доказательство прохождения тестов.</string>
+    <string name="workbench_goal_copy">Скопировать числа</string>
+    <string name="workbench_goal_copied">Числа скопированы</string>
+</resources>

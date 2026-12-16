@@ -1,0 +1,10 @@
+<resources>
+    <string name="aether_hub_all_tools">Все инструменты</string>
+    <string name="aether_hub_pinned_tools">Закреплённые (%1$d)</string>
+    <string name="aether_hub_no_pins">Нажмите и удерживайте инструмент, чтобы закрепить его в начале списка.</string>
+    <string name="aether_hub_pin">Закрепить: %1$s</string>
+    <string name="aether_hub_unpin">Открепить: %1$s</string>
+    <string name="aether_hub_pin_hint">Нажмите и удерживайте инструмент, чтобы закрепить его в начале списка или открепить.</string>
+    <string name="aether_hub_space">Пространство</string>
+    <string name="aether_hub_agents">Агенты</string>
+</resources>

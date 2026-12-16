@@ -53,6 +53,10 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.RadioButton
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.CircularProgressIndicator
 import com.aether.app.ui.common.ExpressiveDropdownMenu as DropdownMenu
 import com.aether.app.ui.common.ExpressiveDropdownMenuItem as DropdownMenuItem
@@ -164,6 +168,10 @@ fun FilesScreen(
     var refreshTick by remember { mutableIntStateOf(0) }
     var filter by remember { mutableStateOf("") }
     var filterActive by remember { mutableStateOf(false) }
+    var folderOrder by remember(sessionId, projectId, workspaceKey) { mutableStateOf(FolderOrder.NAME) }
+    var folderKind by remember(sessionId, projectId, workspaceKey, currentPath) { mutableStateOf(FolderKind.ALL) }
+    var recent by remember(sessionId, projectId, workspaceKey, currentPath) { mutableStateOf(false) }
+    var displayDialog by remember(sessionId, projectId, workspaceKey, currentPath) { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var entries by remember { mutableStateOf<List<FileRow>>(emptyList()) }
@@ -174,7 +182,18 @@ fun FilesScreen(
     var batchAction by remember(sessionId, projectId, workspaceKey) { mutableStateOf<String?>(null) }
     var batchTargets by remember(sessionId, projectId, workspaceKey) { mutableStateOf<List<FsNode>>(emptyList()) }
     var batchErrors by remember { mutableStateOf<List<String>>(emptyList()) }
-    val visibleEntries = if (filter.isBlank()) entries else entries.filter { it.name.contains(filter, ignoreCase = true) }
+    // Sort only the current snapshot; no repeated SAF or SSH metadata calls.
+    val orderedEntries = remember(entries, folderOrder, recent) {
+        if (recent) entries.sortedWith(recentOrder<FileRow> { it.modifiedMillis })
+        else if (folderOrder == FolderOrder.NAME) entries
+        else entries.sortedWith(folderOrder.comparator<FileRow>({ it.name }, { it.isDirectory }))
+    }
+    val visibleEntries = remember(orderedEntries, filter, folderKind) {
+        orderedEntries.filter { row ->
+            folderKind.accepts(row.isDirectory, row.isFile) &&
+                (filter.isBlank() || row.name.contains(filter, ignoreCase = true))
+        }
+    }
     val selectedNodes = entries.filter { it.relPath in selectedPaths }.map { it.node }
     fun toggleSelection(node: FsNode) {
         if (batchBusy) return
@@ -221,6 +240,7 @@ fun FilesScreen(
         lastWorkspaceKey = key
     }
 
+    var listedRoot by remember(fs, currentPath) { mutableStateOf(false) }
     LaunchedEffect(fs, currentPath, refreshTick) {
         val f = fs ?: return@LaunchedEffect
         loading = true
@@ -235,6 +255,7 @@ fun FilesScreen(
             }.sortedWith(compareBy({ !it.isDirectory }, { it.name.lowercase() }))
         }
         selectedPaths = selectedPaths.intersect(entries.map { it.relPath }.toSet())
+        listedRoot = currentPath == "." && loadError == null
         loading = false
     }
 
@@ -370,7 +391,11 @@ fun FilesScreen(
                             DropdownMenu(expanded = headerMenuOpen, onDismissRequest = { headerMenuOpen = false }) {
                                 DropdownMenuItem(text = { Text(uiContext.getString(R.string.ui_quick_open)) }, onClick = { headerMenuOpen = false; workspaceTools = WorkspaceToolMode.FILES })
                                 DropdownMenuItem(text = { Text(uiContext.getString(R.string.ui_command_palette)) }, onClick = { headerMenuOpen = false; workspaceTools = WorkspaceToolMode.COMMANDS })
-                                DropdownMenuItem(text = { Text(uiContext.getString(R.string.ui_filter_current_folder)) }, onClick = { headerMenuOpen = false; filterActive = !filterActive })
+                                DropdownMenuItem(text = { Text(uiContext.getString(R.string.ui_filter_current_folder)) }, onClick = { headerMenuOpen = false; filterActive = !filterActive; if (!filterActive) filter = "" })
+                                DropdownMenuItem(
+                                    text = { Text(uiContext.getString(R.string.folder_display_title)) },
+                                    onClick = { headerMenuOpen = false; displayDialog = true },
+                                )
                                 HorizontalDivider()
                                 DropdownMenuItem(
                                     text = { Text(uiContext.getString(R.string.ui_github_commit_push)) },
@@ -495,6 +520,22 @@ fun FilesScreen(
                     Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
             }
 
+            if (folderOrder != FolderOrder.NAME || folderKind != FolderKind.ALL) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (recent) uiContext.getString(R.string.folder_recent_files)
+                        else uiContext.getString(folderKind.label()) + " · " + uiContext.getString(folderOrder.label()),
+                        modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge,
+                        color = scheme.onSurfaceVariant,
+                    )
+                    TextButton(enabled = !selecting && !batchBusy, onClick = {
+                        recent = false
+                        folderKind = FolderKind.ALL
+                        folderOrder = FolderOrder.NAME
+                    }) { Text(uiContext.getString(R.string.folder_display_reset)) }
+                }
+            }
+
             if (importing) AppLinearProgressIndicator(Modifier.fillMaxWidth())
 
             loadError?.let { err ->
@@ -512,6 +553,11 @@ fun FilesScreen(
                 }
             } else {
                 val visible = visibleEntries
+                val hints = if (listedRoot && !loading && loadError == null && !selecting &&
+                    !filterActive && folderKind == FolderKind.ALL && filter.isBlank()
+                ) {
+                    remember(visible) { projectStackHints(visible.asSequence().filter { it.isFile }.map { it.name }) }
+                } else emptyMap()
                 LazyColumn(modifier = Modifier.fillMaxSize().motionBlur(), verticalArrangement = Arrangement.spacedBy(2.dp),
                     contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 24.dp)) {
                     if (currentPath != ".") {
@@ -525,6 +571,36 @@ fun FilesScreen(
                                     .animateItem(fadeInSpec = expressiveEffectsSpec(), placementSpec = expressiveSpatialSpec(), fadeOutSpec = expressiveEffectsSpec()),
                                 leading = { ExpressiveIconBadge(Icons.AutoMirrored.Outlined.DriveFileMove, size = 36.dp,
                                     container = scheme.tertiaryContainer, tint = scheme.onTertiaryContainer) })
+                        }
+                    }
+
+                    if (hints.isNotEmpty()) {
+                        item(key = "\u0000stackHints") {
+                            var expanded by remember(fs, hints) { mutableStateOf(false) }
+                            Surface(
+                                onClick = { expanded = !expanded },
+                                modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                                shape = RoundedCornerShape(20.dp),
+                                color = scheme.secondaryContainer,
+                                contentColor = scheme.onSecondaryContainer,
+                            ) {
+                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Icon(Icons.Outlined.Code, contentDescription = null, modifier = Modifier.size(20.dp))
+                                        Text(uiContext.getString(R.string.stack_hint_title), style = MaterialTheme.typography.titleSmall)
+                                    }
+                                    if (expanded) {
+                                        hints.forEach { (tool, files) ->
+                                            Text(tool + " · " + files.joinToString(), style = MaterialTheme.typography.bodyMedium)
+                                        }
+                                        Text(uiContext.getString(R.string.stack_hint_local), style = MaterialTheme.typography.bodySmall)
+                                    } else {
+                                        Text(hints.keys.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                    Text(uiContext.getString(if (expanded) R.string.stack_hint_less else R.string.stack_hint_more),
+                                        style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
                         }
                     }
 
@@ -574,12 +650,45 @@ fun FilesScreen(
                         item(key = "\u0000empty") {
                             ExpressiveEmptyState(Icons.Outlined.FolderOff,
                                 if (filter.isNotBlank()) uiContext.getString(R.string.ui_nothing_matches, (filter).toString())
+                                else if (folderKind != FolderKind.ALL && entries.isNotEmpty())
+                                    uiContext.getString(R.string.folder_display_no_kind)
                                 else uiContext.getString(R.string.ui_empty_directory), seed = 6)
                         }
                     }
                 }
             }
         }
+    }
+
+    if (displayDialog && !selecting && !batchBusy) {
+        AlertDialog(
+            onDismissRequest = { displayDialog = false },
+            title = { Text(uiContext.getString(R.string.folder_display_title)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(uiContext.getString(R.string.folder_display_show), style = MaterialTheme.typography.labelLarge)
+                    Column(Modifier.selectableGroup()) {
+                        FolderKind.values().forEach { kind ->
+                            FolderChoice(uiContext.getString(kind.label()), kind == folderKind) { folderKind = kind; recent = false }
+                        }
+                    }
+                    HorizontalDivider()
+                    Text(uiContext.getString(R.string.folder_display_sort), style = MaterialTheme.typography.labelLarge)
+                    Column(Modifier.selectableGroup()) {
+                        FolderOrder.values().forEach { order ->
+                            FolderChoice(uiContext.getString(order.label()), !recent && order == folderOrder) { folderOrder = order; recent = false }
+                        }
+                        if (entries.any { it.modifiedMillis != null }) {
+                            FolderChoice(uiContext.getString(R.string.folder_recent_files), recent) {
+                                folderKind = FolderKind.FILES
+                                recent = true
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { displayDialog = false }) { Text(uiContext.getString(R.string.ui_ok)) } },
+        )
     }
 
     // ---- long-press sheet: fully expanded, divider-separated tap targets ----
@@ -863,13 +972,16 @@ internal class FileRow(
     val isFile: Boolean,
     val size: Long,
     val childCount: Int?,
+    val modifiedMillis: Long? = null,
 )
 
 private fun FsNode.toRow(): FileRow {
     val directory = isDirectory
     // A real folder answers its child count with one read. SAF and SSH would need a full listing per row.
     val children = if (directory) (this as? com.aether.app.workspace.FileFsNode)?.file?.list()?.size else null
-    return FileRow(this, relPath, name, directory, !directory && isFile, if (directory) 0L else length, children)
+    val regular = !directory && isFile
+    val modified = if (regular && this is com.aether.app.workspace.FileFsNode) localModified(file.toPath()) else null
+    return FileRow(this, relPath, name, directory, regular, if (directory) 0L else length, children, modified)
 }
 
 private fun iconFor(row: FileRow): ImageVector = when {
@@ -974,4 +1086,29 @@ fun NameDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(uiContext.getString(R.string.settings_action_cancel)) } },
     )
+}
+
+private fun FolderKind.label() = when (this) {
+    FolderKind.ALL -> R.string.folder_display_all
+    FolderKind.FILES -> R.string.folder_display_files
+    FolderKind.FOLDERS -> R.string.folder_display_folders
+}
+
+private fun FolderOrder.label() = when (this) {
+    FolderOrder.NAME -> R.string.folder_display_ascending
+    FolderOrder.REVERSE -> R.string.folder_display_descending
+    FolderOrder.EXTENSION -> R.string.folder_display_extension
+}
+
+@Composable
+private fun FolderChoice(label: String, chosen: Boolean, onChoose: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .selectable(selected = chosen, onClick = onChoose, role = Role.RadioButton),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = chosen, onClick = null)
+        Spacer(Modifier.width(10.dp))
+        Text(label, style = MaterialTheme.typography.bodyLarge)
+    }
 }

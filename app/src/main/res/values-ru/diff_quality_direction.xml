@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="diff_quality_direction_controls">Невидимое управление направлением текста: строк — %1$d</string>
+</resources>

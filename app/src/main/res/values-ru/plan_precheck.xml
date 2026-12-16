@@ -1,0 +1,9 @@
+<resources>
+    <string name="plan_hint_title">Перед запуском проверь строки исходного плана (примеры)</string>
+    <string name="plan_hint_blank">План пуст.</string>
+    <string name="plan_hint_words">Проверь контекст этих слов: %1$s</string>
+    <string name="plan_hint_empty">Маркеры списка без текста: %1$s</string>
+    <string name="plan_hint_repeat">Повторяется текст пунктов: %1$s</string>
+    <string name="plan_hint_long">Строки списка длиннее 500 символов: %1$s</string>
+    <string name="plan_hint_partial">Подсказки охватывают только начало плана.</string>
+</resources>

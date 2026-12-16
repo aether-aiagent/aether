@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mobile_rewind_preview_unavailable">Не удалось загрузить предпросмотр контрольной точки. Ничего не изменилось.</string>
+    <string name="mobile_rewind_retry">Повторить загрузку</string>
+    <string name="mobile_rewind_scope">Предпросмотр: от этой точки до последнего шага. Шагов: %1$d · Файлов: %2$d · Сообщений к удалению: %3$d.</string>
+    <string name="mobile_rewind_deletion_warning">Файлов к удалению: %1$d. Проверьте их перед восстановлением.</string>
+    <string name="mobile_rewind_show_more">Показать ещё файлы (осталось %1$d)</string>
+    <string name="mobile_rewind_confirm">Восстановить до этой точки</string>
+</resources>

@@ -1,0 +1,6 @@
+<resources>
+    <string name="stack_hint_title">Инструменты проекта</string>
+    <string name="stack_hint_more">Какие файлы найдены?</string>
+    <string name="stack_hint_less">Свернуть</string>
+    <string name="stack_hint_local">Подсказка основана только на именах файлов в корне. Для неё приложение не читает содержимое и не отправляет данные.</string>
+</resources>

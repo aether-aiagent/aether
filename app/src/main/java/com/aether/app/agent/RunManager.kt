@@ -612,6 +612,7 @@ class RunManager(
                 turnStartedAt = ThinkingTiming.now(),
                 codeDrafts = emptyMap(), packageProgress = emptyMap(),
                 liveMessageId = UUID.randomUUID().toString(), lastCommittedId = null,
+                compactionNote = null,
                 queuedMessage = null, pendingPlan = null,
             )
         }
@@ -798,6 +799,7 @@ class RunManager(
                         currentToolAction = null,
                         subagentSteps = emptyMap(),
                         retryStatus = null,
+                        compactionNote = null,
                         queuedMessage = null,
                         pendingPlan = pendingPlan,
                     )
@@ -1509,10 +1511,12 @@ class RunManager(
         var restored = 0
         var failed = 0
         val paths = LinkedHashSet<String>()
+        val failedPaths = LinkedHashSet<String>()
         for (tid in affectedTurns.reversed()) {
             val result = checkpoints.rewind(sessionId, tid, fs)
             restored += result.restored
             failed += result.failed
+            failedPaths += result.failedPaths
             result.paths.forEach { paths += com.aether.app.workspace.normalizeRelPath(it) }
             // Older snapshots must not overwrite a newer failed restore before retry.
             if (result.failed > 0) break
@@ -1545,7 +1549,7 @@ class RunManager(
                 sessions.refreshFileChangeAfterRewind(sessionId, path, exists, text)
             }
         }
-        RewindSummary(restored, failed, messagesDeleted, paths.size)
+        RewindSummary(restored, failed, messagesDeleted, paths.size, failedPaths)
     } }
 
     suspend fun undoSelection(
@@ -1588,6 +1592,7 @@ class RunManager(
         val filesFailed: Int,
         val messagesDeleted: Int,
         val filesTouched: Int,
+        val failedPaths: Set<String> = emptySet(),
     )
 
     // ------------------------------------------------------------------

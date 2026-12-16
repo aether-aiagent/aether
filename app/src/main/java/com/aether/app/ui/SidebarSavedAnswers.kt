@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkRemove
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +31,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import com.aether.app.ui.common.TextButton
+import com.aether.app.ui.projects.NOTE_MAX
+import com.aether.app.ui.projects.NotebookNote
+import com.aether.app.ui.projects.ProjectNotebook
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -111,10 +124,24 @@ internal fun SavedAnswerSheet(
     onOpenChat: () -> Unit,
     onRemove: () -> Unit,
     onDismiss: () -> Unit,
+    notebookDestination: Pair<String, String>? = null,
 ) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
-    val text by produceState<String?>(null, answer.messageId) { value = loadText(answer.messageId) ?: answer.excerpt }
+    val fullText by key(answer.messageId) {
+        produceState<String?>(null) { value = loadText(answer.messageId) }
+    }
+    val text = fullText ?: answer.excerpt
+    val notebookBody = remember(fullText, notebookDestination != null) {
+        if (notebookDestination == null) null else fullText?.takeIf { it.length <= 64_000 }?.let {
+            RichResponse.plainText(com.aether.app.core.FollowUpSuggestions.stripForDisplay(it))
+                .trim().takeIf { plain -> plain.isNotEmpty() && plain.length <= NOTE_MAX }
+        }
+    }
+    val scope = rememberCoroutineScope()
+    var confirmNote by remember(answer.messageId, notebookDestination?.first) { mutableStateOf(false) }
+    var savingNote by remember(answer.messageId, notebookDestination?.first) { mutableStateOf(false) }
+    var noteStatus by remember(answer.messageId, notebookDestination?.first) { mutableStateOf<Int?>(null) }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -136,7 +163,7 @@ internal fun SavedAnswerSheet(
                 )
             }
             Column(Modifier.weight(1f, fill = false).heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
-                text?.let { AssistantText(remember(it) { ChatRichResponse.normalize(it) }) }
+                AssistantText(remember(text) { ChatRichResponse.normalize(text) })
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                 Button(onClick = onOpenChat) {
@@ -144,13 +171,43 @@ internal fun SavedAnswerSheet(
                     Spacer(Modifier.width(8.dp))
                     Text(context.getString(R.string.sidebar_open_in_chat))
                 }
-                text?.let { CopyIconButton(it) }
+                if (fullText != null) CopyIconButton(text)
+                if (notebookDestination != null) FilledTonalButton(
+                    enabled = notebookBody != null && !savingNote,
+                    onClick = { confirmNote = true },
+                ) { Text(context.getString(R.string.project_notebook_save_answer)) }
                 FilledTonalButton(onClick = onRemove) {
                     Icon(Icons.Outlined.BookmarkRemove, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(context.getString(R.string.sidebar_remove_saved))
                 }
             }
+            if (notebookDestination != null && fullText != null && notebookBody == null) Text(
+                context.getString(R.string.project_notebook_too_long, NOTE_MAX), style = MaterialTheme.typography.bodySmall,
+            )
+            noteStatus?.let { Text(context.getString(it), style = MaterialTheme.typography.bodySmall) }
         }
+    }
+
+    if (confirmNote && notebookDestination != null && notebookBody != null) {
+        AlertDialog(onDismissRequest = { confirmNote = false },
+            title = { Text(context.getString(R.string.project_notebook_save_answer)) },
+            text = { Text(context.getString(R.string.project_notebook_save_notice, notebookDestination.second)) },
+            confirmButton = { TextButton(onClick = {
+                confirmNote = false
+                val note = NotebookNote(notebookDestination.first, answer.messageId, chatTitle.trim().take(120)
+                    .ifBlank { context.getString(R.string.sidebar_saved_answer) }, notebookBody)
+                savingNote = true
+                scope.launch {
+                    try {
+                        noteStatus = if (withContext(Dispatchers.IO) { ProjectNotebook.save(context, note) })
+                            R.string.ui_saved else R.string.project_notebook_already_saved
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { noteStatus = R.string.project_notebook_error }
+                    finally { savingNote = false }
+                }
+            }) { Text(context.getString(R.string.settings_action_save)) } },
+            dismissButton = { TextButton(onClick = { confirmNote = false }) { Text(context.getString(android.R.string.cancel)) } },
+        )
     }
 }

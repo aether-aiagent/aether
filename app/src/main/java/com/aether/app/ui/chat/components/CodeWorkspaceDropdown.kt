@@ -7,6 +7,14 @@ import androidx.compose.ui.res.stringResource
 import com.aether.app.R
 import com.aether.app.data.db.ProjectEntity
 import com.aether.app.workspace.WorkspaceDescription
+import com.aether.app.workspace.WorkspaceManager
+
+/** Localize the default workspace name without changing saved or user-defined names. */
+@Composable
+internal fun chatWorkspaceLabel(workspace: ProjectEntity): String =
+    if (workspace.kind == WorkspaceManager.KIND_APP && workspace.name == "App workspace")
+        stringResource(R.string.ui_app_workspace)
+    else workspace.name
 
 /**
  * Picks the workspace a new Code chat starts in, styled like the Chat section's
@@ -25,13 +33,15 @@ internal fun CodeWorkspaceDropdown(
     val selected = workspaces.firstOrNull { it.id == selectedId }
     val fullShell = stringResource(R.string.wp_full_shell)
     val fileTools = stringResource(R.string.wp_file_tools)
-    ChatStartDropdown(selected?.name ?: stringResource(R.string.ui_choose_workspace), enabled, modifier) { dismiss ->
+    val selectedLabel = if (selected == null) stringResource(R.string.ui_choose_workspace) else chatWorkspaceLabel(selected)
+    ChatStartDropdown(selectedLabel, enabled, modifier) { dismiss ->
         // Stable order: the source list is sorted by recency and would jump on every pick.
         for (workspace in workspaces.sortedBy { it.name.lowercase() }) {
             val description = describe(workspace)
             ChatStartDropdownItem(
-                workspace.name,
-                description.kindLabel + " · " + if (description.shellCapable) fullShell else fileTools,
+                chatWorkspaceLabel(workspace),
+                (if (workspace.kind == WorkspaceManager.KIND_APP) stringResource(R.string.ui_app_workspace)
+                    else description.kindLabel) + " · " + if (description.shellCapable) fullShell else fileTools,
                 workspace.id == selectedId,
             ) {
                 dismiss()

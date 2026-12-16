@@ -1,6 +1,8 @@
 package com.aether.app.ui.chat
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccountTree
+import androidx.compose.material.icons.outlined.Article
 import androidx.compose.material.icons.outlined.AutoMode
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Checklist
@@ -26,6 +28,8 @@ internal object CodingCommands {
         CodingAction("/tests", R.string.work_tests, R.string.work_tests_hint, R.string.work_tests_example, Icons.Outlined.Checklist),
         CodingAction("/refactor", R.string.work_refactor, R.string.work_refactor_hint, R.string.work_refactor_example, Icons.Outlined.AutoMode),
         CodingAction("/check", R.string.work_check, R.string.work_check_hint, R.string.work_check_example, Icons.Outlined.Verified),
+        CodingAction("/tour", R.string.work_tour, R.string.work_tour_hint, R.string.work_tour_example, Icons.Outlined.AccountTree),
+        CodingAction("/prdraft", R.string.work_prdraft, R.string.work_prdraft_hint, R.string.work_prdraft_example, Icons.Outlined.Article),
     )
 
     fun find(command: String): CodingAction? = actions.firstOrNull { it.command == command }

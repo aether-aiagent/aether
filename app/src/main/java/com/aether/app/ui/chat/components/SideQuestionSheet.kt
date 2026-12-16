@@ -88,10 +88,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aether.app.R
-import com.aether.app.ui.chat.CacheUsageFooter
-import com.aether.app.ui.chat.MarkdownText
 import com.aether.app.ui.chat.SideQuestionUi
-import com.aether.app.ui.common.DotLoading
 import com.aether.app.ui.common.ExpressiveIconButton
 import com.aether.app.ui.common.FilledTonalButton
 import com.aether.app.ui.theme.AetherGlassModalBottomSheet
@@ -107,7 +104,7 @@ import com.aether.app.ui.theme.expressiveSpatialSpec
 @Composable
 internal fun SideQuestionSheet(
     thread: SideThreadUi,
-    onAsk: (String) -> Unit,
+    onAsk: (String) -> Boolean,
     onStop: () -> Unit,
     onHide: () -> Unit,
     onClear: () -> Unit,
@@ -157,7 +154,7 @@ internal fun SideQuestionSheet(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     ) else thread.turns.forEachIndexed { index, turn ->
                         if (index > 0) Spacer(Modifier.size(6.dp))
-                        SideQuestionBody(turn, latest = index == thread.turns.lastIndex, onOpenUrl)
+                        SideQuestionBody(turn, onOpenUrl)
                     }
                 }
                 Spacer(Modifier.size(12.dp))
@@ -276,17 +273,10 @@ private fun SideQuestionBadge(running: Boolean) {
 }
 
 @Composable
-private fun ColumnScope.SideQuestionBody(state: SideQuestionUi, latest: Boolean, onOpenUrl: (String) -> Unit) {
+private fun ColumnScope.SideQuestionBody(state: SideQuestionUi, onOpenUrl: (String) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val context = LocalContext.current
-    Surface(
-        color = scheme.secondaryContainer,
-        contentColor = scheme.onSecondaryContainer,
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp),
-        modifier = Modifier.padding(start = 40.dp).align(Alignment.End),
-    ) {
-        Text(state.question, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
-    }
+    UserBubble(state.question)
     if (!state.warm) Text(
         stringResource(R.string.btw_cold_note),
         style = MaterialTheme.typography.labelMedium,
@@ -295,12 +285,11 @@ private fun ColumnScope.SideQuestionBody(state: SideQuestionUi, latest: Boolean,
     ChatActivity(
         messages = state.messages,
         live = state.running,
-        streamingThinking = if (state.running) state.streamingThinking else "",
         writing = state.running && state.streamingText.isNotBlank(),
         runningCalls = state.runningCalls,
         streamId = "btw-${state.startedAt}",
         autoExpand = false,
-        showThinkingMetrics = true,
+        showReasoning = false,
         thinkingTiming = state.thinkingTiming.takeIf { state.running },
         turnStartedAt = state.startedAt.takeIf { state.running },
         onOpenUrl = onOpenUrl,
@@ -309,8 +298,7 @@ private fun ColumnScope.SideQuestionBody(state: SideQuestionUi, latest: Boolean,
         Text(stringResource(R.string.btw_retrying, it), style = MaterialTheme.typography.labelMedium, color = scheme.tertiary)
     }
     val answer = state.answer
-    if (answer.isNotBlank()) MarkdownText(answer, streaming = state.running, onOpenUrl = onOpenUrl)
-    else if (state.running && state.runningCalls.isEmpty() && state.streamingThinking.isBlank()) DotLoading(Modifier.padding(vertical = 8.dp))
+    if (answer.isNotBlank()) AssistantAnswerBubble(answer, streaming = state.running, onOpenUrl = onOpenUrl)
     state.error?.let { error ->
         Surface(color = scheme.errorContainer, contentColor = scheme.onErrorContainer, shape = MaterialTheme.shapes.large) {
             Text(error, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth().padding(12.dp))
@@ -318,10 +306,8 @@ private fun ColumnScope.SideQuestionBody(state: SideQuestionUi, latest: Boolean,
     }
     state.notice?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant) }
     if (state.stopped) Text(stringResource(R.string.btw_stopped), style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
-    AnimatedVisibility(state.usage.isNotEmpty() || (!state.running && answer.isNotBlank()), enter = fadeIn(), exit = fadeOut()) {
+    AnimatedVisibility(!state.running && answer.isNotBlank(), enter = fadeIn(), exit = fadeOut()) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            // Same footer as a main turn: hit rate, cached tokens and per-request detail.
-            if (latest && state.usage.isNotEmpty()) CacheUsageFooter(state.usage, running = state.running)
             if (!state.running && answer.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
                 if (state.toolCount > 0) Text(
                     pluralStringResource(R.plurals.btw_tool_count, state.toolCount, state.toolCount),
@@ -346,7 +332,7 @@ private fun ColumnScope.SideQuestionBody(state: SideQuestionUi, latest: Boolean,
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun SideQuestionInput(asked: Boolean, running: Boolean, onAsk: (String) -> Unit) {
+private fun SideQuestionInput(asked: Boolean, running: Boolean, onAsk: (String) -> Boolean) {
     val scheme = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
     var draft by rememberSaveable { mutableStateOf("") }
@@ -356,8 +342,7 @@ private fun SideQuestionInput(asked: Boolean, running: Boolean, onAsk: (String) 
     fun ask() {
         if (!canAsk) return
         haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-        onAsk(draft.trim())
-        draft = ""
+        if (onAsk(draft.trim())) draft = ""
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(

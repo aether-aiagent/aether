@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="aether_review_export_save">Сохранить сводку ревью</string>
+    <string name="aether_review_export_hint">Локальный отчёт с числом строк, не патч. Исходный код не экспортируется.</string>
+    <string name="aether_review_export_unavailable">Для этого предпросмотра отчёт недоступен.</string>
+    <string name="aether_review_export_saved">Сводка ревью сохранена.</string>
+    <string name="aether_review_export_failed">Не удалось сохранить отчёт. Выбери новый файл в памяти устройства.</string>
+    <string name="aether_review_export_title">Aether — сводка ревью файла (не патч)</string>
+    <string name="aether_review_export_path">Файл: %1$s</string>
+    <string name="aether_review_export_counts">Видимые строки: +%1$d / −%2$d</string>
+    <string name="aether_review_export_elided">Неизменённый контекст свёрнут.</string>
+    <string name="aether_review_export_truncated">Предпросмотр обрезан, подсчёт неполный.</string>
+    <string name="aether_review_export_path_omitted">Путь к файлу скрыт.</string>
+    <string name="aether_review_export_real_patch">Настоящий патч можно получить отдельно через diff в Git.</string>
+</resources>

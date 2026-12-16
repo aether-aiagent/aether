@@ -4,13 +4,17 @@ import com.aether.app.core.ChatMessage
 import com.aether.app.core.Role
 import com.aether.app.llm.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.coroutineContext
 
 /** A bounded transcript, rather than a replay of tool calls from other providers. */
 internal object HistoryCompactor {
     const val MAX_INPUT_CHARS = 24_000
+    internal const val MAX_TOTAL_MS = 300_000L
+    internal const val MAX_SUMMARY_REQUESTS = 24
 
     /**
      * Reply budget for one summary. Thinking models served by some local
@@ -33,14 +37,37 @@ internal object HistoryCompactor {
         progress: suspend (String) -> Unit = {},
         event: suspend (StreamEvent, ProviderConfig) -> Unit = { _, _ -> },
         stallTimeoutMs: Long = StreamRetrier.DEFAULT_STALL_TIMEOUT_MS,
-    ): String = withContext(Dispatchers.IO) {
+        totalTimeoutMs: Long = MAX_TOTAL_MS,
+    ): String = withTimeoutOrNull(totalTimeoutMs) {
+        withContext(Dispatchers.IO) {
+            summarizeBounded(provider, config, apiKey, history, maxContextTokens, sessionId,
+                progress, event, stallTimeoutMs)
+        }
+    } ?: error("Summarizing hit its time limit. Try a model with a larger context or start a new chat.")
+
+    private suspend fun summarizeBounded(
+        provider: LlmProvider,
+        config: ProviderConfig,
+        apiKey: String,
+        history: List<ChatMessage>,
+        maxContextTokens: Int,
+        sessionId: String,
+        progress: suspend (String) -> Unit,
+        event: suspend (StreamEvent, ProviderConfig) -> Unit,
+        stallTimeoutMs: Long,
+    ): String {
         val outputTokens = minOf(MAX_SUMMARY_TOKENS, maxContextTokens / 8)
         // Conservative allowance for non-English text, prompt and completion.
         val limit = minOf(MAX_INPUT_CHARS, (maxContextTokens - outputTokens - 1_024) / 3)
         require(limit >= 1_024) { "This model's context is too small to compact this chat. Choose a model with a larger context." }
         var cfg = config
+        var requests = 0
+        val requestLimitError = "This history needs too many summary parts. Choose a model with a larger context or start a new chat."
         suspend fun request(input: String, part: Int, merging: Boolean): String {
+            coroutineContext.ensureActive()
             coroutineContext[TaskBudget]?.check()
+            check(requests < MAX_SUMMARY_REQUESTS) { requestLimitError }
+            requests++
             progress(if (merging) "Combining summaries · part $part" else "Summarizing chat · part $part")
             val text = StringBuilder()
             var finishReason: String? = null
@@ -80,14 +107,21 @@ internal object HistoryCompactor {
             )
             if (failure != null) error(listOfNotNull(failureCode?.let { "HTTP $it" }, failure).joinToString(": "))
             check(done) { "The summary stream ended before completion. Retry /compact." }
-            check(finishReason?.lowercase() !in listOf("length", "max_tokens", "content_filter", "tool_calls", "tool_use")) {
+            check(finishReason?.lowercase() !in listOf("length", "max_tokens", "max_output_tokens", "content_filter", "tool_calls", "tool_use")) {
                 "The provider returned an incomplete summary ($finishReason). Choose another model and retry /compact."
             }
             return text.toString().trim().also { check(it.isNotEmpty()) { "The provider returned an empty summary. Retry /compact with another model." } }
         }
-        var summaries = mutableListOf<String>()
-        transcriptChunks(history, limit).forEachIndexed { i, chunk -> summaries += request(chunk, i + 1, false) }
-        check(summaries.isNotEmpty()) { "There is no conversation to summarize." }
+        val initialChunks = mutableListOf<String>()
+        for (chunk in transcriptChunks(history, limit)) {
+            coroutineContext.ensureActive()
+            // Leave at least one request to combine multiple parts, or fail before making any calls.
+            check(initialChunks.size < MAX_SUMMARY_REQUESTS - 1) { requestLimitError }
+            initialChunks += chunk
+        }
+        check(initialChunks.isNotEmpty()) { "There is no conversation to summarize." }
+        var summaries = initialChunks.mapIndexed { i, chunk -> request(chunk, i + 1, false) }
+        initialChunks.clear()
         var rounds = 0
         while (summaries.size > 1) {
             check(rounds++ < 8) { "The summaries could not be reduced. Choose another model and retry /compact." }
@@ -100,7 +134,7 @@ internal object HistoryCompactor {
             }
             summaries = next
         }
-        summaries.single()
+        return summaries.single()
     }
 
     internal fun transcriptChunks(history: List<ChatMessage>, limit: Int): Sequence<String> = chunks(sequence {

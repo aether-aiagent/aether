@@ -136,7 +136,8 @@ fun MessageQueueCard(
     queue: List<QueuedPrompt>, onEdit: (String, String) -> Unit,
     onMove: (String, Int) -> Unit, onSendNow: (String) -> Unit,
     /** AH Auto while a run works: the agent reads these at its next step. */
-    readAtNextStep: Boolean = false,
+    nextStepIds: Set<String> = emptySet(),
+    awaitingResume: Boolean = false,
 ) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     if (queue.isEmpty()) return
@@ -150,7 +151,7 @@ fun MessageQueueCard(
                 .heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
                     Text(uiContext.getString(R.string.ui_queued_extra69, (queue.size).toString()), style = MaterialTheme.typography.labelLarge)
-                    if (readAtNextStep) Text(uiContext.getString(R.string.steering_queue_badge), style = MaterialTheme.typography.labelSmall,
+                    if (!awaitingResume && queue.all { it.id in nextStepIds }) Text(uiContext.getString(R.string.steering_queue_badge), style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary)
                     if (!expanded) Text(com.aether.app.core.response.UserMessageContent.visibleText(queue.first().text), maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -158,7 +159,7 @@ fun MessageQueueCard(
                 Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, uiContext.getString(R.string.ui_manage_queue))
             }
             if (expanded) Column(Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
-                Text(uiContext.getString(if (readAtNextStep) R.string.steering_queue_next_step else R.string.ui_sends_after_this_chat_s_run_finished), modifier = Modifier.padding(12.dp),
+                if (awaitingResume) Text(uiContext.getString(R.string.studio_queue_awaiting_resume), modifier = Modifier.padding(12.dp),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 queue.forEachIndexed { index, item ->
                     HorizontalDivider()
@@ -166,6 +167,12 @@ fun MessageQueueCard(
                         Text(com.aether.app.core.response.UserMessageContent.visibleText(item.text), maxLines = 3, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.fillMaxWidth().clickable { editing = item }.padding(4.dp),
                             style = MaterialTheme.typography.bodySmall)
+                        if (!awaitingResume) Text(
+                            uiContext.getString(if (item.id in nextStepIds) R.string.studio_queue_after_step else R.string.studio_queue_after_run),
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                         FlowRow(Modifier.fillMaxWidth()) {
                             IconButton(onClick = { onMove(item.id, -1) }, enabled = index > 0) {
                                 Icon(Icons.Default.KeyboardArrowUp, uiContext.getString(R.string.ui_move_message_up))

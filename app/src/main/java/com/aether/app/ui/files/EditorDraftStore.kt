@@ -63,6 +63,19 @@ internal class EditorDraftStore(
         writePending(key, request)
     }
 
+    /**
+     * Settings has no chat identity. A path can have drafts under several opaque
+     * keys (including multi-workspace aliases), so an out-of-editor edit must
+     * conservatively wait for all drafts. Do not deserialize their contents.
+     */
+    suspend fun hasAnyDraft(): Boolean = withContext(Dispatchers.IO) {
+        writes.withLock {
+            val saved = if (java.nio.file.Files.notExists(root.toPath())) false
+                else root.list()?.any { it.endsWith(".json") } ?: true
+            saved || synchronized(gate) { pending.values.any { it.draft != null } }
+        }
+    }
+
     suspend fun read(key: String): EditorDraft? = withContext(Dispatchers.IO) {
         writes.withLock {
             val queued = synchronized(gate) { pending[key] }

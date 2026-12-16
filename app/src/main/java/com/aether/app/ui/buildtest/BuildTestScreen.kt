@@ -156,6 +156,8 @@ fun BuildTestScreen(
     var elapsedMs by remember { mutableLongStateOf(0L) }
 
     val workspaceId = project?.id
+    val recordedChecks by container.projectChecks.results.collectAsStateWithLifecycle()
+    val lastRecordedCheck = workspaceId?.let { recordedChecks[it] }
     val remote = workspace as? com.aether.app.workspace.SshFs
     val shellRoot = workspace?.shellRoot ?: remote?.root?.let { java.io.File(it) }
     var defaults by remember { mutableStateOf<List<SavedCommand>>(emptyList()) }
@@ -291,6 +293,12 @@ fun BuildTestScreen(
                         RunStatus.IDLE -> scheme.onSurfaceVariant
                     },
                 )
+            }
+
+            lastRecordedCheck?.let { saved ->
+                item {
+                    RecordedCheckCard(saved)
+                }
             }
 
             item {
@@ -570,6 +578,39 @@ private fun RunHeroCard(
                     },
                     Modifier.weight(1f),
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecordedCheckCard(saved: com.aether.app.data.ProjectCheckResult) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val status = context.getString(when (saved.status) {
+        com.aether.app.data.ProjectCheckStatus.RUNNING -> R.string.bench_recorded_check_running
+        com.aether.app.data.ProjectCheckStatus.PASSED -> R.string.bench_recorded_check_passed
+        com.aether.app.data.ProjectCheckStatus.FAILED -> R.string.bench_recorded_check_failed
+        com.aether.app.data.ProjectCheckStatus.INTERRUPTED -> R.string.bench_recorded_check_interrupted
+    })
+    val time = remember(saved.updatedAt) {
+        java.time.Instant.ofEpochMilli(saved.updatedAt).toString()
+    }
+    val report = context.getString(R.string.bench_recorded_check_report, status, time)
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(context.getString(R.string.bench_recorded_check_title), style = MaterialTheme.typography.titleSmall)
+            Text(report, style = MaterialTheme.typography.bodyMedium)
+            if (saved.status != com.aether.app.data.ProjectCheckStatus.RUNNING) {
+                TextButton(onClick = {
+                    val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
+                    clipboard?.setPrimaryClip(android.content.ClipData.newPlainText(
+                        context.getString(R.string.bench_recorded_check_title), report,
+                    ))
+                }) { Text(context.getString(R.string.bench_recorded_check_copy)) }
             }
         }
     }

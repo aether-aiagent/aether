@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recipe_title">Правка кода</string>
+    <string name="recipe_intro">Одна замена в файле открытой папки по шаблону JSON. Перед записью увидишь, что изменится. Код не запускается.</string>
+    <string name="recipe_local_only">Сначала выбери локальную папку с прямым доступом. Удалённые папки и доступ только через системный диалог не поддерживаются.</string>
+    <string name="recipe_open">Создать или загрузить правку</string>
+    <string name="recipe_folder">Рабочая папка</string>
+    <string name="recipe_target">Файл</string>
+    <string name="recipe_help">Выбери JSON на устройстве или вставь шаблон (UTF-8, до 32 КиБ). Укажи существующий файл, например Python или Kotlin, и фрагмент, который встречается ровно один раз.</string>
+    <string name="recipe_pick">Выбрать JSON</string>
+    <string name="recipe_example">Вставить пример</string>
+    <string name="recipe_clear">Очистить</string>
+    <string name="recipe_edit">Изменить JSON</string>
+    <string name="recipe_review">Предпросмотр</string>
+    <string name="recipe_line">Файл · строка %1$d</string>
+    <string name="recipe_before">−  Сейчас</string>
+    <string name="recipe_after">+  После замены</string>
+    <string name="recipe_effect">Фрагменты показаны как строки JSON в кавычках. Правка сразу сохранится в файле. Проверь код перед запуском.</string>
+    <string name="recipe_commit">Применить к файлу</string>
+    <string name="recipe_saved">Правка сохранена</string>
+    <string name="recipe_limit">Шаблон слишком большой. Введи не более 32 КиБ текста в UTF-8.</string>
+    <string name="recipe_format">Нужны только version со значением 1, path, find и replace. Текст поиска не должен быть пустым или совпадать с заменой.</string>
+    <string name="recipe_path">Укажи относительный путь к поддерживаемому исходнику. Скрытые и защищённые файлы недоступны.</string>
+    <string name="recipe_file">Проверь файл и его размер. Нужен обычный файл, а не ссылка. До и после правки он должен занимать не больше 256 КиБ.</string>
+    <string name="recipe_text">Проверь кодировку и невидимые символы. Нужны UTF-8 или UTF-16 с BOM и одинаковые переносы строк.</string>
+    <string name="recipe_match">Фрагмент должен встречаться ровно один раз. Добавь контекст или проверь текст в файле.</string>
+    <string name="recipe_stale">Файл или папка изменились. Открой предпросмотр заново.</string>
+    <string name="recipe_write">Не удалось сохранить файл. Проверь права на запись и свободное место.</string>
+    <string name="recipe_busy">Дождись завершения работы агента в этой папке и снова открой предпросмотр.</string>
+    <string name="recipe_draft">Сначала сохрани или отмени все несохранённые правки в редакторе, в том числе в других чатах.</string>
+    <string name="recipe_failed">Не удалось прочитать шаблон или рабочую папку. Проверь доступ и выбери JSON в UTF-8 до 32 КиБ.</string>
+</resources>

@@ -1,0 +1,7 @@
+<resources>
+    <string name="knowledge_export">Экспорт знаний · Markdown</string>
+    <string name="knowledge_hint">Выбери разделы на момент последней загрузки или сохранения. Чтобы добавить журнал, открой его выше. Черновики не попадут в файл. Копия без шифрования: выбери защищённую локальную папку вне проекта.</string>
+    <string name="knowledge_choose">Сохранить новый файл .md…</string>
+    <string name="knowledge_done">Копия Markdown сохранена.</string>
+    <string name="knowledge_failed">Не удалось сохранить копию. Выбери новый файл в памяти устройства. Мог остаться пустой или неполный файл.</string>
+</resources>

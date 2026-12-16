@@ -1,0 +1,8 @@
+<resources>
+    <string name="diff_quality_title">Проверки</string>
+    <string name="diff_quality_scope">Все добавленные строки в разобранном diff, а не только выбранный блок. Это подсказки, тесты не запускались.</string>
+    <string name="diff_quality_conflicts">Возможные маркеры конфликта: %1$d</string>
+    <string name="diff_quality_todos">TODO / FIXME / HACK: %1$d</string>
+    <string name="diff_quality_spaces">Пробелы или табуляция в конце: %1$d</string>
+    <string name="diff_quality_examples"> · например, строки %1$s</string>
+</resources>

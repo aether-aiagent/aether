@@ -28,15 +28,15 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/** What the AH monogram turns into while it plays. */
+/** What the Aether monogram turns into while it plays. */
 enum class LogoMorph { Discover, Code }
 
 /** Every outline the monogram can become; each is three filled polygons. */
 enum class LogoShape { Monogram, Sparkles, Code, Eye, Magnifier, Pencil, Terminal, Lines }
 
 /**
- * The AH monogram drawn as three polygons (A with the shared stem, the H's right
- * leg, the strap) that morph vertex by vertex into another three shapes and back.
+ * The split A is drawn as three polygons (arch, foot, rising crossbar)
+ * that morph vertex by vertex into another three shapes and back.
  * Discover turns into a cluster of sparkles, Code into "</>".
  *
  * All geometry is resolved once per [morph]; each frame only lerps a few dozen
@@ -86,11 +86,16 @@ fun AetherActivityLogo(
     var to by remember { mutableStateOf(shape) }
     val progress = remember { Animatable(1f) }
     LaunchedEffect(shape, animate) {
+        if (!animate) {
+            from = shape
+            to = shape
+            progress.snapTo(1f)
+            return@LaunchedEffect
+        }
         if (shape == to) return@LaunchedEffect
         // Start from the outline on screen, so a quick second change never jumps.
         from = if (progress.value < 0.5f) from else to
         to = shape
-        if (!animate) { progress.snapTo(1f); return@LaunchedEffect }
         progress.snapTo(0f)
         progress.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 380f))
     }
@@ -179,10 +184,10 @@ private class Slot(val from: FloatArray, val to: FloatArray) {
     }
 }
 
-// The monochrome activity indicator uses a 24 unit viewport.
-private val A_STEM = floatArrayOf(2f, 20.36f, 5.6f, 20.36f, 10.69f, 10.99f, 10.69f, 20.36f, 13.97f, 20.36f, 13.97f, 3.64f, 10.69f, 3.64f)
-private val H_LEG = floatArrayOf(18.72f, 3.64f, 22f, 3.64f, 22f, 20.36f, 18.72f, 20.36f)
-private val STRAP = floatArrayOf(4.55f, 15.44f, 5.92f, 12.82f, 22f, 12.82f, 22f, 15.44f)
+// Match the three closed outlines of ic_aether_mark and its monochrome variant (24 × 24).
+private val ARCH = floatArrayOf(2f, 20f, 10.25f, 2f, 13.75f, 2f, 17.05f, 9.2f, 13.4f, 10.88f, 12f, 7.83f, 6.42f, 20f)
+private val FOOT = floatArrayOf(15.8f, 16.12f, 19.45f, 14.44f, 22f, 20f, 17.58f, 20f)
+private val CROSSBAR = floatArrayOf(11f, 13.8f, 22f, 8.74f, 20f, 12.5f, 9f, 17.56f)
 
 // "</>"
 private val LESS = floatArrayOf(1f, 12f, 6f, 5.5f, 8.2f, 7.3f, 4.4f, 12f, 8.2f, 16.7f, 6f, 18.5f)
@@ -190,7 +195,7 @@ private val GREATER = floatArrayOf(23f, 12f, 18f, 18.5f, 15.8f, 16.7f, 19.6f, 12
 private val SLASH = floatArrayOf(13f, 4.5f, 15f, 4.5f, 11f, 19.5f, 9f, 19.5f)
 
 private fun outline(shape: LogoShape): List<FloatArray> = when (shape) {
-    LogoShape.Monogram -> listOf(A_STEM, H_LEG, STRAP)
+    LogoShape.Monogram -> listOf(ARCH, FOOT, CROSSBAR)
     LogoShape.Code -> listOf(LESS, GREATER, SLASH)
     LogoShape.Sparkles -> listOf(
         sparkle(9.5f, 13.5f, 8.5f, 2.2f),

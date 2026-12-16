@@ -25,8 +25,8 @@ internal val LocalLiteEffects = staticCompositionLocalOf { false }
 val LocalChatLayout = androidx.compose.runtime.compositionLocalOf { com.aether.app.data.ChatLayoutStyle() }
 
 /**
- * App theme: Material You dynamic color on Android 12+, with a Google-blue–seeded
- * palette as the fallback, selectable tonal palettes and Google Sans Flex typography.
+ * Mirror fresh-install settings: Studio follows the system's light/dark mode.
+ * Explicit canvas, custom, wallpaper or preset selections always take precedence.
  *
  * Motion uses the standard (non-expressive) scheme: the app ships its own subtle
  * spring/tween specs via [defaultSpatialSpec] & friends, and the standard scheme
@@ -37,9 +37,9 @@ val LocalChatLayout = androidx.compose.runtime.compositionLocalOf { com.aether.a
 @Composable
 fun AetherTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
-    dynamicColor: Boolean = true,
+    dynamicColor: Boolean = false,
     progressBarStyle: ProgressBarStyle = ProgressBarStyle.SQUIGGLY,
-    colorPalette: ThemePalette = ThemePalette.BLUE,
+    colorPalette: ThemePalette = ThemePalette.STUDIO,
     customPalette: com.aether.app.data.CustomThemePalette? = null,
     canvasSeed: Long? = null,
     glassEnabled: Boolean = false,

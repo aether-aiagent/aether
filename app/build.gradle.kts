@@ -63,8 +63,8 @@ android {
         applicationId = "com.aether.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 44
-        versionName = "3.2"
+        versionCode = 45
+        versionName = "3.3"
         buildConfigField("String", "GITHUB_CLIENT_ID", "\"$githubClientId\"")
         buildConfigField("boolean", "PLAY_DISTRIBUTION", (distributionChannel == "play").toString())
         if (hasNdk) {
@@ -89,7 +89,13 @@ android {
             // ~/.config/.android on this box and silently generated a fresh
             // key there), and a stray debug keystore makes every install on a
             // device that already has the app fail with a signature mismatch.
-            val stableDebugKey = rootProject.file("signing-keys/debug.keystore")
+            // build-phone.sh may point directly to a previous private Termux key.
+            // Never let a missing explicit key fall through to AGP's key generator.
+            val phoneKey = rootProject.providers.gradleProperty("aetherPhoneKeyStore").orNull
+            val stableDebugKey = rootProject.file(phoneKey ?: "signing-keys/debug.keystore")
+            if (phoneKey != null) require(stableDebugKey.isFile && stableDebugKey.canRead()) {
+                "The selected phone signing key is unavailable."
+            }
             if (stableDebugKey.exists()) {
                 storeFile = stableDebugKey
             }

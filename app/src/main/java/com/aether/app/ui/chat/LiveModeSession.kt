@@ -21,8 +21,10 @@ import com.aether.app.llm.effectiveApiKey
 import com.aether.app.tools.ToolResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -83,15 +85,21 @@ class LiveModeSession(
     private var transcript: String? = null
     /** The live model's own conversation, tool rounds included. */
     private val conversation = mutableListOf<ChatMessage>()
+    private var startup: Job? = null
     private var turn: Job? = null
     private var replyCount = 0
     private var closed = false
 
     fun start() {
-        scope.launch {
+        if (closed || _state.value.phase != LivePhase.STARTING) return
+        cancelStartup()
+        // Lifecycle callbacks and microphone operations run on Main. Publish the
+        // job before starting it, even if every provider lookup is synchronous.
+        val pending = scope.launch(Dispatchers.Main.immediate, start = CoroutineStart.LAZY) {
+            val owner = coroutineContext[Job]
             try {
-                settings = c.settings.settings.first()
-                val live = settings.liveMode
+                val snapshot = c.settings.settings.first()
+                val live = snapshot.liveMode
                 val provider = resolveProvider(live.providerId, live.model)
                 val key = withContext(Dispatchers.IO) {
                     if (provider.id == com.aether.app.llm.AetherProvider.ID) c.providers.aetherApiKey()
@@ -101,7 +109,8 @@ class LiveModeSession(
                     c.appContext.getString(R.string.btw_error_no_key)
                 }
                 val (ctx, chat) = c.runManager.liveContext(sessionId, provider, key, maxContextTokens, live.access, profile)
-                if (closed) return@launch
+                if (!isActive || startup !== owner || closed || _state.value.phase != LivePhase.STARTING) return@launch
+                settings = snapshot
                 context = ctx
                 transcript = chat
                 _state.update { it.copy(model = ctx.config.model, access = live.access) }
@@ -109,9 +118,21 @@ class LiveModeSession(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (!isActive || startup !== owner || closed || _state.value.phase == LivePhase.PAUSED) return@launch
+                listener.pause()
                 _state.update { it.copy(phase = LivePhase.PAUSED, error = e.message ?: c.appContext.getString(R.string.live_error_generic)) }
+            } finally {
+                if (startup === owner) startup = null
             }
         }
+        startup = pending
+        pending.start()
+    }
+
+    private fun cancelStartup() {
+        val pending = startup
+        startup = null
+        pending?.cancel()
     }
 
     private suspend fun resolveProvider(providerId: String?, model: String?): ProviderConfig {
@@ -124,7 +145,7 @@ class LiveModeSession(
     }
 
     private fun listen() {
-        if (closed || context == null) return
+        if (closed || context == null || _state.value.phase != LivePhase.STARTING) return
         _state.update { it.copy(phase = LivePhase.LISTENING) }
         listener.start(
             useGroq = settings.voiceEngine != AppSettings.VOICE_ENGINE_INBUILT,
@@ -145,6 +166,7 @@ class LiveModeSession(
     }
 
     fun pause() {
+        cancelStartup()
         turn?.cancel()
         c.tts.stop()
         listener.pause()
@@ -161,6 +183,7 @@ class LiveModeSession(
     }
 
     private fun answer(text: String) {
+        if (closed || _state.value.phase != LivePhase.LISTENING) return
         val ctx = context ?: return
         // An interrupted turn left no reply; join the words so the request keeps alternating roles.
         val last = conversation.lastOrNull()
@@ -276,6 +299,7 @@ class LiveModeSession(
     fun close() {
         if (closed) return
         closed = true
+        cancelStartup()
         turn?.cancel()
         listener.release()
         c.tts.stop()

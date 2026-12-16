@@ -1,5 +1,9 @@
 package com.aether.app.ui.chat.components
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
@@ -99,7 +103,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
@@ -331,6 +337,60 @@ fun GoalSheet(
     }
 }
 
+/** Aggregates recorded outcomes only; does not rerun or independently verify checks. */
+internal data class GoalEvidence(
+    val markedDone: Int,
+    val criteria: Int,
+    val checks: Int,
+    val reached: Int,
+    val blocked: Int,
+    val failed: Int,
+)
+
+internal fun goalEvidence(goal: GoalState) = GoalEvidence(
+    markedDone = goal.parts.count { it.done },
+    criteria = goal.parts.size,
+    checks = goal.history.size,
+    reached = goal.history.count { it.outcome == GoalCheck.Outcome.MET || it.outcome == GoalCheck.Outcome.IMPROVE },
+    blocked = goal.history.count { it.outcome == GoalCheck.Outcome.BLOCKED },
+    failed = goal.history.count { it.outcome == GoalCheck.Outcome.FAILED },
+)
+
+@Composable
+private fun GoalEvidenceCard(goal: GoalState) {
+    val ui = LocalContext.current
+    val scheme = MaterialTheme.colorScheme
+    val evidence = remember(goal.parts, goal.history) { goalEvidence(goal) }
+    val heading = ui.getString(R.string.workbench_goal_summary)
+    val note = ui.getString(R.string.workbench_goal_report_note)
+    val criteria = if (evidence.criteria == 0) ui.getString(R.string.workbench_goal_no_criteria)
+        else ui.getString(R.string.workbench_goal_criteria, evidence.markedDone, evidence.criteria)
+    val checks = ui.getString(R.string.workbench_goal_checks, evidence.checks, evidence.reached, evidence.blocked, evidence.failed)
+    var copied by remember(goal.setAt, evidence) { mutableStateOf(false) }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = scheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(16.dp),
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(heading, style = MaterialTheme.typography.titleSmall)
+            Text(criteria, style = MaterialTheme.typography.bodyMedium)
+            Text(checks, style = MaterialTheme.typography.bodyMedium)
+            Text(note, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            val clipboard = ui.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            TextButton(
+                enabled = clipboard != null,
+                onClick = {
+                    // Counts plus scope only: no goal text, command, paths, logs or model explanation.
+                    clipboard?.setPrimaryClip(ClipData.newPlainText(heading, listOf(heading, criteria, checks, note).joinToString("\n")))
+                    copied = clipboard != null
+                },
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            ) { Text(ui.getString(if (copied) R.string.workbench_goal_copied else R.string.workbench_goal_copy)) }
+        }
+    }
+}
+
 @Composable
 private fun GoalSetup(
     initialText: String,
@@ -459,6 +519,7 @@ private fun GoalProgress(
     if (goal.keepImproving || goal.status == GoalState.Status.MET) GoalImprovements(goal, onImprovements)
 
     Label(ui.getString(R.string.goal_checks_title))
+    GoalEvidenceCard(goal)
     GoalTimeline(goal, running)
 
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

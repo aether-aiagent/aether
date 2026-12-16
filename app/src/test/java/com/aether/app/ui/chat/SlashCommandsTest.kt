@@ -9,7 +9,7 @@ import org.junit.Test
 
 class SlashCommandsTest {
     @Test fun codingRequestsRemainReadableThroughEditingAndQueueing() {
-        for (command in listOf("/debug", "/explain", "/tests", "/refactor", "/check", "/implement")) {
+        for (command in listOf("/debug", "/explain", "/tests", "/refactor", "/check", "/implement", "/tour", "/prdraft")) {
             val user = "$command Пример\nс переносом"
             val result = resolve(user)
             assertEquals(SlashCommands.Kind.CODING, result.kind)
@@ -24,6 +24,20 @@ class SlashCommandsTest {
             assertEquals(user + suffix, UserMessageContent.visibleText(agent + suffix))
             assertEquals("$command new", UserMessageContent.visibleText(UserMessageContent.edit("$command new", agent)))
         }
+    }
+
+    @Test fun tourAndPrDraftStayReadOnlyAndRespectCustomCommands() {
+        for (command in listOf("/tour", "/prdraft")) {
+            val text = checkNotNull(resolve(command).agentText)
+            assertTrue(text.startsWith("Read only."))
+            assertFalse(text.contains("Run relevant safe checks"))
+            val custom = SlashCommands.resolve(command, setOf(command.drop(1)), emptyMap()) { "custom" }
+            assertEquals(SlashCommands.Kind.SKILL, custom.kind)
+            val snippet = SlashCommands.resolve(command, emptySet(), mapOf(command.drop(1) to "draft")) { null }
+            assertEquals(SlashCommands.Kind.SNIPPET, snippet.kind)
+        }
+        assertTrue(checkNotNull(resolve("/tour").agentText).contains("paths and symbols"))
+        assertTrue(checkNotNull(resolve("/prdraft").agentText).contains("never on a remote service"))
     }
 
     @Test fun codingCommandDoesNotTakeOverCustomNamesOrOrdinaryText() {

@@ -31,8 +31,8 @@ object CodeTokenColors {
     private val LightAttribute = Color(0xFF0550AE)
     private val LightString = Color(0xFF0A3069)
     private val LightNumber = Color(0xFF1A7F37)
-    private val LightComment = Color(0xFF6E7781)
-    private val LightAnnotation = Color(0xFFB35900)
+    private val LightComment = Color(0xFF636D77)
+    private val LightAnnotation = Color(0xFF9A4B00)
     private val LightOperator = Color(0xFFCF222E)
 
     /** [plain] is what unhighlighted text uses, normally the theme's onSurface. */

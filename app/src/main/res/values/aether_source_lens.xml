@@ -1,0 +1,6 @@
+<resources>
+    <string name="source_lens_local_only">Select a local filesystem project to search code and docs.</string>
+    <string name="source_lens_title">Code + docs</string>
+    <string name="source_lens_info">Local text search, not vector search. Likely declarations and matching filenames first. Read only · up to 10,000 files, 512 KB each, 16 MB total, 1,000 matches.</string>
+    <string name="source_lens_excluded">Excluded by name or type: %1$d. Skips hidden paths and common secret names, not secrets embedded in code.</string>
+</resources>

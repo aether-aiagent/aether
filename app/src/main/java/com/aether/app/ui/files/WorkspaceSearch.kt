@@ -8,11 +8,12 @@ import kotlinx.coroutines.ensureActive
 internal data class WorkspaceFileIndex(val paths: List<String>, val limited: Boolean, val unreadable: Int)
 internal data class QuickOpenQuery(val name: String, val line: Int?)
 internal data class ProjectSearchOptions(val query: String, val matchCase: Boolean = false, val regex: Boolean = false,
-    val include: String = "", val exclude: String = "")
+    val include: String = "", val exclude: String = "", val sourceLens: Boolean = false,
+    val sourceExtension: String = "", val wholeTerm: Boolean = false)
 internal data class ProjectSearchHit(val line: Int, val column: Int, val preview: String)
 internal data class ProjectSearchFile(val path: String, val version: String, val decoded: EditorFileCodec.Decoded,
     val hits: List<ProjectSearchHit>, val count: Int)
-internal data class ProjectSearchResult(val files: List<ProjectSearchFile>, val limited: Boolean = false, val skipped: Int = 0) {
+internal data class ProjectSearchResult(val files: List<ProjectSearchFile>, val limited: Boolean = false, val skipped: Int = 0, val excluded: Int = 0) {
     val count get() = files.sumOf { it.count }
 }
 internal data class ProjectReplacement(val source: ProjectSearchFile, val text: String)
@@ -71,6 +72,7 @@ internal object WorkspaceSearch {
     fun expression(options: ProjectSearchOptions): Regex {
         require(options.query.isNotEmpty()) { "Enter text to search." }
         require(options.query.length <= 500) { "Use a search shorter than 500 characters." }
+        if (options.sourceLens) return SourceLens.literalExpression(options.query, options.matchCase, options.wholeTerm)
         return Regex(if (options.regex) options.query else Regex.escape(options.query),
             if (options.matchCase) emptySet() else setOf(RegexOption.IGNORE_CASE))
     }
@@ -88,7 +90,15 @@ internal object WorkspaceSearch {
         Regex(out.append('$').toString(), RegexOption.IGNORE_CASE)
     }
 
+    fun supportsSourceLens(fs: WorkspaceFs?): Boolean = when (fs) {
+        is com.aether.app.workspace.FileFs -> true
+        is com.aether.app.workspace.ChatWorkspaceFs -> fs.bindings.all { it.fs is com.aether.app.workspace.FileFs }
+        else -> false
+    }
+
     suspend fun search(fs: WorkspaceFs, index: WorkspaceFileIndex, options: ProjectSearchOptions): ProjectSearchResult {
+        require(!options.sourceLens || (supportsSourceLens(fs) && !options.regex && SourceLens.validExtensionFilter(options.sourceExtension)))
+        var excluded = 0
         val regex = expression(options)
         val include = patterns(options.include)
         val exclude = patterns(options.exclude)
@@ -99,10 +109,15 @@ internal object WorkspaceSearch {
         var limited = index.limited
         for (path in index.paths) {
             currentCoroutineContext().ensureActive()
+            if (options.sourceLens && !SourceLens.accepts(path)) { excluded++; continue }
+            if (options.sourceLens && !SourceLens.matchesExtension(path, options.sourceExtension)) continue
             fun matches(pattern: Regex) = pattern.matches(path) || pattern.matches(path.substringAfterLast('/'))
             if (include.isNotEmpty() && include.none(::matches) || exclude.any(::matches)) continue
             try {
                 val node = fs.resolve(path)
+                if (options.sourceLens && (node.relPath.removePrefix("./") != path || !SourceLens.accepts(node.relPath))) {
+                    excluded++; continue
+                }
                 if (!node.isFile || node.length > MAX_FILE_BYTES) { skipped++; continue }
                 val bytes = node.openInputStream()?.use(::readLimited) ?: run { skipped++; continue }
                 if (bytes.size > MAX_FILE_BYTES) { skipped++; continue }
@@ -129,10 +144,14 @@ internal object WorkspaceSearch {
                 skipped++
             }
         }
-        return ProjectSearchResult(result, limited, skipped)
+        val ordered = if (!options.sourceLens) result else result.sortedByDescending { file ->
+            file.hits.maxOf { SourceLens.score(file.path, it.preview, options.query) }
+        }
+        return ProjectSearchResult(ordered, limited, skipped, excluded)
     }
 
     fun replacements(result: ProjectSearchResult, options: ProjectSearchOptions, replacement: String): List<ProjectReplacement> {
+        check(!options.sourceLens) { "Source Lens is read-only." }
         check(!result.limited) { "Narrow the search before replacing: these results are incomplete." }
         val expression = expression(options)
         return result.files.mapNotNull { file ->

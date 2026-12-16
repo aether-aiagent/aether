@@ -1,0 +1,13 @@
+<resources>
+    <string name="folder_display_title">Вид папки</string>
+    <string name="folder_display_show">Показать</string>
+    <string name="folder_display_sort">Сортировка</string>
+    <string name="folder_display_all">Все элементы</string>
+    <string name="folder_display_files">Только файлы</string>
+    <string name="folder_display_folders">Только папки</string>
+    <string name="folder_display_ascending">Имя (А–Я)</string>
+    <string name="folder_display_descending">Имя (Я–А)</string>
+    <string name="folder_display_extension">Расширение файла</string>
+    <string name="folder_display_reset">Сбросить</string>
+    <string name="folder_display_no_kind">Нет элементов этого типа</string>
+</resources>

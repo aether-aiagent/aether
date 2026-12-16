@@ -1,0 +1,6 @@
+<resources>
+    <string name="stack_hint_title">Project tools</string>
+    <string name="stack_hint_more">Show matching files</string>
+    <string name="stack_hint_less">Collapse</string>
+    <string name="stack_hint_local">Based only on filenames in this root listing. No file contents read or data sent by this check.</string>
+</resources>

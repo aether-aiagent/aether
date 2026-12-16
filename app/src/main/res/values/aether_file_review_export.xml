@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="aether_review_export_save">Save review summary</string>
+    <string name="aether_review_export_hint">Local text report with line counts, not a patch. No source code is exported.</string>
+    <string name="aether_review_export_unavailable">A review report is unavailable for this preview.</string>
+    <string name="aether_review_export_saved">Review summary saved.</string>
+    <string name="aether_review_export_failed">Could not save the report. Choose a new file in local device storage.</string>
+    <string name="aether_review_export_title">Aether — file review summary (not a patch)</string>
+    <string name="aether_review_export_path">File: %1$s</string>
+    <string name="aether_review_export_counts">Visible lines: +%1$d / −%2$d</string>
+    <string name="aether_review_export_elided">Unchanged context was collapsed.</string>
+    <string name="aether_review_export_truncated">The preview was truncated. These counts are partial.</string>
+    <string name="aether_review_export_path_omitted">File path omitted.</string>
+    <string name="aether_review_export_real_patch">For a real patch, export a separate diff from Git.</string>
+</resources>

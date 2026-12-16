@@ -1,0 +1,9 @@
+<resources>
+    <string name="plan_hint_title">Review before running · source lines (examples)</string>
+    <string name="plan_hint_blank">The plan is empty.</string>
+    <string name="plan_hint_words">Check these mentions in context: %1$s</string>
+    <string name="plan_hint_empty">List markers without text: %1$s</string>
+    <string name="plan_hint_repeat">Repeated list text: %1$s</string>
+    <string name="plan_hint_long">List lines over 500 characters: %1$s</string>
+    <string name="plan_hint_partial">Hints cover only the beginning of this plan.</string>
+</resources>

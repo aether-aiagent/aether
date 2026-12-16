@@ -38,15 +38,17 @@ internal fun ChatAgentDropdown(
         val chevron by androidx.compose.animation.core.animateFloatAsState(if (expanded) 180f else 0f,
             com.aether.app.ui.theme.expressiveSpatialSpec(), label = "agentPillChevron")
         val shape = RoundedCornerShape(50)
-        Row(Modifier.clip(shape).background(scheme.secondaryContainer)
+        Row(Modifier.clip(shape).background(scheme.surfaceContainerHigh)
             .clickable(enabled = enabled, role = Role.Button, onClickLabel = stringResource(R.string.chat_agents_description), onClick = open)
-            .heightIn(min = 44.dp).padding(start = 14.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(18.dp), tint = scheme.onSecondaryContainer)
+            .heightIn(min = 48.dp).padding(start = 14.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(18.dp), tint = scheme.primary)
             Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.chat_agents_set), style = MaterialTheme.typography.labelLarge, color = scheme.onSecondaryContainer)
+            Text(stringResource(R.string.chat_agents_set), modifier = Modifier.weight(1f, fill = false),
+                style = MaterialTheme.typography.labelLarge, color = scheme.onSurface)
             Spacer(Modifier.width(4.dp))
             Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(18.dp)
-                .graphicsLayer { rotationZ = chevron }, tint = scheme.onSecondaryContainer)
+                .graphicsLayer { rotationZ = chevron }, tint = scheme.onSurfaceVariant)
         }
     }
     ChatStartDropdown(selected?.name ?: stringResource(R.string.chat_agents_choose), enabled, modifier, setupTrigger) { dismiss ->

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="chat_agents_title">"Агенты Chat"</string>
+    <string name="chat_agents_title">"Агенты чата"</string>
     <string name="chat_agents_description">"Личные помощники со своим стилем, моделью, навыками и знаниями."</string>
     <string name="chat_agents_manage">"Управление агентами"</string>
     <string name="chat_agents_new">"Создать агента"</string>
@@ -43,7 +43,7 @@
     <string name="chat_agents_file_empty">"Читаемый текст не найден. Для сканов PDF сначала нужно распознавание текста."</string>
     <string name="chat_agents_remove_file">"Убрать %1$s"</string>
     <string name="chat_agents_tools">"Инструменты и память"</string>
-    <string name="chat_agents_tools_desc">"Выберите доступные агенту возможности. Агенты Chat работают в пределах функций Chat."</string>
+    <string name="chat_agents_tools_desc">"Выберите доступные агенту возможности. Агенты чата работают в пределах функций чата."</string>
     <string name="chat_agents_web">"Веб-поиск и страницы"</string>
     <string name="chat_agents_web_desc">"Исследовать интернет и читать ссылки"</string>
     <string name="chat_agents_images">"Просмотр изображений"</string>

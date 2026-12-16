@@ -1,0 +1,11 @@
+<resources>
+    <string name="adr_title">Журнал решений</string>
+    <string name="adr_info">Файл проекта: .aether/decisions.md. Не добавляется в память чата. Не записывайте секреты.</string>
+    <string name="adr_open">Открыть журнал</string>
+    <string name="adr_refresh">Обновить журнал</string>
+    <string name="adr_error">Не удалось обновить журнал. Проверьте права, изменения файла и лимит 32 КиБ, затем обновите.</string>
+    <string name="adr_decision">Решение (160 символов)</string>
+    <string name="adr_reason">Обоснование (2000 символов)</string>
+    <string name="adr_add">Записать решение</string>
+    <string name="adr_unsupported">Доступен только в локальных папках с прямым доступом к файлам. Удалённые проекты и папки без прямого доступа не поддерживаются.</string>
+</resources>

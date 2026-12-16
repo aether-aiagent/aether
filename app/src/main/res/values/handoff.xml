@@ -1,0 +1,10 @@
+<resources>
+    <string name="handoff_title">Task handoff</string>
+    <string name="handoff_note">Manual text only. No chat, files or settings are collected. Export is unencrypted: remove secrets. Import replaces only this temporary draft after confirmation. Nothing runs. Closing clears the draft.</string>
+    <string name="handoff_project">Project label</string>
+    <string name="handoff_task">Task and next step</string>
+    <string name="handoff_preview">Review imported text</string>
+    <string name="handoff_apply">Replace draft</string>
+    <string name="handoff_saved">Saved as plain text.</string>
+    <string name="handoff_error">Check the file, permissions, both fields and possible secrets. Only AETHER-HANDOFF/1 text up to 16 KiB is accepted.</string>
+</resources>

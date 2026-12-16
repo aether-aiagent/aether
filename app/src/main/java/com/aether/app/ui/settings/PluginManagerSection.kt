@@ -37,6 +37,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aether.app.AppContainer
 import com.aether.app.R
 import com.aether.app.plugins.*
+import com.aether.app.workspace.FileFs
 import com.aether.app.workspace.WorkspaceFs
 import kotlinx.coroutines.*
 import com.aether.app.ui.common.Button
@@ -54,6 +55,9 @@ internal fun PluginManagerSection(container: AppContainer, managerOverride: Plug
     val current by container.workspace.current.collectAsStateWithLifecycle(initialValue = null)
     val project by container.workspace.currentProject.collectAsStateWithLifecycle(initialValue = null)
     val fs = workspaceOverride ?: current
+    // An override must not silently route a patch to the user's real workspace.
+    val recipeWorkspace = (if (managerOverride == null) fs else workspaceOverride) as? FileFs
+    var recipeTarget by remember(recipeWorkspace?.displayPath, workspaceOverride) { mutableStateOf<FileFs?>(null) }
     val scope = rememberCoroutineScope()
     val revision by manager.revision.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -445,6 +449,20 @@ internal fun PluginManagerSection(container: AppContainer, managerOverride: Plug
                     }
                 }
                 2 -> {
+                    item(key = "local-edit-recipe") {
+                        PluginPanel {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Icon(Icons.Rounded.Code, null, Modifier.size(22.dp))
+                                Text(stringResource(R.string.recipe_title), style = MaterialTheme.typography.titleMedium)
+                            }
+                            Text(stringResource(if (recipeWorkspace == null) R.string.recipe_local_only else R.string.recipe_intro),
+                                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            OutlinedButton(onClick = { recipeTarget = recipeWorkspace }, enabled = !busy && recipeWorkspace != null,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                                Text(stringResource(R.string.recipe_open))
+                            }
+                        }
+                    }
                     item {
                         PluginPanel {
                             Text(stringResource(R.string.pm_add_title), style = MaterialTheme.typography.titleLarge)
@@ -478,6 +496,9 @@ internal fun PluginManagerSection(container: AppContainer, managerOverride: Plug
                 }
             }
         }
+    }
+    recipeTarget?.let { captured ->
+        LocalEditRecipeDialog(container, captured, workspaceOverride != null, enabled = !busy, onDismiss = { recipeTarget = null })
     }
     prepared?.let { candidate ->
         PluginInstallDialog(candidate, reviewWorkspace, reviewLabel, manager, installed.firstOrNull { it.id == candidate.replacing }, busy, progress,

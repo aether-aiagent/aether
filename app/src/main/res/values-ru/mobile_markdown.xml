@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mobile_markdown_reading_width">Ширина предпросмотра</string>
+    <string name="mobile_markdown_phone">Телефон · 320 dp</string>
+    <string name="mobile_markdown_tablet">Планшет · 600 dp</string>
+    <string name="mobile_markdown_full">Во всю ширину</string>
+</resources>

@@ -357,6 +357,33 @@ class ChatViewModel(
     private var pendingConfigFingerprint: String? = null
     private var startingRun = false
 
+    // send() must reject synchronously to leave the composer's draft and chips intact.
+    // Warm only the selected in-process engine, never the user's HTTP/Termux provider.
+    private var localReady: Boolean? = null
+    private val localProbe = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+        localReady = try {
+            c.localModels.runtimeAvailable()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        } catch (_: LinkageError) {
+            false
+        }
+    }
+
+    private fun acceptsLocalRun(providerId: String?): Boolean {
+        if (providerId == null || !com.aether.app.local.LocalModelCatalog.isLocal(providerId)) return true
+        localProbe.start() // idempotent even when a second tap arrives during the probe
+        // Only read the lazy native handle after the IO probe has initialized it.
+        // A missing symbol discovered by another run can invalidate a previously healthy engine.
+        if (localReady == true && com.aether.app.local.nativeOrNull != null) return true
+        val reason = if (localReady == null) R.string.ui_your_messages_are_still_here_try_again
+            else R.string.local_engine_unavailable_body
+        _state.update { it.copy(error = c.appContext.getString(reason)) }
+        return false
+    }
+
     /**
      * User answered the workspace tools dialog: ticked items are allowed, the rest
      * are remembered as declined until they change, or [trustAll] trusts the whole
@@ -442,6 +469,7 @@ class ChatViewModel(
                 state.activeProvider?.takeIf { state.modelSelectionReady }
                     ?.let { it.copy(model = state.effectiveModel ?: it.model) }
             }.distinctUntilChanged().collect { selected ->
+                if (selected != null && com.aether.app.local.LocalModelCatalog.isLocal(selected.id)) localProbe.start()
                 if (selected != null) launch { c.providers.refreshCatalog(selected.id, automatic = true) }
                 if (selected != null) launch { probeServerContext(selected) }
             }
@@ -869,7 +897,9 @@ class ChatViewModel(
         val rawText = if (!_state.value.conversation.isChat || SlashCommands.isSideQuestion(moved) ||
             VisualCommands.instruction(moved.trim().substringBefore(' ')) != null) moved else typedText
         // Answered aside on the live context; never queued, injected or saved.
-        if (SlashCommands.isSideQuestion(rawText)) return askAside(rawText.trim().removeRange(0, SlashCommands.SIDE_COMMAND.length))
+        if (SlashCommands.isSideQuestion(rawText)) {
+            return sendAsideCommand(rawText.trim().removeRange(0, SlashCommands.SIDE_COMMAND.length))
+        }
         if (compactionJob?.isActive == true) {
             _state.update { it.copy(error = c.appContext.getString(R.string.ui_wait_for_compaction_to_finish_or_stop)) }
             return false
@@ -879,7 +909,8 @@ class ChatViewModel(
         // File-only sends are legitimate: the attachments carry the message.
         if (trimmed.isEmpty() && _state.value.fileAttachments.isEmpty() && _state.value.attachments.isEmpty()) return false
 
-        val resolved = if (_state.value.conversation.isChat && VisualCommands.instruction(trimmed.takeWhile { !it.isWhitespace() }) != null) {
+        val resolved = if (_state.value.conversation.isChat &&
+            (trimmed.equals("/compact", ignoreCase = true) || VisualCommands.instruction(trimmed.takeWhile { !it.isWhitespace() }) != null)) {
             SlashCommands.resolve(trimmed, emptySet(), emptyMap()) { null }
         } else if (trimmed.startsWith("/") && !_state.value.conversation.isChat) {
             SlashCommands.resolve(
@@ -952,7 +983,7 @@ class ChatViewModel(
                 _state.update { it.copy(showEnvSheet = true) }
                 return true
             }
-            SlashCommands.Kind.BTW -> return askAside(resolved.sideQuestion.orEmpty())
+            SlashCommands.Kind.BTW -> return sendAsideCommand(resolved.sideQuestion.orEmpty())
             SlashCommands.Kind.GOAL -> return handleGoal(resolved.goalArgument.orEmpty())
             SlashCommands.Kind.UNKNOWN -> {
                 _state.update { it.copy(error = resolved.error) }
@@ -982,6 +1013,8 @@ class ChatViewModel(
         val command = resolved.command
         if (command != null && (com.aether.app.skills.CommandTemplate.shellCommands(agentText).isNotEmpty() ||
                 com.aether.app.skills.CommandTemplate.fileReferences(agentText).isNotEmpty())) {
+            val selected = _state.value
+            if (!acceptsLocalRun(selected.selectedProviderIdFor(selected.modelSelectionTarget))) return false
             // !`shell` lines and @file references are filled in first, as Claude Code does before the model sees the command.
             viewModelScope.launch {
                 val expanded = runCatching { expandCommand(agentText, command) }.getOrElse { e ->
@@ -1371,17 +1404,26 @@ class ChatViewModel(
         _state.update { it.copy(showCostDialog = false) }
     }
 
+    private fun sendAsideCommand(question: String): Boolean {
+        val state = _state.value
+        if (state.attachments.isNotEmpty() || state.fileAttachments.isNotEmpty() || state.attachmentImports.isNotEmpty()) {
+            _state.update { it.copy(error = c.appContext.getString(R.string.aether_aside_text_only)) }
+            return false
+        }
+        return askAside(question).consumesSlashDraft
+    }
+
     /**
      * Asks [question] on the main task's latest request, so the answer sees
      * everything the agent has read and decided and reuses its prompt cache.
      * Earlier answers of this chat's /btw thread ride along, so follow-ups
      * keep their context. A blank question reopens the thread ready for typing.
      */
-    fun askAside(question: String): Boolean {
+    internal fun askAside(question: String): SideQuestionSubmission {
         val sid = sessionId
         if (sid == null) {
             _state.update { it.copy(error = c.appContext.getString(R.string.btw_error_empty_chat)) }
-            return false
+            return SideQuestionSubmission.UNAVAILABLE
         }
         val text = question.trim()
         // A thread belongs to one chat; opening /btw elsewhere starts fresh.
@@ -1390,9 +1432,10 @@ class ChatViewModel(
             sideGeneration++
             SideThreadUi(sid)
         }
-        if (text.isEmpty() || thread.running) {
+        val submission = sideQuestionSubmission(text, thread.running)
+        if (submission != SideQuestionSubmission.SUBMITTED) {
             _sideThread.value = thread.copy(visible = true)
-            return true
+            return submission
         }
         val history = thread.history()
         val generation = ++sideGeneration
@@ -1437,17 +1480,20 @@ class ChatViewModel(
                 publish(ui)
             }
         }
-        return true
+        return SideQuestionSubmission.SUBMITTED
     }
 
     /** Starts hands-free Live Mode on this chat, creating the chat first when it is still a draft. */
-    fun openLive() {
-        if (_live.value != null) return
+    fun openLive(isForeground: () -> Boolean) {
+        if (_live.value != null || !isForeground()) return
         viewModelScope.launch {
             val sid = try { ensureSession() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                 _state.update { it.copy(error = e.message ?: c.appContext.getString(R.string.live_error_generic)) }
                 return@launch
             }
+            // Session creation suspends. Do not open the mic or dialog if the user
+            // backgrounded Android while it was preparing, or another tap won the race.
+            if (_live.value != null || !isForeground()) return@launch
             val current = _state.value
             val session = LiveModeSession(
                 c, viewModelScope, sid,
@@ -1928,6 +1974,7 @@ class ChatViewModel(
             _state.update { it.copy(error = c.appContext.getString(R.string.ui_no_provider_configured_add_one_from_the)) }
             return false
         }
+        if (!acceptsLocalRun(provider.id)) return false
         val roleModel = retryChoice?.second ?: when {
             s0.dualPlanning && s0.mode == AgentMode.PLAN ->
                 s0.planningModel?.takeIf { it.isNotBlank() }
@@ -2155,8 +2202,8 @@ class ChatViewModel(
         }
     }
 
-    /** Start a distinct Dot conversation using the existing workspace-bound Code engine. */
-    fun startDotChat(draft: String) {
+    /** Open the workspace’s most recent visible Aether chat from its tab, or explicitly start a new one. */
+    fun startDotChat(draft: String, resumeExisting: Boolean = false) {
         if (!_state.value.conversationReady || _state.value.conversationSaving || startingRun || _state.value.busy) return
         if (pendingAttachments.isNotEmpty() || pendingFileAttachments.isNotEmpty() || _state.value.attachmentImports.isNotEmpty()) {
             _state.update { it.copy(error = c.appContext.getString(R.string.chat_switch_attachments)) }
@@ -2172,9 +2219,16 @@ class ChatViewModel(
                     c.sessions.saveConversation(sid, config.copy(draftText = draft))
                 }
                 val workspaceId = sessionId?.let { c.sessions.session(it)?.projectId } ?: c.workspace.currentProjectOnce().id
-                val id = c.sessions.createSession("Aether", workspaceId,
+                val resumed = if (resumeExisting) {
+                    val archived = c.settings.settings.first().archivedSessions
+                    c.sessions.sessions.first().firstOrNull { candidate ->
+                        candidate.projectId == workspaceId && candidate.id !in archived &&
+                            com.aether.app.data.ConversationConfig.decode(candidate.conversationJson).isDot
+                    }?.id
+                } else null
+                val id = resumed ?: c.sessions.createSession("Aether", workspaceId,
                     com.aether.app.data.ConversationConfig(kind = com.aether.app.data.ConversationKind.CODE, dotMode = true))
-                c.chatModels.initialize(id)
+                if (resumed == null) c.chatModels.initialize(id)
                 c.settings.setLastActiveSessionId(id)
                 _navEvents.emit(NavEvent.OpenSession(id))
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
@@ -2542,7 +2596,13 @@ class ChatViewModel(
         return when {
             summary.filesFailed > 0 ->
                 c.appContext.getString(R.string.ui_undo_incomplete_file_s_restored_failed, (summary.filesRestored).toString(), (summary.filesFailed).toString()) +
-                    c.appContext.getString(R.string.ui_history_and_failed_checkpoints_were_kept_retry)
+                    c.appContext.getString(R.string.ui_history_and_failed_checkpoints_were_kept_retry) +
+                    summary.failedPaths.take(5).joinToString("") { path ->
+                        "\n• " + path.take(240).map { ch ->
+                            if (ch.isISOControl() || ch.category == CharCategory.FORMAT ||
+                                ch == '\u2028' || ch == '\u2029') '\uFFFD' else ch
+                        }.joinToString("")
+                    }
             summary.filesTouched == 0 && summary.messagesDeleted == 0 -> "Nothing to rewind for that turn."
             else ->
                 c.appContext.getString(R.string.ui_undo_complete_file_s_restored, (summary.filesRestored).toString()) +

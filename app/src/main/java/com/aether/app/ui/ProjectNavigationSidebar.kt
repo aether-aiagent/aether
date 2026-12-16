@@ -2,6 +2,11 @@ package com.aether.app.ui
 
 import com.aether.app.ui.theme.*
 import com.aether.app.ui.theme.AetherGlassSurface as Surface
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.graphics.luminance
+import com.aether.app.ui.chat.components.ConversationPalette
 import com.aether.app.ui.common.ExpressiveDropdownMenu as DropdownMenu
 import com.aether.app.ui.common.ExpressiveDropdownMenuItem as DropdownMenuItem
 
@@ -9,6 +14,7 @@ import com.aether.app.R
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -20,6 +26,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,6 +45,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
@@ -71,6 +80,7 @@ import com.aether.app.ui.common.TextButton
 internal enum class SidebarProjectAction { OPEN, RENAME, PIN, ARCHIVE, DELETE }
 internal enum class SidebarChatAction { SELECT, RENAME, PIN, ARCHIVE, DETAILS, DELETE }
 internal enum class SidebarActivity { WORKING, NEEDS_YOU }
+private enum class MobileSidebarDestination { HOME, AETHER, MORE }
 
 internal fun sidebarActivity(running: Boolean, pendingPlan: String?, live: RunManager.LiveRunState? = null): SidebarActivity? = when {
     !pendingPlan.isNullOrBlank() || live?.pendingApproval != null || live?.pendingQuestion != null ||
@@ -125,12 +135,37 @@ internal fun ProjectNavigationSidebar(
     savedAnswers: List<SavedAnswerRow> = emptyList(),
     onOpenSavedAnswer: (SavedAnswerRow) -> Unit = {},
     opened: Boolean = true,
+    resumeWorkspaceId: String? = null,
+    onMoreFromOutside: (() -> Unit)? = null,
+    onDotFromOutside: (() -> Unit)? = null,
 ) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     val scheme = MaterialTheme.colorScheme
     val glass = LocalAetherGlass.current.mode != AetherGlassMode.OFF
     val fullScreenMenu = !com.aether.app.ui.LocalDesktopLayout.current
+    val drawerDark = scheme.surface.luminance() < .45f
+    val drawerBackground = if (drawerDark) Color(0xFF222222) else scheme.surfaceContainerLow
+    val actionTray = if (drawerDark) Color(0xFF2F2F2F) else scheme.surfaceContainerHigh
+    val trayRim = BorderStroke(.5.dp, if (drawerDark) Color(0xFF444444) else scheme.outlineVariant)
+    val drawerSearch = remember { FocusRequester() }
+    val newChatFill = if (drawerDark) ConversationPalette.Action else ConversationPalette.User
+    val newChatInk = if (drawerDark) ConversationPalette.ActionInk else Color.White
+    val inChat = currentRoute?.startsWith("chat") == true
+    val shortcuts = LocalSidebarShortcuts.current?.screen?.takeIf { inChat }
+    // Navigating to Settings changes routes before the drawer finishes closing.
+    // Keep the last destination styling but never retain a disposed screen's callbacks.
+    var lastDestination by remember { mutableStateOf(MobileSidebarDestination.HOME) }
+    val destination = when {
+        shortcuts == null -> lastDestination
+        shortcuts.isMore -> MobileSidebarDestination.MORE
+        shortcuts.isDot -> MobileSidebarDestination.AETHER
+        else -> MobileSidebarDestination.HOME
+    }
+    SideEffect { if (shortcuts != null) lastDestination = destination }
+    val historyList = rememberLazyListState()
     var searchOpen by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(searchOpen) { if (searchOpen) historyList.scrollToItem(0) }
+    LaunchedEffect(opened) { if (!opened && fullScreenMenu) searchOpen = false }
     var expandedProjects by rememberSaveable { mutableStateOf(emptyList<String>()) }
     // Workspace groups start open; only the ones the user folds are remembered.
     var collapsedWorkspaces by rememberSaveable { mutableStateOf(emptyList<String>()) }
@@ -152,6 +187,9 @@ internal fun ProjectNavigationSidebar(
     val keyboard = LocalSoftwareKeyboardController.current
     val selection = selectedChats intersect sessions.mapTo(mutableSetOf()) { it.id }
     val selecting = selection.isNotEmpty() || selectionBusy
+    val resumeCandidate = remember(sessions, resumeWorkspaceId, currentProject, archived, projectArchives, selectedSession) {
+        latestSidebarWork(sessions, resumeWorkspaceId, currentProject, archived, projectArchives, selectedSession)
+    }
     val selectableIds = when {
         query.isNotBlank() -> (matching.map { it.id } + messageHits.map { it.sessionId }).toSet() intersect sessions.mapTo(mutableSetOf()) { it.id }
         showSaved -> emptySet()
@@ -160,6 +198,11 @@ internal fun ProjectNavigationSidebar(
         else -> sessions.filter { it.id !in archived }.mapTo(mutableSetOf()) { it.id }
     }
     fun toggle(id: String) { if (!selectionBusy) onSelectedChatsChange(if (id in selection) selection - id else selection + id) }
+    androidx.activity.compose.BackHandler(opened && fullScreenMenu && (searchOpen || query.isNotEmpty()) && !selecting) {
+        keyboard?.hide()
+        searchOpen = false
+        onQueryChange("")
+    }
     androidx.activity.compose.BackHandler(selecting && !selectionBusy) { onSelectedChatsChange(emptySet()) }
     @Composable fun Chat(chat: SessionEntity, indented: Boolean = false, showProject: Boolean = false) {
         SidebarChatRow(chat, chat.id == selectedSession, chat.id in pinned, chat.id in archived, activity(chat),
@@ -171,66 +214,71 @@ internal fun ProjectNavigationSidebar(
         if (glass && !fullScreenMenu) HorizontalDivider(Modifier.padding(start = if (indented) 40.dp else 20.dp, end = 20.dp),
             color = scheme.onSurface.copy(alpha = .16f))
     }
-    @Composable fun Footer() {
-        val uiContext = androidx.compose.ui.platform.LocalContext.current
-        Column(Modifier.fillMaxWidth().onSizeChanged { footerHeight = with(density) { it.height.toDp() } }
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (!chatOnly) {
-                val turn by androidx.compose.animation.core.animateFloatAsState(if (toolsOpen) 180f else 0f,
-                    androidx.compose.animation.core.spring(0.6f, 500f), label = "tools chevron")
-                val panelShape = RoundedCornerShape(if (toolsOpen) 26.dp else 22.dp)
-                Column(Modifier.fillMaxWidth().clip(panelShape).aetherGlass(scheme.surfaceContainer, panelShape)) {
-                    Row(Modifier.fillMaxWidth().clickable { toolsOpen = !toolsOpen }
-                        .semantics { stateDescription = if (toolsOpen) uiContext.getString(R.string.ui_expanded) else uiContext.getString(R.string.ui_collapsed) }
-                        .heightIn(min = 52.dp).padding(start = 10.dp, end = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Box(Modifier.size(32.dp).background(scheme.primaryContainer, MaterialShapes.Cookie9Sided.toShape()),
-                            contentAlignment = Alignment.Center) {
-                            Icon(Icons.Outlined.Widgets, null, Modifier.size(17.dp), tint = scheme.onPrimaryContainer)
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Text(uiContext.getString(R.string.ui_tools), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            Text(changesSummary ?: workspaceSummary, style = MaterialTheme.typography.labelSmall,
-                                color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        Icon(Icons.Outlined.KeyboardArrowDown, null, Modifier.size(20.dp).graphicsLayer { rotationZ = turn },
-                            tint = scheme.onSurfaceVariant)
+    @Composable fun Tools() {
+        if (!chatOnly) {
+            val turn by androidx.compose.animation.core.animateFloatAsState(if (toolsOpen) 180f else 0f,
+                androidx.compose.animation.core.spring(0.6f, 500f), label = "tools chevron")
+            val panelShape = RoundedCornerShape(if (toolsOpen) 26.dp else 22.dp)
+            Column(Modifier.fillMaxWidth().clip(panelShape).aetherGlass(scheme.surfaceContainer, panelShape)) {
+                Row(Modifier.fillMaxWidth().clickable { toolsOpen = !toolsOpen }
+                    .semantics { stateDescription = if (toolsOpen) uiContext.getString(R.string.ui_expanded) else uiContext.getString(R.string.ui_collapsed) }
+                    .heightIn(min = 52.dp).padding(start = 10.dp, end = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(Modifier.size(32.dp).background(scheme.primaryContainer, MaterialShapes.Cookie9Sided.toShape()),
+                        contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.Widgets, null, Modifier.size(17.dp), tint = scheme.onPrimaryContainer)
                     }
-                    androidx.compose.animation.AnimatedVisibility(toolsOpen,
-                        enter = androidx.compose.animation.expandVertically(androidx.compose.animation.core.spring(0.75f, 420f)) +
-                            androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(180)),
-                        exit = androidx.compose.animation.shrinkVertically(androidx.compose.animation.core.spring(0.9f, 700f)) +
-                            androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120))) {
-                        Column(Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                SidebarToolTile("Terminal", Icons.Outlined.Terminal, Modifier.weight(1f),
-                                    selected = currentRoute?.startsWith("terminal") == true, onClick = onTerminal)
-                                SidebarToolTile("Build & test", Icons.Outlined.Build, Modifier.weight(1f),
-                                    selected = currentRoute?.startsWith("build-test") == true, onClick = onBuild)
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                SidebarToolTile(uiContext.getString(R.string.ui_scheduled_tasks), Icons.Outlined.Schedule, Modifier.weight(1f),
-                                    selected = currentRoute == "automation", onClick = onAutomation)
-                                changesSummary?.let { SidebarToolTile(it, Icons.Outlined.Difference, Modifier.weight(1f), onClick = onChanges) }
-                            }
-                            SidebarToolTile(workspaceLabel, Icons.Outlined.FolderOpen, Modifier.fillMaxWidth(),
-                                subtitle = workspaceSummary, onClick = onWorkspaces)
+                    Column(Modifier.weight(1f)) {
+                        Text(uiContext.getString(R.string.ui_tools), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(changesSummary ?: workspaceSummary, style = MaterialTheme.typography.labelSmall,
+                            color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Icon(Icons.Outlined.KeyboardArrowDown, null, Modifier.size(20.dp).graphicsLayer { rotationZ = turn },
+                        tint = scheme.onSurfaceVariant)
+                }
+                androidx.compose.animation.AnimatedVisibility(toolsOpen,
+                    enter = androidx.compose.animation.expandVertically(androidx.compose.animation.core.spring(0.75f, 420f)) +
+                        androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(180)),
+                    exit = androidx.compose.animation.shrinkVertically(androidx.compose.animation.core.spring(0.9f, 700f)) +
+                        androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120))) {
+                    Column(Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            SidebarToolTile(uiContext.getString(R.string.ui_terminal), Icons.Outlined.Terminal, Modifier.weight(1f),
+                                selected = currentRoute?.startsWith("terminal") == true, onClick = onTerminal)
+                            SidebarToolTile(uiContext.getString(R.string.ui_build_test), Icons.Outlined.Build, Modifier.weight(1f),
+                                selected = currentRoute?.startsWith("build-test") == true, onClick = onBuild)
                         }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            SidebarToolTile(uiContext.getString(R.string.ui_scheduled_tasks), Icons.Outlined.Schedule, Modifier.weight(1f),
+                                selected = currentRoute == "automation", onClick = onAutomation)
+                            changesSummary?.let { SidebarToolTile(it, Icons.Outlined.Difference, Modifier.weight(1f), onClick = onChanges) }
+                        }
+                        SidebarToolTile(workspaceLabel, Icons.Outlined.FolderOpen, Modifier.fillMaxWidth(),
+                            subtitle = workspaceSummary, onClick = onWorkspaces)
                     }
                 }
             }
+        }
+    }
+    @Composable fun Footer() {
+        val side = if (fullScreenMenu) 16.dp else 12.dp
+        Column(Modifier.fillMaxWidth().onSizeChanged { footerHeight = with(density) { it.height.toDp() } }
+            .padding(start = side, end = side, top = 10.dp, bottom = if (fullScreenMenu) 14.dp else 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!fullScreenMenu) Tools()
             if (fullScreenMenu) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     Button(onClick = onNewChat, enabled = projectCreationEnabled, shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(containerColor = scheme.primary, contentColor = scheme.onPrimary),
-                        modifier = Modifier.heightIn(min = 48.dp)) {
-                        Icon(Icons.Outlined.EditNote, null, Modifier.size(22.dp))
+                        colors = ButtonDefaults.buttonColors(containerColor = newChatFill, contentColor = newChatInk),
+                        contentPadding = PaddingValues(horizontal = 22.dp, vertical = 8.dp),
+                        modifier = Modifier.weight(1f, fill = false).heightIn(min = 48.dp)) {
+                        Icon(Icons.Outlined.Edit, null, Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(uiContext.getString(if (chatOnly) R.string.settings_telegram_new_chat else R.string.conversation_new_code_chat))
+                        Text(uiContext.getString(R.string.settings_telegram_new_chat),
+                            style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                    Spacer(Modifier.weight(1f))
-                    androidx.compose.material3.Surface(shape = CircleShape, color = scheme.surfaceContainerHigh) {
+                    androidx.compose.material3.Surface(shape = CircleShape, color = actionTray, border = trayRim) {
                         Row {
                             ExpressiveIconButton(onClick = { searchOpen = !searchOpen; if (!searchOpen) onQueryChange("") }) {
                                 Icon(Icons.Outlined.Search, uiContext.getString(R.string.ui_search_chats))
@@ -251,14 +299,24 @@ internal fun ProjectNavigationSidebar(
     }
     // The drawer's opening focus request should land here, not in chat search.
     val panelBackdrop = if (glass) com.kyant.backdrop.backdrops.rememberLayerBackdrop() else null
-    Surface(color = if (fullScreenMenu) scheme.surfaceContainerLow else scheme.surface,
+    Surface(color = if (fullScreenMenu) drawerBackground else scheme.surface,
         contentColor = scheme.onSurface,
         centerOpacityFloor = if (glass) .62f else 0f, exportedBackdrop = panelBackdrop, chrome = fullScreenMenu,
         shape = if (glass && !fullScreenMenu) RoundedCornerShape(32.dp) else androidx.compose.ui.graphics.RectangleShape,
         modifier = Modifier.fillMaxSize()
             .focusable().semantics { contentDescription = uiContext.getString(R.string.ui_project_and_chat_sidebar) }) {
         CompositionLocalProvider(LocalAetherGlassBackdrop provides (panelBackdrop ?: LocalAetherGlassBackdrop.current)) {
-        BoxWithConstraints(Modifier.fillMaxSize().then(if (fullScreenMenu) Modifier.statusBarsPadding().navigationBarsPadding().imePadding() else Modifier)) {
+        // In dark mode use a neutral, low-contrast scrim instead of a blue-tinted
+        // material card. It sits over the existing backdrop only if glass is enabled.
+        val drawerScrim = if (fullScreenMenu && drawerDark) Modifier.background(
+            Brush.verticalGradient(
+                0f to Color(0xFF2A2A2A).copy(alpha = if (glass) .34f else 1f),
+                .60f to Color(0xFF0F0F0F).copy(alpha = if (glass) .28f else 1f),
+                1f to Color(0xFF202020).copy(alpha = if (glass) .90f else 1f),
+            )
+        ) else Modifier
+        BoxWithConstraints(Modifier.fillMaxSize().then(drawerScrim)
+            .then(if (fullScreenMenu) Modifier.statusBarsPadding().navigationBarsPadding().imePadding() else Modifier)) {
             val menuHeight = maxHeight
             val short = menuHeight < 440.dp
             val narrow = maxWidth < 280.dp
@@ -285,13 +343,40 @@ internal fun ProjectNavigationSidebar(
                         ExpressiveIconButton(onClick = onCollapse) { Icon(Icons.AutoMirrored.Outlined.MenuOpen, uiContext.getString(R.string.ui_collapse_sidebar), Modifier.size(19.dp)) }
                     }
                     if (fullScreenMenu) {
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.End) {
-                            ExpressiveIconButton(onClick = onCollapse) { Icon(Icons.AutoMirrored.Outlined.MenuOpen, uiContext.getString(R.string.ui_collapse_sidebar)) }
+                        if (searchOpen || query.isNotBlank()) {
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                ExpressiveIconButton(onClick = {
+                                    keyboard?.hide()
+                                    searchOpen = false
+                                    onQueryChange("")
+                                }) {
+                                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, uiContext.getString(R.string.settings_action_close))
+                                }
+                                Text(uiContext.getString(R.string.ui_search_chats), style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold)
+                            }
+                        } else {
+                            Spacer(Modifier.height(if (short) 16.dp else 50.dp))
+                            val homeAction: (() -> Unit)? = when {
+                                !sectionSwitchEnabled -> null
+                                inChat -> shortcuts?.home?.let { action -> { onCollapse(); action() } }
+                                else -> { { onSelectSection(com.aether.app.data.ConversationKind.CHAT) } }
+                            }
+                            val aetherAction: (() -> Unit)? = if (inChat) {
+                                shortcuts?.dot?.let { action -> { onCollapse(); action() } }
+                            } else onDotFromOutside
+                            val moreAction: (() -> Unit)? = if (inChat) {
+                                shortcuts?.let { screen -> { onCollapse(); if (!screen.isMore) screen.more() } }
+                            } else onMoreFromOutside
+                            MenuNavigationRow(uiContext.getString(R.string.aether_nav_home), R.drawable.ic_dock_home,
+                                destination == MobileSidebarDestination.HOME, homeAction, closing = !opened)
+                            MenuNavigationRow("Aether", R.drawable.ic_dot_agent,
+                                destination == MobileSidebarDestination.AETHER, aetherAction, closing = !opened)
+                            MenuNavigationRow(uiContext.getString(R.string.ui_more), R.drawable.ic_dock_hub_outline,
+                                destination == MobileSidebarDestination.MORE, moreAction, closing = !opened)
+                            Spacer(Modifier.height(8.dp))
                         }
-                        if (!short && !searchOpen) Spacer(Modifier.height((menuHeight * .17f).coerceIn(28.dp, 140.dp)))
-                        MenuNavigationRow(uiContext.getString(R.string.memory_section_chat), Icons.Outlined.Home, chatOnly, sectionSwitchEnabled) { if (chatOnly) onCollapse() else onSelectSection(com.aether.app.data.ConversationKind.CHAT) }
-                        MenuNavigationRow(uiContext.getString(R.string.memory_section_code), Icons.Outlined.Code, !chatOnly, sectionSwitchEnabled) { if (!chatOnly) onCollapse() else onSelectSection(com.aether.app.data.ConversationKind.CODE) }
-                        MenuNavigationRow(uiContext.getString(R.string.settings_providers_title), Icons.Outlined.Hub, false, true, onProviders)
                     } else com.aether.app.ui.chat.components.ConversationSectionSwitcher(
                         com.aether.app.data.ConversationConfig(
                             if (chatOnly) com.aether.app.data.ConversationKind.CHAT else com.aether.app.data.ConversationKind.CODE),
@@ -314,10 +399,15 @@ internal fun ProjectNavigationSidebar(
                     }
                     }
                     if (!selecting || !short) {
+                    if (fullScreenMenu && searchOpen) LaunchedEffect(searchOpen) {
+                        drawerSearch.requestFocus()
+                        keyboard?.show()
+                    }
                     if (!fullScreenMenu || searchOpen || query.isNotBlank()) BasicTextField(query, onQueryChange, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
                         cursorBrush = SolidColor(scheme.primary), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)
+                            .then(if (fullScreenMenu) Modifier.focusRequester(drawerSearch) else Modifier)
                             .semantics { contentDescription = uiContext.getString(R.string.ui_search_chats_and_messages) },
                         decorationBox = { field ->
                             Row(Modifier.fillMaxWidth().heightIn(min = 50.dp).aetherGlass(scheme.surfaceContainerHigh, CircleShape)
@@ -335,7 +425,7 @@ internal fun ProjectNavigationSidebar(
                                 }
                             }
                         })
-                    if (chatOnly) SidebarCollectionButtons(
+                    if (chatOnly && (!fullScreenMenu || searchOpen || savedAnswers.isNotEmpty() || grouped.archived.isNotEmpty() || showArchived)) SidebarCollectionButtons(
                         savedCount = savedAnswers.size, showSaved = showSaved, showArchived = showArchived,
                         onToggleSaved = { onQueryChange(""); showArchived = false; showSaved = !showSaved },
                         onToggleArchived = { onQueryChange(""); showSaved = false; showArchived = !showArchived },
@@ -369,8 +459,34 @@ internal fun ProjectNavigationSidebar(
                 val listDirection = if (androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl) -1 else 1
                 LazyColumn(Modifier.weight(1f).fillMaxWidth()
                     .swapEntrance(chatOnly to projectsView, (if (chatOnly || !projectsView) 1 else -1) * listDirection),
-                    contentPadding = PaddingValues(top = 4.dp, bottom = 10.dp)) {
+                    state = historyList, contentPadding = PaddingValues(top = 4.dp, bottom = 10.dp)) {
                     if ((short || fullScreenMenu) && !selecting) item(key = "sidebar-header") { Header() }
+                    if (fullScreenMenu && !chatOnly && !showArchived && !showSaved && !searchOpen &&
+                        query.isBlank() && !selecting && resumeCandidate != null) {
+                        item(key = "sidebar-resume") {
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+                                    .clip(RoundedCornerShape(20.dp)).background(actionTray)
+                                    .clickable(role = androidx.compose.ui.semantics.Role.Button) {
+                                        keyboard?.hide()
+                                        onChat(resumeCandidate.id)
+                                    }
+                                    .heightIn(min = 56.dp).padding(horizontal = 14.dp, vertical = 9.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Outlined.History, contentDescription = null, modifier = Modifier.size(20.dp),
+                                    tint = if (drawerDark) ConversationPalette.Accent else ConversationPalette.User)
+                                Column(Modifier.weight(1f)) {
+                                    Text(uiContext.getString(R.string.mobile_resume_work), style = MaterialTheme.typography.titleSmall)
+                                    Text(resumeCandidate.title, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+                                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
+                                Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null,
+                                    tint = scheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                            }
+                        }
+                    }
                     if (query.isNotBlank()) {
                         if (matching.isNotEmpty()) {
                             item { SidebarSectionHeader(uiContext.getString(R.string.ui_chats), true, null) }
@@ -453,8 +569,8 @@ internal fun ProjectNavigationSidebar(
                             items(grouped.pinned, key = { "pinned:${it.id}" }) { Chat(it, showProject = true) }
                         }
                         val recent = sessions.filter { it.id !in pinned && it.id !in archived }
-                        if (recent.isNotEmpty() && chatOnly) {
-                            item { SidebarSectionHeader(uiContext.getString(R.string.ui_recent_chats), true, null) }
+                        if (chatOnly && (recent.isNotEmpty() || (fullScreenMenu && grouped.pinned.isEmpty()))) {
+                            item { SidebarSectionHeader(uiContext.getString(if (fullScreenMenu) R.string.ui_chats else R.string.ui_recent_chats), true, null) }
                             items(recent, key = { "chat:${it.id}" }) { Chat(it, showProject = true) }
                         } else if (recent.isNotEmpty()) {
                             item { SidebarSectionHeader(uiContext.getString(R.string.conversation_recent_code_chats), true, null) }
@@ -482,6 +598,8 @@ internal fun ProjectNavigationSidebar(
                                 style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                         }
                     }
+                    if (fullScreenMenu && !chatOnly && !selecting && !searchOpen && query.isBlank())
+                        item(key = "mobile-drawer-tools") { Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { Tools() } }
                     if (short) item { Footer() }
                 }
                 if (!short) Footer()
@@ -628,13 +746,15 @@ private fun SidebarChatRow(chat: SessionEntity, selected: Boolean, pinned: Boole
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     val scheme = MaterialTheme.colorScheme
     val statusColors = LocalStatusColors.current
+    val compact = !LocalDesktopLayout.current && LocalDensity.current.fontScale <= 1.3f
     var menu by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
     val hasDraft = remember(chat.conversationJson) {
         com.aether.app.data.ConversationConfig.decode(chat.conversationJson).draftText.isNotBlank()
     }
     val active = (selecting && checked) || (!selecting && selected)
-    val rowColor by animateColorAsState(if (active) scheme.secondaryContainer
+    val neutralRow = compact && scheme.surface.luminance() < .45f && !selecting
+    val rowColor by animateColorAsState(if (active) (if (neutralRow) Color(0xFF363636) else scheme.secondaryContainer)
         else if (focused) scheme.surfaceContainerHigh else androidx.compose.ui.graphics.Color.Transparent, expressiveEffectsSpec(), label = "Chat selection")
     val rowCorner by animateDpAsState(if (active) 28.dp else 16.dp, androidx.compose.animation.core.spring(0.65f, 500f), label = "Chat row shape")
     val rowShape = RoundedCornerShape(rowCorner)
@@ -653,17 +773,23 @@ private fun SidebarChatRow(chat: SessionEntity, selected: Boolean, pinned: Boole
                     this.selected = if (selecting) checked else selected
                     if (selecting) { role = Role.Checkbox; toggleableState = if (checked) androidx.compose.ui.state.ToggleableState.On else androidx.compose.ui.state.ToggleableState.Off }
                     contentDescription = uiContext.getString(if (selecting) R.string.sidebar_select_chat else R.string.ui_open_1656, chat.title)
+                    if (compact && activity == SidebarActivity.WORKING)
+                        stateDescription = uiContext.getString(R.string.ui_working_1753)
                 }
-                .heightIn(min = 56.dp).padding(start = 16.dp, end = 2.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                .heightIn(min = if (compact) 48.dp else 56.dp).padding(start = 16.dp, end = 2.dp, top = if (compact) 4.dp else 8.dp, bottom = if (compact) 4.dp else 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (selecting) Checkbox(checked, onCheckedChange = null, modifier = Modifier.padding(end = 8.dp).size(24.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(chat.title, style = MaterialTheme.typography.bodyLarge, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (active) scheme.onSecondaryContainer else scheme.onSurface,
+                        Text(chat.title, style = if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (active && !neutralRow) scheme.onSecondaryContainer else scheme.onSurface,
                             maxLines = if (LocalDensity.current.fontScale > 1.3f) 2 else 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false))
+                        if (compact && activity == SidebarActivity.WORKING) {
+                            Box(Modifier.size(9.dp).background(if (neutralRow) Color(0xFF00A4EE) else scheme.primary, CircleShape))
+                        }
                         if (hasDraft) Icon(Icons.Outlined.Edit, uiContext.getString(R.string.ui_draft), Modifier.size(12.dp), tint = scheme.primary)
                     }
+                    if (!compact || indented || projectName != null || activity == SidebarActivity.NEEDS_YOU || archived)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         val color = when (activity) { SidebarActivity.WORKING -> statusColors.success; SidebarActivity.NEEDS_YOU -> statusColors.warning; null -> scheme.onSurfaceVariant }
                         if (activity == SidebarActivity.WORKING) SpinningCookie(color, size = 11.dp)
@@ -676,7 +802,9 @@ private fun SidebarChatRow(chat: SessionEntity, selected: Boolean, pinned: Boole
                 }
                 if (pinned) Icon(Icons.Outlined.PushPin, uiContext.getString(R.string.ui_pinned), Modifier.size(13.dp), tint = scheme.onSurfaceVariant)
             }
-            if (!selecting) Box {
+            // On phones the row exposes the same actions by long press; keep a visible
+            // shortcut for the active chat, keyboard focus and open action menus.
+            if (!selecting && (!compact || selected || focused || menu)) Box {
                 ExpressiveIconButton(onClick = { menu = true }, modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)) {
                     Icon(Icons.Outlined.MoreHoriz, uiContext.getString(R.string.settings_provider_actions_cd, (chat.title).toString()), Modifier.size(18.dp), tint = scheme.onSurfaceVariant)
                 }
@@ -698,14 +826,31 @@ private fun SidebarChatRow(chat: SessionEntity, selected: Boolean, pinned: Boole
 }
 
 @Composable
-private fun MenuNavigationRow(label: String, icon: ImageVector, active: Boolean, enabled: Boolean, onClick: () -> Unit) {
+private fun MenuNavigationRow(
+    label: String,
+    @androidx.annotation.DrawableRes icon: Int,
+    active: Boolean,
+    action: (() -> Unit)?,
+    closing: Boolean,
+) {
     val scheme = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 2.dp)
-        .clip(RoundedCornerShape(20.dp)).clickable(enabled = enabled, onClick = onClick)
-        .heightIn(min = 54.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+    // Keep the outgoing frame stable while closing the drawer. In an open
+    // drawer unavailable rows are dimmed and expose no fake click action.
+    val tint = scheme.onSurface.copy(alpha = if (action != null || closing) 1f else .48f)
+    val semantics = Modifier.semantics(mergeDescendants = true) {
+        selected = active
+        role = Role.Tab
+        if (action == null) disabled()
+    }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+        .clip(RoundedCornerShape(20.dp))
+        .then(if (action != null) Modifier.clickable(enabled = !closing, onClick = action) else Modifier)
+        .then(semantics)
+        .heightIn(min = 56.dp).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-        Icon(icon, null, Modifier.size(28.dp), tint = scheme.onSurface)
-        Text(label, style = MaterialTheme.typography.headlineSmall, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-            color = scheme.onSurface, modifier = Modifier.weight(1f))
+        Icon(painterResource(icon), null, Modifier.size(24.dp), tint = tint)
+        Text(label, style = MaterialTheme.typography.titleLarge,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+            color = tint, modifier = Modifier.weight(1f))
     }
 }

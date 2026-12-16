@@ -491,9 +491,9 @@ internal fun Modifier.settingsEntrance(order: Int): Modifier = composed {
 internal fun SettingsSectionLabel(text: String, modifier: Modifier = Modifier, top: Dp = 10.dp) {
     Text(
         text,
-        modifier.padding(start = 16.dp, top = top, bottom = 2.dp).semantics { heading() },
+        modifier.padding(start = 14.dp, top = top, bottom = 2.dp).semantics { heading() },
         style = MaterialTheme.typography.labelLargeEmphasized,
-        color = MaterialTheme.colorScheme.primary,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
 

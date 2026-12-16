@@ -1,0 +1,4 @@
+<resources>
+    <string name="aether_segment_work">Work</string>
+    <string name="aether_segment_chat">Chat</string>
+</resources>

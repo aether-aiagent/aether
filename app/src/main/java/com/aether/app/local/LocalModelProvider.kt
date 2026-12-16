@@ -21,7 +21,10 @@ class LocalModelProvider(private val manager: LocalModelManager,
         try {
             val id = config.id.removePrefix(LocalModelCatalog.PROVIDER_PREFIX)
             check(config.model == config.id) { "Choose this provider's installed model. Other model IDs cannot run locally." }
-            val limits = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { manager.limits(id) }
+            val limits = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                requireLocalRuntime()
+                manager.limits(id)
+            }
             val mode = limits.thinkingMode
             val requested = options.resolveThinking(config)
             val thinking = requested.copy(level = if (mode.enabled(requested.level != com.aether.app.agent.ThinkingLevel.OFF)) com.aether.app.agent.ThinkingLevel.HIGH else com.aether.app.agent.ThinkingLevel.OFF)
@@ -43,13 +46,19 @@ class LocalModelProvider(private val manager: LocalModelManager,
             for (event in LocalChatCodec.finish(result, chatTools)) emit(event)
         } catch (e: CancellationException) {
             throw e
+        } catch (_: LocalRuntimeUnavailable) {
+            emit(localRuntimeFailure())
         } catch (e: Exception) {
             emit(StreamEvent.Failure(e.message ?: "Local inference failed"))
-        } catch (_: UnsatisfiedLinkError) {
-            emit(StreamEvent.Failure("Local inference is unavailable for this device architecture."))
+        } catch (_: LinkageError) {
+            emit(localRuntimeFailure())
         }
     }
 }
+
+internal fun localRuntimeFailure() = StreamEvent.Failure(
+    NO_LOCAL_RUNTIME, errorCode = "local_runtime_unavailable", retryable = false,
+)
 
 internal class Utf8TokenDecoder {
     private val decoder = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPLACE).onUnmappableCharacter(CodingErrorAction.REPLACE)

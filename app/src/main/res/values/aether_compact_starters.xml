@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="landing_edit_detail">The agent can edit files and run checks.</string>
+    <string name="landing_plan_detail">The agent can inspect the project but cannot edit files.</string>
+    <string name="landing_more">More commands (%1$d)</string>
+    <string name="landing_less">Hide extra commands</string>
+    <string name="landing_new_chat_in">New chat in %1$s</string>
+</resources>

@@ -1,0 +1,11 @@
+<resources>
+    <string name="aether_preflight_title">Проверка структуры проекта</string>
+    <string name="aether_preflight_scope">Смотрим только известные пути. Файлы не открываем, тесты не запускаем.</string>
+    <string name="aether_preflight_local_only">Доступно для локальных проектов с файловой папкой.</string>
+    <string name="aether_preflight_loading">Проверяем пути…</string>
+    <string name="aether_preflight_scan">Проверить проект</string>
+    <string name="aether_preflight_error">Не удалось проверить все пути. Попробуйте ещё раз.</string>
+    <string name="aether_preflight_manifests">Файлы сборки: %1$d</string>
+    <string name="aether_preflight_tests">Папки тестов: %1$d</string>
+    <string name="aether_preflight_instructions">Пути с инструкциями: %1$d</string>
+</resources>

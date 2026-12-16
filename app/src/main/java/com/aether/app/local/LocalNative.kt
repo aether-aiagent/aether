@@ -4,9 +4,17 @@ import androidx.annotation.Keep
 
 @Keep
 object LocalNative {
-    init {
-        System.loadLibrary("aether_local")
-        if (android.os.Process.is64Bit()) check(loadBackend("libggml-cpu.so")) { "CPU inference backend could not load." }
+    // A missing .so is expected on some Termux/ABI combinations. Never poison
+    // this JVM class: direct and repeated checks must give the same answer.
+    internal val backendReady: Boolean = try {
+        if (!android.os.Process.is64Bit()) false else {
+            System.loadLibrary("aether_local")
+            loadBackend("libggml-cpu.so")
+        }
+    } catch (_: LinkageError) {
+        false
+    } catch (_: SecurityException) {
+        false
     }
     external fun loadBackend(path: String): Boolean
     external fun gpuDevice(): String
@@ -49,4 +57,57 @@ object LocalNative {
         fun onOutput(bytes: ByteArray): Boolean = true
         fun onProgress(phase: String, tokens: Int, seconds: Double): Boolean
     }
+}
+
+internal const val NO_LOCAL_RUNTIME =
+    "Local inference is unavailable. Install an Aether build with native libraries for this device."
+
+internal class LocalRuntimeUnavailable(cause: Throwable? = null) : IllegalStateException(NO_LOCAL_RUNTIME, cause)
+
+// A failed JVM object initializer can throw UnsatisfiedLinkError on first use
+// but NoClassDefFoundError on later attempts. Remember that this APK cannot run it.
+internal fun <T : Any> optionalRuntime(load: () -> T): Lazy<T?> = lazy {
+    try {
+        load()
+    } catch (_: LinkageError) {
+        null
+    } catch (_: SecurityException) {
+        null
+    }
+}
+
+private val runtime = optionalRuntime { LocalNative }
+@Volatile private var incompatibleRuntime = false
+internal val nativeOrNull: LocalNative?
+    get() = runtime.value?.takeIf { it.backendReady && !incompatibleRuntime }
+
+internal fun requireLocalRuntime(): LocalNative = nativeOrNull ?: throw LocalRuntimeUnavailable()
+
+// Do not dlopen a previously unused runtime just because Android asks us to free memory.
+internal fun <T> Lazy<T?>.ifInitialized(): T? = if (isInitialized()) value else null
+
+// A library can load and still lack a JNI entry point. Treat that as the same
+// terminal, local-only failure as a missing library, not as a retryable network error.
+internal inline fun <T> nativeCall(block: () -> T): T = try {
+    block()
+} catch (error: LinkageError) {
+    rejectLocalRuntime(error)
+}
+
+internal fun rejectLocalRuntime(error: LinkageError): Nothing {
+    incompatibleRuntime = true
+    throw LocalRuntimeUnavailable(error)
+}
+
+// Keep cleanup callable on an already-created handle even if the active
+// operation discovered a missing JNI symbol and disabled subsequent requests.
+internal inline fun <T> nativeCleanup(fallback: T, block: () -> T): T = try {
+    nativeCall(block)
+} catch (_: LocalRuntimeUnavailable) {
+    fallback
+}
+
+internal fun releaseWarmRuntime() {
+    val loaded = runtime.ifInitialized() ?: return
+    if (loaded.backendReady) nativeCleanup(Unit) { loaded.releaseCachedModel() }
 }

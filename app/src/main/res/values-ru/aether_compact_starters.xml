@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="landing_edit_detail">Агент может менять файлы и запускать проверки.</string>
+    <string name="landing_plan_detail">Агент изучает проект без правок файлов.</string>
+    <string name="landing_more">Ещё команды (%1$d)</string>
+    <string name="landing_less">Скрыть дополнительные команды</string>
+    <string name="landing_new_chat_in">Новый чат в проекте «%1$s»</string>
+</resources>

@@ -1,0 +1,11 @@
+<resources>
+    <string name="studio_stats_copy">Скопировать итоги без названий</string>
+    <string name="studio_stats_summary">Aether · %1$s\nЗапросов: %2$s · Сессий: %3$s\nВходных токенов: %4$s · Выходных: %5$s\nПравок: %6$s · Строк: +%7$s / −%8$s</string>
+    <string name="studio_stats_copied">Итоги скопированы</string>
+    <string name="studio_stats_copy_error">Не удалось скопировать итоги</string>
+    <string name="studio_stats_token_share">Доля токенов</string>
+    <string name="studio_stats_cost_share">Доля расходов с известной оценкой</string>
+    <string name="studio_stats_request_share">Доля запросов</string>
+    <string name="studio_stats_dated_only">Доли моделей рассчитаны только по запросам с датой. Итоги старых сессий могут быть выше.</string>
+    <string name="studio_stats_fraction">%1$s: %2$s</string>
+</resources>

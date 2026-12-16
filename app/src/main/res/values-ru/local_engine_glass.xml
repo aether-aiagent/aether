@@ -1,0 +1,4 @@
+<resources>
+    <string name="local_engine_unavailable_title">Локальный запуск недоступен</string>
+    <string name="local_engine_unavailable_body">В этой сборке не удалось загрузить движок. Файлами GGUF можно управлять. Для запуска моделей, конвертации Safetensors и тестов скорости нужна совместимая сборка с нативными библиотеками.</string>
+</resources>

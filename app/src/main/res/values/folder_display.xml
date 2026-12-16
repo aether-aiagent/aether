@@ -1,0 +1,13 @@
+<resources>
+    <string name="folder_display_title">Folder view</string>
+    <string name="folder_display_show">Show</string>
+    <string name="folder_display_sort">Sort by</string>
+    <string name="folder_display_all">All items</string>
+    <string name="folder_display_files">Files only</string>
+    <string name="folder_display_folders">Folders only</string>
+    <string name="folder_display_ascending">Name (A–Z)</string>
+    <string name="folder_display_descending">Name (Z–A)</string>
+    <string name="folder_display_extension">File extension</string>
+    <string name="folder_display_reset">Reset</string>
+    <string name="folder_display_no_kind">No items of this type</string>
+</resources>

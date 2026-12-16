@@ -1,0 +1,7 @@
+<resources>
+    <string name="knowledge_export">Export knowledge · Markdown</string>
+    <string name="knowledge_hint">Choose saved sections from the last load or save. Open the journal above to include it. Drafts are excluded. The file is unencrypted; choose a trusted local folder outside the project.</string>
+    <string name="knowledge_choose">Save a new .md file…</string>
+    <string name="knowledge_done">Markdown copy saved.</string>
+    <string name="knowledge_failed">Export failed. Try a new file in local storage. An empty or partial copy may remain.</string>
+</resources>

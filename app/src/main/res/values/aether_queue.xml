@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="studio_queue_awaiting_resume">This run is not active. Messages are still queued.</string>
+    <string name="studio_queue_after_step">After the current step</string>
+    <string name="studio_queue_after_run">After the task finishes</string>
+</resources>

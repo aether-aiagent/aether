@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "path": "src/greeting.py",
+  "find": "return \"Hello, Aether\"",
+  "replace": "return \"Hello, Graphite\""
+}

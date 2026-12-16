@@ -1,0 +1,7 @@
+<resources>
+    <string name="aether_aside_text_only">Боковые вопросы принимают только текст. Убери вложения или отправь черновик в основной чат.</string>
+    <string name="aether_edit_concept_prefix">Доработай этот концепт:</string>
+    <string name="aether_edit_concept_prompt">Доработай этот концепт.</string>
+    <string name="aether_help_response_prompt">Помоги разобраться с этим ответом.</string>
+    <string name="aether_markdown_link">Ссылка</string>
+</resources>

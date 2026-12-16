@@ -64,7 +64,8 @@ class CheckpointStore(private val dao: AetherDao, val history: WorkspaceFileHist
      * snapshots, then drop only those restored successfully. Returns how many paths restored cleanly and
      * how many failed (failures were previously silent, the UI now reports
      * them so "undo" can't quietly lie). [RewindResult.paths] lists every
-     * restored relPath so callers can refresh derived state.
+     * restored relPath so callers can refresh derived state. [RewindResult.failedPaths]
+     * lists the checkpoints retained for a retry.
      */
     suspend fun rewind(sessionId: String, turnId: String, workspace: WorkspaceFs): RewindResult {
         val checkpoints = dao.checkpointsForTurn(sessionId, turnId)
@@ -74,6 +75,7 @@ class CheckpointStore(private val dao: AetherDao, val history: WorkspaceFileHist
         var restored = 0
         var failed = 0
         val paths = LinkedHashSet<String>()
+        val failedPaths = LinkedHashSet<String>()
         val ordered = checkpoints.sortedWith(compareBy<com.aether.app.data.db.CheckpointEntity> {
             when { it.wasDirectory -> 0; !it.existedBefore && workspace.resolve(it.relPath).isDirectory -> 2; else -> 1 }
         }.thenByDescending { it.relPath.count { c -> c == '/' } })
@@ -105,15 +107,17 @@ class CheckpointStore(private val dao: AetherDao, val history: WorkspaceFileHist
                 paths += cp.relPath
             } else {
                 failed++
+                failedPaths += cp.relPath
             }
         }
-        return RewindResult(restored, failed, paths)
+        return RewindResult(restored, failed, paths, failedPaths)
     }
 
     data class RewindResult(
         val restored: Int,
         val failed: Int,
         val paths: Set<String> = emptySet(),
+        val failedPaths: Set<String> = emptySet(),
     )
 
     suspend fun clearSession(sessionId: String) {

@@ -95,6 +95,7 @@ internal fun ArtifactCard(
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/html")) { uri ->
         val document = versions.firstOrNull { it.revision == exportingRevision }
         exportingRevision = null
+        if (uri != null && document == null) saveStatus = uiContext.getString(R.string.ui_couldn_t_save_try_again)
         if (uri != null && document != null) scope.launch {
             saveStatus = try {
                 withContext(Dispatchers.IO) {
@@ -165,7 +166,7 @@ internal fun ArtifactCard(
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = {
                     exportingRevision = selected.revision
-                    save.launch(selected.title.replace(Regex("[^a-zA-Z0-9_-]+"), "-").take(64).ifBlank { "concept" } + ".html")
+                    save.launch(com.aether.app.artifacts.artifactExportName(selected.title))
                 }) { Icon(Icons.Outlined.Download, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text(uiContext.getString(R.string.ui_save_html)) }
             }
         }

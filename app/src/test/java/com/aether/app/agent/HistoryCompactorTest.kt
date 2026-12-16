@@ -90,6 +90,47 @@ class HistoryCompactorTest {
         started.await(); job.cancelAndJoin(); assertTrue(job.isCancelled)
     }
 
+    @Test fun `active provider stream still hits the overall deadline`() = runBlocking {
+        val p = provider {
+            flow {
+                while (true) {
+                    // Every event prevents the stall watchdog from firing.
+                    emit(StreamEvent.TextDelta("x"))
+                    delay(5)
+                }
+            }
+        }
+        val error = runCatching {
+            HistoryCompactor.summarize(p, config, "key", history.take(1), 32_000, "sid",
+                stallTimeoutMs = 10_000, totalTimeoutMs = 150)
+        }.exceptionOrNull()
+        assertTrue(error is IllegalStateException)
+        assertTrue(error?.message.orEmpty().contains("time limit"))
+    }
+
+    @Test fun `a too large transcript stops before contacting a provider`() = runBlocking {
+        val huge = listOf(ChatMessage(role = Role.USER, text = "x".repeat(700_000)))
+        var requests = 0
+        val e = runCatching { compact(provider {
+            requests++
+            flowOf(StreamEvent.TextDelta("summary"), StreamEvent.Done("stop"))
+        }, history = huge) }.exceptionOrNull()
+        assertEquals(0, requests)
+        assertTrue(e?.message.orEmpty().contains("too many summary parts"))
+    }
+
+    @Test fun `merging shares the same request budget as initial summaries`() = runBlocking {
+        val transcript = listOf(ChatMessage(role = Role.USER, text = "x".repeat(190_000)))
+        var requests = 0
+        val p = provider {
+            requests++
+            flowOf(StreamEvent.TextDelta("s".repeat(7_000)), StreamEvent.Done("stop"))
+        }
+        val e = runCatching { compact(p, history = transcript) }.exceptionOrNull()
+        assertEquals(HistoryCompactor.MAX_SUMMARY_REQUESTS, requests)
+        assertTrue(e?.message.orEmpty().contains("too many summary parts"))
+    }
+
     @Test fun `model changes and usage apply to subsequent chunks`() = runBlocking {
         var calls = 0
         val switched = config.copy(id = "other", model = "other-model")

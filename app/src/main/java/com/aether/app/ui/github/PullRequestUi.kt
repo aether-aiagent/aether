@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Merge
 import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -43,6 +44,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aether.app.AppContainer
 import com.aether.app.R
+import com.aether.app.agent.CheckStatus
+import com.aether.app.agent.VerificationCheck
 import com.aether.app.agent.VerificationEvidence
 import com.aether.app.core.ChatMessage
 import com.aether.app.core.ToolCallData
@@ -295,10 +298,21 @@ fun GitHubPullRequestDialog(container: AppContainer, fs: WorkspaceFs, projectNam
     var notice by remember { mutableStateOf<String?>(null) }
     var created by remember { mutableStateOf<PullRequestInfo?>(null) }
     var showCommits by rememberSaveable { mutableStateOf(false) }
+    var reviewChecks by remember(sessionId) { mutableStateOf<List<VerificationCheck>?>(null) }
+    var reviewUnavailable by remember(sessionId) { mutableStateOf(false) }
 
     suspend fun description(current: PullRequestPlan): String {
-        val checks = if (includeChecks && sessionId != null)
-            runCatching { VerificationEvidence.collect(container.sessions.messages(sessionId)) }.getOrNull() else null
+        val checks = if (includeChecks && sessionId != null) {
+            try {
+                VerificationEvidence.collect(container.sessions.messages(sessionId))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        } else null
+        reviewChecks = checks
+        reviewUnavailable = includeChecks && sessionId != null && checks == null
         return buildPullRequestBody(null, current.branch, checks)
     }
     fun act(block: suspend () -> Unit) {
@@ -433,6 +447,32 @@ fun GitHubPullRequestDialog(container: AppContainer, fs: WorkspaceFs, projectNam
             includeChecks, !busy) { checked -> includeChecks = checked; if (!bodyEdited) act { body = description(current) } }
         SwitchRow(stringResource(R.string.pr_draft_label), stringResource(R.string.pr_draft_body), draft, !busy) { draft = it }
 
+        MobilePullRequestReview(
+            branchIsDistinct = branch.branch != branch.base,
+            title = title,
+            body = body,
+            route = stringResource(R.string.mobile_pr_draft_route, branch.repository, branch.branch, branch.base),
+            sessionKnown = sessionId != null,
+            includesChecks = includeChecks,
+            checksUnavailable = reviewUnavailable,
+            checks = reviewChecks,
+            manualDescription = bodyEdited,
+            busy = busy,
+            onCopy = { text ->
+                val clipboard = context.getSystemService(ClipboardManager::class.java)
+                val copied = if (clipboard == null) false else runCatching {
+                    val clip = ClipData.newPlainText(context.getString(R.string.mobile_pr_draft_copy), text)
+                    clip.description.extras = android.os.PersistableBundle().apply {
+                        putBoolean("android.content.extra.IS_SENSITIVE", true)
+                    }
+                    clipboard.setPrimaryClip(clip)
+                }.isSuccess
+                Toast.makeText(context, context.getString(
+                    if (copied) R.string.mobile_pr_draft_copied else R.string.mobile_pr_draft_copy_failed),
+                    Toast.LENGTH_SHORT).show()
+            },
+        )
+
         if (branch.commits.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().clickable { showCommits = !showCommits }.padding(vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically) {
@@ -451,6 +491,66 @@ fun GitHubPullRequestDialog(container: AppContainer, fs: WorkspaceFs, projectNam
                     val more = branch.ahead - branch.commits.size
                     if (more > 0) Text(stringResource(R.string.pr_more, more), style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
                 }
+            }
+        }
+    }
+}
+
+// Copy the documented text exactly, without command output or hidden metadata.
+internal fun mobilePullRequestDraft(title: String, body: String, route: String): String? {
+    val heading = title.trim()
+    if (heading.isEmpty() || heading.length > 256 || route.length > 1024 || body.length > 24_000) return null
+    return listOf(route, heading, body.trim()).filter(String::isNotEmpty).joinToString("\n\n")
+}
+
+@Composable
+private fun MobilePullRequestReview(
+    branchIsDistinct: Boolean,
+    title: String,
+    body: String,
+    route: String,
+    sessionKnown: Boolean,
+    includesChecks: Boolean,
+    checksUnavailable: Boolean,
+    checks: List<VerificationCheck>?,
+    manualDescription: Boolean,
+    busy: Boolean,
+    onCopy: (String) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val text = remember(title, body, route) { mobilePullRequestDraft(title, body, route) }
+    val summary = when {
+        manualDescription -> stringResource(R.string.mobile_pr_draft_manual)
+        !sessionKnown -> stringResource(R.string.mobile_pr_draft_no_session)
+        !includesChecks -> stringResource(R.string.mobile_pr_draft_checks_off)
+        checksUnavailable || checks == null -> stringResource(R.string.mobile_pr_draft_checks_unavailable)
+        checks.isEmpty() -> stringResource(R.string.mobile_pr_draft_no_checks)
+        else -> stringResource(R.string.mobile_pr_draft_counts,
+            checks.count { it.status == CheckStatus.PASSED },
+            checks.count { it.status == CheckStatus.FAILED },
+            checks.count { it.status == CheckStatus.UNKNOWN || it.status == CheckStatus.STALE })
+    }
+    Surface(color = scheme.surfaceContainerLow, shape = MaterialTheme.shapes.large,
+        border = BorderStroke(1.dp, scheme.outlineVariant), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Checklist, null, Modifier.size(20.dp), tint = scheme.primary)
+                Text(stringResource(R.string.mobile_pr_draft_review), style = MaterialTheme.typography.titleSmall)
+            }
+            Text(stringResource(if (branchIsDistinct) R.string.mobile_pr_draft_distinct_branches
+                else R.string.mobile_pr_draft_same_branch), style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(if (title.isNotBlank()) R.string.mobile_pr_draft_title_present
+                else R.string.mobile_pr_draft_title_missing), style = MaterialTheme.typography.bodySmall)
+            Text(summary, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            Text(stringResource(R.string.mobile_pr_draft_copy_note), style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant)
+            if (title.isNotBlank() && text == null) Text(stringResource(R.string.mobile_pr_draft_too_long),
+                style = MaterialTheme.typography.bodySmall, color = scheme.error)
+            OutlinedButton(onClick = { text?.let(onCopy) }, enabled = text != null && !busy,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Icon(Icons.Outlined.ContentCopy, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.mobile_pr_draft_copy))
             }
         }
     }

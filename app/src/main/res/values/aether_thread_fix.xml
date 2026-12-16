@@ -1,0 +1,7 @@
+<resources>
+    <string name="aether_aside_text_only">Side questions only take text. Remove attachments or send the draft in the main chat.</string>
+    <string name="aether_edit_concept_prefix">Revise this concept:</string>
+    <string name="aether_edit_concept_prompt">Revise this concept.</string>
+    <string name="aether_help_response_prompt">Help me with this response.</string>
+    <string name="aether_markdown_link">Link</string>
+</resources>

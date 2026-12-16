@@ -64,7 +64,7 @@ internal object ChatActivityPresentation {
     }
 
     /** Preserve model request boundaries: thought, commentary, calls, then the next request. */
-    fun timeline(messages: List<ChatMessage>, running: List<ToolCallData> = emptyList(), streamingThinking: String = "", streamId: String = "live", streamingCommentary: String = ""): List<Entry> {
+    fun timeline(messages: List<ChatMessage>, running: List<ToolCallData> = emptyList(), streamingThinking: String = "", streamId: String = "live", streamingCommentary: String = "", includeReasoning: Boolean = true): List<Entry> {
         val results = messages.filter { it.role == Role.TOOL }.associateBy { it.toolCallId }
         val parents = messages.withIndex().filter { it.value.role == Role.ASSISTANT && it.value.toolCallId == null }
         val answerIndex = parents.lastOrNull()?.takeIf { it.value.toolCalls.isEmpty() }?.index
@@ -72,14 +72,14 @@ internal object ChatActivityPresentation {
         return buildList {
             for ((index, message) in parents) {
                 val key = message.id ?: "message-$index"
-                if (message.thinking.isNotBlank() || message.thinkingMs > 0 || (message.generation.reasoningTokens ?: 0) > 0)
+                if (includeReasoning && (message.thinking.isNotBlank() || message.thinkingMs > 0 || (message.generation.reasoningTokens ?: 0) > 0))
                     add(Entry.Thought("$key-thinking", message.thinking, message.thinkingMs))
                 if (message.text.isNotBlank() && index != answerIndex) add(Entry.Commentary("$key-commentary", message.text))
                 message.toolCalls.filter { it.name != "offer_code_handoff" }.forEach { call ->
                     if (seenCalls.add(call.id)) add(Entry.Tool("tool-${call.id}", call, results[call.id]))
                 }
             }
-            if (streamingThinking.isNotBlank()) add(Entry.Thought("$streamId-thinking", streamingThinking, 0))
+            if (includeReasoning && streamingThinking.isNotBlank()) add(Entry.Thought("$streamId-thinking", streamingThinking, 0))
             if (streamingCommentary.isNotBlank()) add(Entry.Commentary("$streamId-commentary", streamingCommentary))
             running.filter { it.name != "offer_code_handoff" && seenCalls.add(it.id) }.forEach {
                 add(Entry.Tool("tool-${it.id}", it, results[it.id]))

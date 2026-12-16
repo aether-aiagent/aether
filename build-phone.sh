@@ -3,6 +3,20 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 umask 077
+die() { printf '%s\n' "$*" >&2; exit 1; }
+check_only=0
+if (( $# == 1 )) && [[ $1 == --check-only ]]; then
+  check_only=1
+elif (( $# )); then
+  die "Usage: bash build-phone.sh [--check-only]"
+fi
+phone=0
+if [ -n "${TERMUX_VERSION:-}" ] || [[ "${PREFIX:-}" == */com.termux/* ]]; then
+  phone=1
+  private_home=$(cd "$HOME" && pwd -P)
+  [[ "$(pwd -P)" == "$private_home/"* ]] || die "Extract the project in Termux HOME, not shared storage."
+  echo "Termux: -PphoneNoNative. No bundled local LLM engine in the standard phone build."
+fi
 export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/android-sdk}}"
 # Some SDK archives extract into an extra android-sdk directory.
 if [ ! -f "$ANDROID_HOME/platforms/android-37.0/android.jar" ] && [ ! -f "$ANDROID_HOME/platforms/android-37/android.jar" ]; then
@@ -22,17 +36,73 @@ if [ ! -f gradle/wrapper/gradle-wrapper.jar ]; then
   echo "Gradle wrapper jar missing; extract the complete source archive." >&2
   exit 1
 fi
-# Retain a single local signing key across builds. Never publish this file.
-mkdir -p signing-keys
-if [ ! -f signing-keys/debug.keystore ]; then
-  keytool -genkeypair -keystore signing-keys/debug.keystore -storetype JKS -storepass android \
+# Reuse an explicitly selected private debug key in place. Never copy a key out
+# of an earlier project or silently pick a random previous build directory.
+use_external=0
+if [[ ${AETHER_KEYSTORE+x} ]]; then
+  use_external=1
+  [[ $AETHER_KEYSTORE == /* && -f $AETHER_KEYSTORE && ! -L $AETHER_KEYSTORE ]] ||
+    die "AETHER_KEYSTORE must be the absolute path to an existing regular file, not a symlink."
+  [[ ${AETHER_NEW_KEY:-0} != 1 ]] || die "Do not request a new key and an existing key together."
+  private_home=$(cd "$HOME" && pwd -P)
+  key=$(realpath -e -- "$AETHER_KEYSTORE")
+  [[ $key == "$private_home/"* ]] || die "Signing key must be inside private HOME."
+else
+  [[ ! -L signing-keys && ! -L signing-keys/debug.keystore ]] || die "Refusing a linked signing path."
+  key="$(pwd -P)/signing-keys/debug.keystore"
+fi
+if [[ -e $key ]]; then
+  [[ ${AETHER_NEW_KEY:-0} != 1 ]] || die "A project key already exists. Never overwrite or replace it."
+  [[ -f $key && -r $key && -O $key ]] || die "Invalid key ownership or permissions."
+  if (( phone || use_external )); then
+    case "$(stat -c '%a' -- "$key")" in
+      400|600) ;;
+      *) die "Signing key must be private (permissions 600 or 400).";;
+    esac
+  fi
+  echo "Existing debug signing key selected; compare its digest to your installed version."
+else
+  (( ! use_external )) || die "Selected key disappeared."
+  if (( phone )) && [[ ${AETHER_NEW_KEY:-0} != 1 ]]; then
+    die "No key selected. Set AETHER_KEYSTORE to the previous key, or AETHER_NEW_KEY=1 for a first install only."
+  fi
+  echo "New debug key requested: NOT compatible with previous signers."
+fi
+signer=$(command -v apksigner || true)
+if [ -z "$signer" ]; then
+  signer=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner 2>/dev/null | sort -V | tail -1 || true)
+fi
+if (( phone )); then
+  [[ -n $signer && -x $signer ]] || die "Install apksigner in Termux."
+  command -v aapt2 >/dev/null || die "Install the Termux-native aapt2 package first."
+  command -v aidl >/dev/null || die "Install the Termux-native aidl package first."
+  compgen -G "$ANDROID_HOME/build-tools/*/" >/dev/null || die "SDK build-tools not found."
+fi
+command -v sha256sum >/dev/null || die "Install coreutils (sha256sum)."
+command -v unzip >/dev/null || command -v jar >/dev/null || die "Install unzip or JDK jar."
+if [[ ! -e $key ]] && (( ! check_only )); then
+  mkdir -p signing-keys
+  keytool -genkeypair -keystore "$key" -storetype JKS -storepass android \
     -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
     -dname "CN=Android Debug,O=Android,C=US"
+  chmod 600 "$key"
 fi
-chmod 600 signing-keys/debug.keystore
+if [[ -f $key ]]; then
+  expected_digest=$(keytool -exportcert -alias androiddebugkey -keystore "$key" -storepass android |
+      sha256sum | awk '{print $1}') || die "Cannot read Android debug certificate."
+  echo "Selected certificate SHA-256: $expected_digest"
+fi
+if (( check_only )); then
+  echo "Static preflight OK. No key creation, SDK modifications, Gradle tasks or installation."
+  exit 0
+fi
+[[ -f $key && -n ${expected_digest:-} ]] || die "Signing key unavailable."
+for path in dist build-phone.log local.properties; do
+  [[ ! -L $path ]] || die "Refusing a linked output or settings path: $path"
+done
 # Default: quick, non-debuggable release. Opt into R8 shrinking when APK size
 # matters more than build latency. Never run clean or debug/test tasks here.
-args=(:app:assembleRelease -Pandroid.injected.testOnly=false --build-cache --daemon --stacktrace)
+args=(:app:assembleRelease "-PaetherPhoneKeyStore=$key" -Pandroid.injected.testOnly=false --build-cache --daemon --stacktrace)
 if [ "${AETHER_COMPACT:-0}" != 1 ]; then args+=(-PfastApk); fi
 # GPU cannot compile JVM bytecode / Android resources. Keep the CPU pipeline
 # incremental, and use the phone's available memory to cap parallel work.
@@ -41,7 +111,7 @@ if [ "${AETHER_CONFIG_CACHE:-0}" = 1 ]; then
 else
   args+=(--no-configuration-cache)
 fi
-if [ -n "${TERMUX_VERSION:-}" ] || [[ "${PREFIX:-}" == */com.termux/* ]]; then
+if (( phone )); then
   aapt=$(command -v aapt2) || { echo "Install the Termux-native aapt2 package first." >&2; exit 1; }
   "$aapt" version
   command -v aidl >/dev/null || { echo "Install the Termux-native aidl package first." >&2; exit 1; }
@@ -101,23 +171,40 @@ bash gradlew "${args[@]}" 2>&1 | tee build-phone.log
 apk=app/build/outputs/apk/release/app-release.apk
 test -s "$apk"
 mkdir -p dist
-cp "$apk" dist/Aether-v3.2.apk
-# Termux-native apksigner can be used, or a runnable SDK build-tools version.
-signer=$(command -v apksigner || true)
-if [ -z "$signer" ]; then
-  signer=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner 2>/dev/null | sort -V | tail -1 || true)
+# Verify before promoting the result. Never auto-install or uninstall anything.
+stage=$(mktemp -d dist/.verify.XXXXXX)
+trap 'rm -f "$stage/entries" "$stage/native-libraries.txt" "$stage/signature-verification.log" "$stage/Aether-v3.3.apk" "$stage/SHA256SUMS.txt"; rmdir "$stage" || true' EXIT
+cp "$apk" "$stage/Aether-v3.3.apk"
+if command -v unzip >/dev/null; then
+  unzip -Z1 "$stage/Aether-v3.3.apk" > "$stage/entries"
+else
+  jar tf "$stage/Aether-v3.3.apk" > "$stage/entries"
 fi
+grep -Fxq AndroidManifest.xml "$stage/entries" || die "APK is missing AndroidManifest.xml."
+{
+  echo "Aether native libraries (ZIP entries only; not a runtime test):"
+  for component in local device pty adb; do
+    name="libaether_${component}.so"
+    awk -F/ -v name="$name" '$1=="lib" && NF==3 && $3==name { found=1; print name ": " $2 }
+          END { if (!found) print name ": absent" }' "$stage/entries"
+  done
+} | tee "$stage/native-libraries.txt"
 if [ -n "$signer" ]; then
-  if ! "$signer" verify --min-sdk-version 23 --verbose --print-certs dist/Aether-v3.2.apk > dist/signature-verification.log 2>&1; then
-    cat dist/signature-verification.log >&2
+  if ! "$signer" verify --min-sdk-version 23 --verbose --print-certs "$stage/Aether-v3.3.apk" > "$stage/signature-verification.log" 2>&1; then
+    cat "$stage/signature-verification.log" >&2
     exit 1
   fi
-  grep -E '^(Verifies|Verified using v[123] scheme|Number of signers:)' dist/signature-verification.log || true
+  grep -E '^(Verifies|Verified using v[123] scheme|Number of signers:|(Signer #[0-9]+|V[0-9]+([.][0-9]+)? Signer:) certificate SHA-256 digest:)' "$stage/signature-verification.log" || true
+  actual_digest=$(awk '/^(Signer #[0-9]+|V[0-9]+([.][0-9]+)? Signer:) certificate SHA-256 digest:/ {
+      n++; d=tolower($NF); if (length(d)!=64 || d !~ /^[0-9a-f]+$/) bad=1
+    }
+    END { if (n==1 && !bad) print d; else exit 1 }' "$stage/signature-verification.log")
+  [[ $actual_digest == "$expected_digest" ]] || die "Signature verification did not confirm the selected certificate."
   echo "Full signature report: dist/signature-verification.log"
 else
-  echo "WARNING: apksigner unavailable; signature has not been independently checked." >&2
+  echo "WARNING: apksigner unavailable; signature has not been independently checked." | tee "$stage/signature-verification.log" >&2
 fi
-if command -v sha256sum >/dev/null; then
-  (cd dist && sha256sum Aether-v3.2.apk > SHA256SUMS.txt)
-fi
-echo "APK: $PWD/dist/Aether-v3.2.apk"
+(cd "$stage" && sha256sum Aether-v3.3.apk > SHA256SUMS.txt)
+mv -f "$stage/native-libraries.txt" "$stage/signature-verification.log" "$stage/SHA256SUMS.txt" dist/
+mv -f "$stage/Aether-v3.3.apk" dist/Aether-v3.3.apk
+echo "APK: $PWD/dist/Aether-v3.3.apk"

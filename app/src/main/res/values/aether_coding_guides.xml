@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="work_tour">Project tour</string>
+    <string name="work_tour_hint">Trace one feature through the codebase</string>
+    <string name="work_tour_example">Follow a message from the composer to storage</string>
+    <string name="work_prdraft">Draft a pull request</string>
+    <string name="work_prdraft_hint">Summarize a local diff without publishing</string>
+    <string name="work_prdraft_example">Describe the staged changes and list unrun checks</string>
+</resources>

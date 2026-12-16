@@ -1,0 +1,8 @@
+<resources>
+    <string name="aether_automation_search_history">Поиск по истории запусков</string>
+    <string name="aether_automation_search_empty">Нет совпадений по названию</string>
+    <string name="aether_automation_search_tasks">Поиск задач</string>
+    <string name="aether_scheduled_no_tasks">Пока нет задач</string>
+    <string name="aether_scheduled_add_hint">Нажмите +, чтобы запланировать задачу.</string>
+    <string name="aether_scheduled_menu">Новая задача и действия расписания</string>
+</resources>

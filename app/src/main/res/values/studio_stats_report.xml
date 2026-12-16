@@ -1,0 +1,11 @@
+<resources>
+    <string name="studio_stats_copy">Copy totals without names</string>
+    <string name="studio_stats_summary">Aether · %1$s\nRequests: %2$s · Sessions: %3$s\nInput tokens: %4$s · Output tokens: %5$s\nEdits: %6$s · Lines: +%7$s / −%8$s</string>
+    <string name="studio_stats_copied">Usage totals copied</string>
+    <string name="studio_stats_copy_error">Could not copy totals</string>
+    <string name="studio_stats_token_share">Token share</string>
+    <string name="studio_stats_cost_share">Share of known estimated cost</string>
+    <string name="studio_stats_request_share">Request share</string>
+    <string name="studio_stats_dated_only">Model shares only use dated activity. Older session totals may be higher.</string>
+    <string name="studio_stats_fraction">%1$s: %2$s</string>
+</resources>

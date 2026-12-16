@@ -12,4 +12,9 @@ class CompactAgentModelLabelTest {
         assertEquals("gpt-5.4", compactAgentModelLabel("openai/gpt-5.4"))
         assertEquals("my-minimax-m3", compactAgentModelLabel("my-minimax-m3"))
     }
+    @Test fun keepsTheRouteWhenFreeIsAmbiguous() {
+        assertEquals("kilo-auto/free", compactAgentModelLabel(" kilo-auto/free "))
+        assertEquals("openrouter/free", compactAgentModelLabel("openrouter/free"))
+        assertEquals("free", compactAgentModelLabel("free"))
+    }
 }

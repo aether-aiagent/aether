@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="forge_recipes_title">Coding recipes</string>
+    <string name="forge_recipes_detail">Fill the draft without sending</string>
+    <string name="forge_recipe_plan">Plan and criteria</string>
+    <string name="forge_recipe_build">Diagnose a build</string>
+    <string name="forge_recipe_test">Regression test</string>
+    <string name="forge_recipe_review">Review changes</string>
+    <string name="forge_prompt_plan">"Plan this task. List acceptance criteria, assumptions, risks, and verification steps. Do not edit any files. Task: "</string>
+    <string name="forge_prompt_build">"Help diagnose this ordinary build failure. Point out the first actionable error, distinguish it from warnings, and propose the smallest fix and how to verify it. Do not edit files yet. Build log: "</string>
+    <string name="forge_prompt_test">"Propose a regression test for the behavior below. Specify inputs and expected outcomes, including an edge case. Keep the test narrowly scoped. Behavior: "</string>
+    <string name="forge_prompt_review">"Review the current diff without editing files. Report concrete behavior regressions or missing tests with file and line references. Separate confirmed issues from questions. Focus: "</string>
+</resources>

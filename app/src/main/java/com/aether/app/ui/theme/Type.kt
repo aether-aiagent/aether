@@ -4,34 +4,25 @@ import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.aether.app.R
 
 /**
- * Google Sans Flex, bundled locally so the typeface renders identically on every
- * device (no Play Services / network dependency). It is a variable font, so asking
- * for Medium/Bold/SemiBold renders from its weight axis rather than fake-bold.
+ * Bundle full Latin and Cyrillic coverage, so mixed-script prose doesn't switch
+ * typefaces mid-word. Android can still choose fallbacks for other alphabets.
  */
-val GoogleSans = FontFamily(Font(R.font.google_sans_flex_variable))
+val GoogleSans = FontFamily(
+    Font(R.font.aether_noto_sans_regular, FontWeight.Normal),
+    Font(R.font.aether_noto_sans_bold, FontWeight.Bold),
+    Font(R.font.aether_noto_sans_italic, FontWeight.Normal, FontStyle.Italic),
+    Font(R.font.aether_noto_sans_bold_italic, FontWeight.Bold, FontStyle.Italic),
+)
 
-/**
- * Noto Sans Mono, the Google-family monospace, for code, paths, diffs and numbers.
- * Without it every one of those falls back to the platform's Droid Sans Mono, which
- * reads as the oldest type in the app next to Google Sans Flex prose. Subset to
- * Latin, punctuation and box-drawing glyphs (191 KB) with the weight axis kept, so
- * Medium/SemiBold still render from the variable font.
- */
-val AetherMono = FontFamily(Font(R.font.noto_sans_mono_variable))
+/** Fixed-width Latin and Cyrillic for code, paths and diffs. */
+val AetherMono = FontFamily(Font(R.font.aether_noto_mono))
 
-/**
- * Tuned M3 Expressive type scale on Google Sans Flex.
- *
- * Skipped letter-spacing on large display/headline roles reads more like Google's
- * app typography; body/label roles keep small positive tracking for readability.
- * The *Emphasized roles (SemiBold) are what gives headers and greetings their
- * confident Google weight.
- */
 internal val AetherTypography: Typography = run {
     val base = Typography()
     fun t(

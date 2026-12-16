@@ -1,0 +1,14 @@
+<resources>
+    <string name="project_notebook_title">Блокнот проекта</string>
+    <string name="project_notebook_notice">Текстовые копии остаются на этом устройстве и не передаются агенту автоматически.</string>
+    <string name="project_notebook_open">Открыть блокнот</string>
+    <string name="project_notebook_refresh">Обновить блокнот</string>
+    <string name="project_notebook_empty">Заметок пока нет. Откройте сохранённый ответ этой рабочей области и нажмите «Сохранить в блокнот».</string>
+    <string name="project_notebook_save_answer">Сохранить в блокнот</string>
+    <string name="project_notebook_save_notice">Сохранить текстовую копию в блокноте «%1$s»? Она останется на этом устройстве, даже если убрать исходную закладку.</string>
+    <string name="project_notebook_already_saved">Этот ответ уже есть в блокноте.</string>
+    <string name="project_notebook_too_long">В блокнот можно скопировать только непустой ответ длиной до %1$d символов.</string>
+    <string name="project_notebook_error">Блокнот недоступен или заполнен. Общий лимит: 60 заметок.</string>
+    <string name="project_notebook_remove">Удалить копию из блокнота</string>
+    <string name="project_notebook_remove_notice">Сохранённый ответ и исходный чат не изменятся.</string>
+</resources>

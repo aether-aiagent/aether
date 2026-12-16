@@ -5,6 +5,8 @@ import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import androidx.compose.ui.layout.layout
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.verticalScroll
@@ -87,12 +89,9 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.outlined.ForkRight
 import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.StopCircle
-import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.MoreHoriz
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -133,6 +132,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
@@ -144,7 +145,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import com.aether.app.ui.chat.components.AgentStatusBar
 import com.aether.app.ui.chat.components.ApprovalCard
-import com.aether.app.ui.chat.components.AssistantText
+import com.aether.app.ui.chat.components.AssistantAnswerBubble
+import com.aether.app.ui.chat.components.AssistantBubbleSurface
 import com.aether.app.ui.chat.components.EmptyState
 import com.aether.app.ui.chat.components.EnvSheet
 import com.aether.app.ui.chat.components.EnvironmentInstallCard
@@ -164,7 +166,6 @@ import com.aether.app.ui.chat.components.SkillUsedBadge
 import com.aether.app.ui.chat.components.SlashSuggestions
 import com.aether.app.ui.chat.components.SubagentCard
 import com.aether.app.ui.chat.components.SubagentPagerCard
-import com.aether.app.ui.chat.components.ThinkingBlock
 import com.aether.app.ui.chat.components.ToolCallCard
 import com.aether.app.ui.chat.components.ToolGroupCard
 import com.aether.app.ui.chat.components.TurnActivityCard
@@ -245,6 +246,12 @@ private fun ChatScreenContent(
     // Lazy list content and its derived lookup maps must use the same snapshot.
     val state = viewModel.state.collectAsStateWithLifecycle().value
     val isDot = state.conversation.isDot
+    // Sharing is a foreground capability of this loaded, ordinary Chat only.
+    // Never restore permission or retarget it to another conversation.
+    val shareableId = state.sessionId?.takeIf {
+        state.conversation.isChat && state.conversationReady && !state.isLoadingMessages && state.messages.isNotEmpty()
+    }
+    var sharingChat by remember(viewModel, shareableId) { mutableStateOf(false) }
     val subagentResults by remember(state.sessionId) {
         state.sessionId?.let { sid -> viewModel.container.runManager.subagents.forSession(sid)
             .map { list -> list.associate { it.id to (it.status to it.output) } }.distinctUntilChanged() }
@@ -630,36 +637,15 @@ private fun ChatScreenContent(
     }
 
     fun openCodeSection() {
-        showFeatureHub = false
         if (state.conversation.isChat || isDot) {
             viewModel.prepareSectionSwitch(composerValue.text) {
+                showFeatureHub = false
                 sectionFocus.clearFocus(force = true)
                 onSelectSection(com.aether.app.data.ConversationKind.CODE)
             }
-        }
+        } else showFeatureHub = false
     }
 
-    if (showFeatureHub) com.aether.app.ui.chat.components.AetherFeatureHub(
-        onDismiss = { showFeatureHub = false },
-        onHome = {
-            showFeatureHub = false
-            if (!state.conversation.isChat) viewModel.prepareSectionSwitch(composerValue.text) {
-                onSelectSection(com.aether.app.data.ConversationKind.CHAT)
-            }
-        },
-        onMenu = { showFeatureHub = false; onOpenDrawer() },
-        onSettings = { showFeatureHub = false; onOpenSettings() },
-        onAgents = { showFeatureHub = false; showChatAgents = true },
-        onDot = { showFeatureHub = false; if (!isDot) viewModel.startDotChat(composerValue.text) },
-        onCode = ::openCodeSection,
-        onFiles = { showFeatureHub = false; onOpenFiles() },
-        onTerminal = { showFeatureHub = false; onOpenTerminal() },
-        onPage = { page ->
-            showFeatureHub = false
-            viewModel.container.pendingSettingsScroll.value = settingsTarget(page, null)
-            onOpenSettings()
-        },
-    )
     if (showChatAgents) com.aether.app.ui.chat.components.ChatAgentsSheet(viewModel.container,
         onDismiss = { showChatAgents = false },
         onStart = { agent -> viewModel.startAgentChat(agent, composerValue.text) { showChatAgents = false } },
@@ -876,6 +862,7 @@ private fun ChatScreenContent(
             activeProviderId = currentProviderId,
             activeModel = currentModel,
             catalogs = state.catalogs,
+            compactEntry = !desktopLayout,
             onDismiss = { activeModelPickerTarget = null },
             onSelect = { providerId, model ->
                 viewModel.selectModelForTarget(target, providerId, model)
@@ -1017,7 +1004,7 @@ private fun ChatScreenContent(
     sideThread?.takeIf { it.visible && it.sessionId == state.sessionId }?.let { thread ->
         com.aether.app.ui.chat.components.SideQuestionSheet(
             thread = thread,
-            onAsk = { viewModel.askAside(it) },
+            onAsk = { viewModel.askAside(it) == SideQuestionSubmission.SUBMITTED },
             onStop = viewModel::stopAside,
             onHide = viewModel::hideAside,
             onClear = viewModel::clearAside,
@@ -1189,31 +1176,50 @@ private fun ChatScreenContent(
 
     // Undo confirmation: what exactly this rewind will revert, per file.
     confirmRewindTurn?.let { tid ->
-        val preview by produceState<ChatViewModel.RewindPreview?>(initialValue = null, tid) {
-            value = runCatching { viewModel.rewindPreview(tid) }.getOrNull()
+        var previewRequest by remember(tid) { mutableIntStateOf(0) }
+        var visibleFiles by remember(tid) { mutableIntStateOf(12) }
+        val previewSession = remember(tid) { state.sessionId }
+        val canPreview = previewSession != null && state.sessionId == previewSession && !state.busy
+        // A previous request's result cannot authorize confirmation for a new checkpoint.
+        val preview by androidx.compose.runtime.key(tid, previewSession, previewRequest, canPreview) {
+            produceState<Result<ChatViewModel.RewindPreview?>?>(initialValue = null) {
+                if (!canPreview) return@produceState
+                value = try {
+                    Result.success(viewModel.rewindPreview(tid))
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Result.failure(error)
+                }
+            }
         }
+        val readyPreview = preview?.getOrNull()
         AlertDialog(
             onDismissRequest = { confirmRewindTurn = null },
             title = { Text(uiContext.getString(R.string.ui_undo_to_this_checkpoint)) },
             text = {
-                when (val p = preview) {
-                    null -> Row(
+                val p = readyPreview
+                when {
+                    state.busy -> Text(uiContext.getString(R.string.ui_stop_the_running_agent_first))
+                    !canPreview -> Text(uiContext.getString(R.string.mobile_rewind_preview_unavailable))
+                    preview == null -> Row(
                         horizontalArrangement = Arrangement.Center,
                         modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
                     ) { CircularProgressIndicator(Modifier.size(22.dp)) }
 
+                    p == null -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(uiContext.getString(R.string.mobile_rewind_preview_unavailable))
+                        TextButton(onClick = { previewRequest++ }) {
+                            Text(uiContext.getString(R.string.mobile_rewind_retry))
+                        }
+                    }
+
                     else -> Column(
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier.verticalScroll(rememberScrollState()),
                     ) {
                         Text(
-                            buildString {
-                                append(uiContext.getString(R.string.ui_file_s_revert_to_their_earlier_state, (p.files.size).toString()))
-                                if (p.turns > 1) append(uiContext.getString(R.string.ui_this_turn_later, (p.turns - 1).toString()))
-                                if (p.messagesDeleted > 0) {
-                                    append(uiContext.getString(R.string.ui_message_s_roll_back, (p.messagesDeleted).toString()))
-                                }
-                            },
+                            uiContext.getString(R.string.mobile_rewind_scope, p.turns, p.files.size, p.messagesDeleted),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1225,7 +1231,13 @@ private fun ChatScreenContent(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        p.files.take(12).forEach { stat ->
+                        if (p.files.any { it.willBeDeleted }) Text(
+                            uiContext.getString(R.string.mobile_rewind_deletion_warning, p.files.count { it.willBeDeleted }),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        val ordered = remember(p) { p.files.sortedByDescending { it.willBeDeleted } }
+                        ordered.take(visibleFiles).forEach { stat ->
                             val scheme = MaterialTheme.colorScheme
                             val dotColor = when {
                                 stat.willBeDeleted -> scheme.error
@@ -1282,19 +1294,16 @@ private fun ChatScreenContent(
                                 modifier = Modifier.padding(vertical = 4.dp),
                             )
                         }
-                        if (p.files.size > 12) {
-                            Text(
-                                uiContext.getString(R.string.ui_more_file_s, (p.files.size - 12).toString()),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                        if (p.files.size > visibleFiles) {
+                            TextButton(onClick = { visibleFiles = (visibleFiles + 12).coerceAtMost(p.files.size) }) {
+                                Text(uiContext.getString(R.string.mobile_rewind_show_more, p.files.size - visibleFiles))
+                            }
                         }
                     }
                 }
             },
             confirmButton = {
-                val ready = preview != null &&
-                    (preview!!.files.isNotEmpty() || preview!!.messagesDeleted > 0)
+                val ready = canPreview && readyPreview?.let { it.files.isNotEmpty() || it.messagesDeleted > 0 } == true
                 TextButton(
                     enabled = ready,
                     onClick = {
@@ -1304,7 +1313,8 @@ private fun ChatScreenContent(
                             snackbar.showSnackbar(message)
                         }
                     },
-                ) { Text(uiContext.getString(R.string.ui_undo), color = MaterialTheme.colorScheme.error) }
+                ) { Text(uiContext.getString(R.string.mobile_rewind_confirm),
+                    color = if (ready) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) }
             },
             dismissButton = {
                 TextButton(onClick = { confirmRewindTurn = null }) { Text(uiContext.getString(R.string.settings_action_cancel)) }
@@ -1323,11 +1333,21 @@ private fun ChatScreenContent(
     )
 
     val selectSection by androidx.compose.runtime.rememberUpdatedState(onSelectSection)
+    fun openChatSection() {
+        if (!state.conversation.isChat) viewModel.prepareSectionSwitch(composerValue.text) {
+            sectionFocus.clearFocus(force = true)
+            selectSection(com.aether.app.data.ConversationKind.CHAT)
+        }
+    }
+
     LaunchedEffect(viewModel) {
         viewModel.navEvents.collect { event ->
             when (event) {
                 is NavEvent.NewChat -> onNewChat()
-                is NavEvent.OpenSession -> onNavigateToSession(event.id)
+                is NavEvent.OpenSession -> {
+                    showFeatureHub = false
+                    onNavigateToSession(event.id)
+                }
                 is NavEvent.SelectSection -> viewModel.prepareSectionSwitch(composerValue.text) {
                     sectionFocus.clearFocus(force = true)
                     scheduleKeyboard?.hide()
@@ -1534,14 +1554,18 @@ private fun ChatScreenContent(
     ) { uris: List<Uri> -> uris.forEach { viewModel.attachFile(it) } }
 
     val voiceController = rememberVoiceInputController(viewModel.container)
+    val liveLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val openForegroundLive = {
+        viewModel.openLive { liveLifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) }
+    }
     val livePermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) viewModel.openLive()
+        if (granted) openForegroundLive()
         else scope.launch { snackbar.showSnackbar(uiContext.getString(R.string.live_error_permission)) }
     }
     val startLive: (() -> Unit)? = if (!globalSettings.liveMode.enabled) null else fun() {
         voiceController.releaseAll()
         if (androidx.core.content.ContextCompat.checkSelfPermission(toastContext, android.Manifest.permission.RECORD_AUDIO) ==
-            android.content.pm.PackageManager.PERMISSION_GRANTED) viewModel.openLive()
+            android.content.pm.PackageManager.PERMISSION_GRANTED) openForegroundLive()
         else livePermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
     }
     var pendingLockedRecord by remember { mutableStateOf(false) }
@@ -1566,8 +1590,7 @@ private fun ChatScreenContent(
                                 } else if (state.voiceAutoSend && !state.busy && !autoSendSuppressed) {
                                     val autoMsg = if (base.isBlank()) transcribed else "$base $transcribed"
                                     if (!isPunctuationOnly(autoMsg)) {
-                                        setComposerText("")
-                                        viewModel.send(autoMsg)
+                                        if (viewModel.send(autoMsg)) setComposerText("") else setComposerText(autoMsg)
                                     } else setComposerText(base)
                                 } else setComposerText(if (base.isBlank()) transcribed else "$base $transcribed")
                                 autoSendSuppressed = false
@@ -1581,8 +1604,7 @@ private fun ChatScreenContent(
                                 if (isFinal && !transcribed.isNullOrBlank() && !state.busy && state.voiceAutoSend && !autoSendSuppressed) {
                                         val autoMsg = if (base.isBlank()) transcribed else "$base $transcribed"
                                         if (!isPunctuationOnly(autoMsg)) {
-                                            setComposerText("")
-                                            viewModel.send(autoMsg)
+                                            if (viewModel.send(autoMsg)) setComposerText("") else setComposerText(autoMsg)
                                         } else {
                                             setComposerText(base)
                                         }
@@ -1651,8 +1673,165 @@ private fun ChatScreenContent(
         )
     }
     val compactAgentChrome = !desktopLayout && !state.conversation.isChat
-    var composerThinkingMenu by remember(state.sessionId, currentModel, compactAgentChrome) { mutableStateOf(false) }
-    Scaffold(
+    val composerModelId = currentModel?.takeIf { it.isNotBlank() }
+    val composerModelLabel = when {
+        !state.modelSelectionReady -> stringResource(R.string.ui_loading_model)
+        currentProvider == null -> stringResource(R.string.ui_choose_a_model)
+        else -> com.aether.app.ui.chat.components.composerActiveModelLabel(
+            modelEntry.displayName, composerModelId, currentProvider.name,
+        )
+    }
+    // A real model selected from the in-sheet shortlist should update the sheet, not dismiss it.
+    var composerThinkingMenu by remember(state.sessionId, state.modelSelectionTarget, compactAgentChrome) { mutableStateOf(false) }
+    var composerQuickModel by remember(state.sessionId, currentProvider?.id, currentModel, compactAgentChrome) { mutableStateOf(false) }
+    val quickModelVisible = composerQuickModel && currentProvider != null && !desktopLayout
+    if (quickModelVisible && currentProvider != null) {
+        com.aether.app.ui.chat.components.QuickModelPanel(
+            model = currentModel?.takeIf { it.isNotBlank() } ?: currentProvider.name,
+            resolved = thinking,
+            level = state.thinkingLevel,
+            levels = thinkingLevels,
+            editable = state.modelSelectionReady && !state.modelSelectionBusy,
+            onPickModel = {
+                composerQuickModel = false
+                scheduleKeyboard?.hide()
+                activeModelPickerTarget = state.modelSelectionTarget
+            },
+            onSettings = {
+                composerQuickModel = false
+                composerThinkingMenu = true
+                scheduleKeyboard?.hide()
+            },
+            onDismiss = { composerQuickModel = false },
+            onThinking = viewModel::setThinkingLevel,
+            onCustomThinking = { viewModel.setCustomThinking(currentProvider.copy(model = currentModel.orEmpty()), it) },
+        )
+    }
+    if (composerThinkingMenu && !desktopLayout && currentProvider != null) {
+        com.aether.app.ui.chat.components.CompactModelSettingsSheet(
+            model = currentModel?.takeIf { it.isNotBlank() } ?: currentProvider.name,
+            level = state.thinkingLevel,
+            levels = thinkingLevels,
+            resolved = thinking,
+            appliesNext = state.busy,
+            onDismiss = { composerThinkingMenu = false },
+            onPickModel = {
+                composerThinkingMenu = false
+                activeModelPickerTarget = state.modelSelectionTarget
+            },
+            onSetThinking = viewModel::setThinkingLevel,
+            onCustomLevel = { viewModel.setCustomThinking(currentProvider.copy(model = currentModel.orEmpty()), it) },
+            onCustomize = {
+                composerThinkingMenu = false
+                addingReasoning = false
+                editingReasoning = currentProvider.copy(model = currentModel.orEmpty())
+            },
+            onAddLevel = {
+                composerThinkingMenu = false
+                addingReasoning = true
+                editingReasoning = currentProvider.copy(model = currentModel.orEmpty())
+            },
+            modelProvider = currentProvider,
+            modelCatalog = state.catalogs[currentProvider.id].orEmpty(),
+            editable = state.modelSelectionReady && !state.modelSelectionBusy,
+            onSelectModel = { providerId, modelId -> viewModel.selectModelForTarget(state.modelSelectionTarget, providerId, modelId) },
+        )
+    }
+    val shortcuts = com.aether.app.ui.LocalSidebarShortcuts.current
+    val lifecycleState by liveLifecycle.currentStateFlow.collectAsStateWithLifecycle()
+    val resumed = lifecycleState == androidx.lifecycle.Lifecycle.State.RESUMED
+    val openMoreOnResume = shortcuts?.openMoreOnResume == true
+    val dismissMoreOnResume = shortcuts?.dismissMoreOnResume == true
+    val maySwitch = state.conversationReady && !state.conversationSaving && !state.busy
+    fun openMore() {
+        composerQuickModel = false
+        sectionFocus.clearFocus(force = true)
+        scheduleKeyboard?.hide()
+        showFeatureHub = true
+    }
+    LaunchedEffect(shortcuts, resumed, openMoreOnResume, dismissMoreOnResume) {
+        if (resumed && shortcuts != null) {
+            if (openMoreOnResume) {
+                shortcuts.openMoreOnResume = false
+                shortcuts.dismissMoreOnResume = false
+                openMore()
+            } else if (dismissMoreOnResume) {
+                shortcuts.dismissMoreOnResume = false
+                showFeatureHub = false
+            }
+        }
+    }
+    fun openHomeFromTools() {
+        if (state.conversation.isChat) showFeatureHub = false
+        else if (maySwitch) viewModel.prepareSectionSwitch(composerValue.text) {
+            showFeatureHub = false
+            onSelectSection(com.aether.app.data.ConversationKind.CHAT)
+        }
+    }
+    val openDotFromTools: (() -> Unit)? = if (isDot || maySwitch) {
+        { if (isDot) showFeatureHub = false else viewModel.startDotChat(composerValue.text, resumeExisting = true) }
+    } else null
+    com.aether.app.ui.BindSidebarShortcuts(
+        isDot = isDot,
+        isMore = showFeatureHub,
+        onHome = if (state.conversation.isChat || maySwitch) ::openHomeFromTools else null,
+        onMore = ::openMore,
+        onDot = openDotFromTools,
+        onNewChat = if (maySwitch) {
+            {
+                if (isDot) viewModel.startDotChat(composerValue.text)
+                else viewModel.prepareSectionSwitch(composerValue.text) {
+                    showFeatureHub = false
+                    onNewChat()
+                }
+            }
+        } else null,
+    )
+    // Keep speech active when the user opens More during a reply.
+    var autoSpokenIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    LaunchedEffect(globalSettings.ttsAlwaysSpeak, state.sessionId) {
+        autoSpokenIds = if (globalSettings.ttsAlwaysSpeak) {
+            state.messages.mapNotNull { it.id }.toSet()
+        } else {
+            emptySet()
+        }
+    }
+    LaunchedEffect(state.messages, globalSettings.ttsAlwaysSpeak) {
+        if (!globalSettings.ttsAlwaysSpeak) return@LaunchedEffect
+        val known = autoSpokenIds
+        if (known.isEmpty() && state.messages.isNotEmpty()) {
+            // Turned on with a chat already open: don't read history.
+            autoSpokenIds = state.messages.mapNotNull { it.id }.toSet()
+            return@LaunchedEffect
+        }
+        val fresh = state.messages.filter { it.id != null && it.id !in known }
+        if (fresh.isEmpty()) return@LaunchedEffect
+        autoSpokenIds = known + fresh.mapNotNull { it.id }
+        fresh.forEach { message ->
+            if (message.role == Role.ASSISTANT && message.toolCallId == null &&
+                message.text.isNotBlank()
+            ) {
+                message.id?.let { viewModel.container.tts.enqueueAuto(it, message.text) }
+            }
+        }
+    }
+
+    if (showFeatureHub) com.aether.app.ui.chat.components.AetherFeatureHub(
+        onDismiss = { showFeatureHub = false },
+        onHome = if (state.conversation.isChat || maySwitch) ::openHomeFromTools else null,
+        onMenu = onOpenDrawer,
+        onSettings = onOpenSettings,
+        onAgents = { showChatAgents = true },
+        onDot = openDotFromTools,
+        onCode = ::openCodeSection,
+        onFiles = onOpenFiles,
+        onTerminal = onOpenTerminal,
+        onPage = { page ->
+            viewModel.container.pendingSettingsScroll.value = settingsTarget(page, null)
+            onOpenSettings()
+        },
+    )
+    else Scaffold(
         containerColor = if (com.aether.app.ui.theme.LocalAetherCanvasVisible.current) androidx.compose.ui.graphics.Color.Transparent else MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface,
         topBar = {
@@ -1661,9 +1840,19 @@ private fun ChatScreenContent(
             MainHeader(
                 conversation = state.conversation,
                 modelInComposer = !desktopLayout,
+                compactMobileChrome = !desktopLayout,
+                showDotIdentity = state.conversationReady && !state.isLoadingMessages &&
+                    state.messages.isEmpty() && state.streamingText.isNullOrEmpty() && !state.busy,
+                onLive = startLive,
+                onNewDot = if (!desktopLayout && isDot && !state.conversationSaving && !state.busy) {
+                    { viewModel.startDotChat(composerValue.text) }
+                } else null,
+                onModelShelf = if (!desktopLayout && currentProvider != null) {
+                    { scheduleKeyboard?.hide(); composerQuickModel = true }
+                } else null,
                 sessionTitle = state.sessionTitle,
-                workspaceName = currentProject?.name,
-                workspaceControl = if (compactAgentChrome && showCodeWorkspacePicker) {
+                workspaceName = currentProject?.let { com.aether.app.ui.chat.components.chatWorkspaceLabel(it) },
+                workspaceControl = if (compactAgentChrome && !isDot && showCodeWorkspacePicker) {
                     {
                         com.aether.app.ui.chat.components.CodeWorkspaceDropdown(
                             workspaces = startWorkspaces,
@@ -1714,6 +1903,7 @@ private fun ChatScreenContent(
                 onToggleDualPlanning = viewModel::toggleDualPlanning,
                 onOpenContext = { showContext = true },
                 onOpenChatSettings = { showChatSettings = true },
+                onShareSession = if (shareableId != null && !sharingChat) ({ sharingChat = true }) else null,
                 onOpenSources = { chatSources = null; showChatSources = true },
                 chatPinned = state.sessionId in globalSettings.pinnedSessions,
                 chatArchived = state.sessionId in globalSettings.archivedSessions,
@@ -1747,7 +1937,15 @@ private fun ChatScreenContent(
                     pinnedToBottom = false
                 },
             )
-            if (isDot) {
+            if (sharingChat && shareableId != null) androidx.compose.runtime.key(viewModel, shareableId) {
+                SharedSessionDialog(
+                    messages = state.messages,
+                    activeTurnId = if (state.busy) state.currentTurnId
+                        ?: state.messages.lastOrNull { it.turnId != null }?.turnId else null,
+                    onDismiss = { sharingChat = false },
+                )
+            }
+            if (isDot && desktopLayout) {
                 com.aether.app.ui.chat.components.DotIdentityBar(
                     workspace = currentProject?.name.orEmpty(), busy = state.busy,
                     enabled = !state.busy && !state.conversationSaving,
@@ -1849,10 +2047,16 @@ private fun ChatScreenContent(
                 .padding(if (floatingGlass) PaddingValues(bottom = padding.calculateBottomPadding()) else padding)
                 // The keyboard height already covers the navigation bar, so imePadding below must not add it again (#127).
                 .consumeWindowInsets(padding)
-                .background(if (com.aether.app.ui.theme.LocalAetherCanvasVisible.current) androidx.compose.ui.graphics.Color.Transparent else MaterialTheme.colorScheme.surface),
+                .background(when {
+                    com.aether.app.ui.theme.LocalAetherCanvasVisible.current -> androidx.compose.ui.graphics.Color.Transparent
+                    else -> MaterialTheme.colorScheme.surface
+                }),
             contentAlignment = Alignment.TopCenter,
         ) {
             val chatLayout = com.aether.app.ui.theme.LocalChatLayout.current
+            val phoneConversation = !desktopLayout && (state.conversation.isChat || isDot)
+            val timelineTop = if (phoneConversation) 20.dp else 24.dp
+            val replyLead = if (phoneConversation) 8.dp * chatLayout.density.scale else 0.dp
             Column(
                 modifier = Modifier
                     .then(if (desktopLayout) Modifier.widthIn(max = 880.dp) else Modifier)
@@ -1898,14 +2102,6 @@ private fun ChatScreenContent(
                         }
                     }
                     map
-                }
-                // Every model that answered in a turn, in order, so a fallback mid-turn shows both.
-                val turnModels = remember(state.messages) {
-                    state.messages.filter { it.turnId != null && it.role == Role.ASSISTANT }
-                        .groupBy { it.turnId!! }
-                        .mapValues { (_, messages) -> messages.mapNotNull { m ->
-                            m.generation.model?.let { com.aether.app.core.ChatExperience.modelLabel(it) ?: it }
-                        }.distinct() }
                 }
                 val turnSpeeds = remember(state.messages) {
                     state.messages.filter { it.turnId != null }
@@ -1983,41 +2179,15 @@ private fun ChatScreenContent(
                     waitingPrompt = state.pendingApproval ?: state.pendingQuestion,
                     runningCalls = state.runningCalls, codeTools = !state.conversation.isChat, play = rumble,
                     flow = rumbleFlowPhase, breathe = rumbleBreath)
-                var autoSpokenIds by remember { mutableStateOf<Set<String>>(emptySet()) }
-                LaunchedEffect(appSettings.ttsAlwaysSpeak, state.sessionId) {
-                    autoSpokenIds = if (appSettings.ttsAlwaysSpeak) {
-                        state.messages.mapNotNull { it.id }.toSet()
-                    } else {
-                        emptySet()
-                    }
-                }
-                LaunchedEffect(state.messages, appSettings.ttsAlwaysSpeak) {
-                    if (!appSettings.ttsAlwaysSpeak) return@LaunchedEffect
-                    val known = autoSpokenIds
-                    if (known.isEmpty() && state.messages.isNotEmpty()) {
-                        // Turned on with a chat already open: don't read history.
-                        autoSpokenIds = state.messages.mapNotNull { it.id }.toSet()
-                        return@LaunchedEffect
-                    }
-                    val fresh = state.messages.filter { it.id != null && it.id !in known }
-                    if (fresh.isEmpty()) return@LaunchedEffect
-                    autoSpokenIds = known + fresh.mapNotNull { it.id }
-                    fresh.forEach { message ->
-                        if (message.role == Role.ASSISTANT && message.toolCallId == null &&
-                            message.text.isNotBlank()
-                        ) {
-                            message.id?.let { viewModel.container.tts.enqueueAuto(it, message.text) }
-                        }
-                    }
-                }
-
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
                         .onSizeChanged { chatViewportHeight = it.height },
                 ) {
-                    if (state.isLoadingMessages) {
+                    val awaitingInitialContent = !state.conversationReady ||
+                        (!isDot && state.messages.isEmpty() && !state.modelSelectionReady)
+                    if (state.isLoadingMessages || awaitingInitialContent) {
                         ChatLoadingSkeleton(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -2036,7 +2206,7 @@ private fun ChatScreenContent(
                                 .motionBlur(listState)
                                 .nestedScroll(userScrollObserver),
                             contentPadding = PaddingValues(
-                                start = chatLayout.sideMargin.dp, top = 24.dp * chatLayout.density.scale + (if (floatingGlass) padding.calculateTopPadding() else 0.dp),
+                                start = chatLayout.sideMargin.dp, top = timelineTop * chatLayout.density.scale + (if (floatingGlass) padding.calculateTopPadding() else 0.dp),
                                 end = chatLayout.sideMargin.dp,
                                 bottom = 24.dp * chatLayout.density.scale + (if (floatingGlass) with(density) { glassComposerHeight.toDp() } else 0.dp),
                             ),
@@ -2074,20 +2244,21 @@ private fun ChatScreenContent(
                                     } else content()
                                 }
                             }
-                            // One composition path keeps the disclosure and its inner scroll
-                            // position intact when live activity becomes a saved message.
+                            // Do not insert empty LazyColumn items for reasoning-only turns.
                             fun chatActivityItem(activityKey: String?, messages: List<ChatMessage>, running: Boolean, committed: Boolean) {
+                                val writing = running && !state.streamingText.isNullOrBlank()
+                                if ((!running || writing) && com.aether.app.core.ChatActivityPresentation.timeline(
+                                        messages, running = if (running) state.runningCalls else emptyList(), includeReasoning = false,
+                                    ).isEmpty()) return
                                 indexedItem(key = "chat-turn-$activityKey-activity", contentType = ChatListContentType.Thinking) {
                                     com.aether.app.ui.chat.components.ChatActivity(messages, live = running,
-                                        showThinkingMetrics = true,
+                                        showReasoning = false,
                                         thinkingTiming = state.thinkingTiming.takeIf { running && !committed },
-                                        reasoningTokens = state.reasoningTokens.takeIf { running && !committed },
                                         turnStartedAt = state.turnStartedAt.takeIf { running },
                                         autoExpand = !appSettings.chatKeepThinkingCollapsed,
                                         onStep = rumble,
                                         runningCalls = if (running) state.runningCalls else emptyList(),
-                                        streamingThinking = if (running && !committed) state.streamingThinking.orEmpty() else "",
-                                        writing = running && !state.streamingText.isNullOrBlank(),
+                                        writing = writing,
                                         streamId = state.streamingMessageId ?: "live",
                                         onOpenUrl = { url -> webPreviewUrl = url; showWebPreview = true })
                                 }
@@ -2101,7 +2272,7 @@ private fun ChatScreenContent(
                                     }
                                 }
                             }
-                            if (state.messages.isEmpty() && state.streamingText == null) {
+                            if (state.conversationReady && (state.modelSelectionReady || isDot) && state.messages.isEmpty() && state.streamingText == null) {
                                 indexedItem(key = "empty-state", contentType = ChatListContentType.Empty) {
                                     // Exactly the visible area between the list's top and bottom padding
                                     // (top bar, floating composer), so it centers there and never scrolls.
@@ -2141,16 +2312,6 @@ private fun ChatScreenContent(
                                         hasProvider = state.activeProvider != null,
                                         chatOnly = state.conversation.isChat,
                                         agent = state.conversation.agent,
-                                        agentSetup = {
-                                            com.aether.app.ui.chat.components.ChatAgentDropdown(
-                                                selected = null, agents = globalSettings.chatAgents,
-                                                enabled = !state.busy && !state.conversationSaving,
-                                                onSelect = ::chooseChatAgent,
-                                                onCreate = { newAgentId = java.util.UUID.randomUUID().toString() },
-                                                onManage = { showChatAgents = true },
-                                                modifier = Modifier.fillMaxWidth(), setupCard = true,
-                                            )
-                                        },
                                         onSuggestion = { viewModel.send(it) },
                                         onStarter = { prefill ->
                                             setComposerText(prefill)
@@ -2197,7 +2358,7 @@ private fun ChatScreenContent(
                                     onRevise = { selected ->
                                         attachedResponseJson = null
                                         attachedConceptJson = ArtifactAttachment.from(selected).encode()
-                                        if (composerText.isBlank()) setComposerText("Revise this concept: ")
+                                        if (composerText.isBlank()) setComposerText(uiContext.getString(R.string.aether_edit_concept_prefix) + " ")
                                     },
                                 )
                             }
@@ -2233,17 +2394,20 @@ private fun ChatScreenContent(
                                 val userIndex = nextItemIndex
                                 indexedItem(key = "message-$messageKey-user", contentType = ChatListContentType.User) {
                                     // A message the user just sent rises out of the composer instead of appearing in place.
+                                    val liteMotion = LocalLiteEffects.current
                                     val justSent = message.turnId == latestUserTurnId &&
                                         (message.createdAt == 0L || System.currentTimeMillis() - message.createdAt < 2_000)
-                                    val rise = remember(messageKey) { androidx.compose.animation.core.Animatable(if (justSent) 0f else 1f) }
-                                    LaunchedEffect(messageKey) { rise.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 360f)) }
-                                    Box(Modifier.animateItem(fadeInSpec = fastEffectsSpec(), placementSpec = null, fadeOutSpec = null).graphicsLayer {
+                                    val rise = remember(messageKey) {
+                                        androidx.compose.animation.core.Animatable(if (justSent && !liteMotion) 0f else 1f)
+                                    }
+                                    LaunchedEffect(messageKey, liteMotion) {
+                                        if (liteMotion) rise.snapTo(1f)
+                                        else rise.animateTo(1f, tween(145))
+                                    }
+                                    Box(Modifier.graphicsLayer {
                                         val p = rise.value
-                                        translationY = (1f - p) * 72.dp.toPx()
-                                        scaleX = 0.92f + 0.08f * p
-                                        scaleY = 0.92f + 0.08f * p
-                                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 1f)
-                                        alpha = (0.3f + 0.7f * p).coerceIn(0f, 1f)
+                                        translationY = (1f - p) * 10.dp.toPx()
+                                        alpha = (0.76f + 0.24f * p).coerceIn(0f, 1f)
                                     }) {
                                         Column(horizontalAlignment = Alignment.End) {
                                             val goalText = remember(message.text) { com.aether.app.agent.GoalJudge.kickoffGoal(message.text) }
@@ -2265,13 +2429,13 @@ private fun ChatScreenContent(
                                                 imageDir = viewModel.container.images.imagesDir,
                                                 onOpenImage = { index -> imagePreview = message.images to index },
                                                 onLongPress = { actionsMessage = message },
-                                                terminalStyle = !state.conversation.isChat,
+                                                terminalStyle = desktopLayout && !state.conversation.isChat,
                                                 task = remember(message.text) {
                                                     UserMessageContent.codingCommand(message.text)?.let(CodingCommands::find)
                                                 },
                                             )
-                                            // The latest question gets a visible edit button; long-press still opens every action.
-                                            AnimatedVisibility(state.conversation.isChat && message.turnId == latestUserTurnId && !state.busy,
+                                            // Phone messages keep their edge and spacing; long-press still exposes Edit.
+                                            AnimatedVisibility(desktopLayout && state.conversation.isChat && message.turnId == latestUserTurnId && !state.busy,
                                                 enter = fadeIn(fastEffectsSpec()) + scaleIn(initialScale = 0.8f, animationSpec = fastEffectsSpec()),
                                                 exit = fadeOut(fastEffectsSpec())) {
                                                 com.aether.app.ui.common.FilledTonalIconButton(onClick = { viewModel.beginEdit(message) },
@@ -2303,7 +2467,10 @@ private fun ChatScreenContent(
                                     val answerItemIndex = nextItemIndex
                                     if (message.text.isNotBlank() && message.toolCalls.isEmpty() && (isTurnFinal || message.turnId == null)) indexedItem(key = "chat-$messageKey-answer", contentType = ChatListContentType.AssistantText) {
                                         val headingAnchors = remember(message.text) { com.aether.app.ui.chat.components.HeadingAnchors() }
-                                        Column(Modifier.onGloballyPositioned { headingAnchors.root = it }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Column(
+                                            Modifier.padding(top = replyLead).onGloballyPositioned { headingAnchors.root = it },
+                                            verticalArrangement = Arrangement.spacedBy(if (phoneConversation) 4.dp else 8.dp),
+                                        ) {
                                             val replyText = remember(message.text) { com.aether.app.core.response.ChatRichResponse.normalize(message.text) }
                                             if (!isTurnRunning) com.aether.app.ui.chat.components.AnswerOutlineButton(headingAnchors) { y ->
                                                 pinnedToBottom = false
@@ -2323,7 +2490,7 @@ private fun ChatScreenContent(
                                                     LocalChatImagesEnabled provides (effectiveImageFrequency != com.aether.app.data.ImageFrequency.NONE),
                                                     com.aether.app.ui.chat.components.LocalHeadingAnchors provides headingAnchors,
                                                 ) {
-                                                    AssistantText(replyText, showPreviewChip = false, chatImages = responseImages,
+                                                    AssistantAnswerBubble(replyText, showPreviewChip = false, chatImages = responseImages,
                                                         onFollowUp = { action ->
                                                             attachedConceptJson = null
                                                             attachedResponseJson = ResponseAttachment(action.title, action.context).encode()
@@ -2331,7 +2498,7 @@ private fun ChatScreenContent(
                                                         }, onOpenUrl = { url -> webPreviewUrl = url; showWebPreview = true })
                                                 }
                                             }
-                                            if (isTurnFinal && message.toolCalls.isEmpty() && !isTurnRunning) {
+                                            if ((isTurnFinal || message.turnId == null) && message.toolCalls.isEmpty() && !isTurnRunning) {
                                                 if (message.turnId == latestUserTurnId) {
                                                     val followUps = message.generation.followUps
                                                     val searched = conversationTurn.any { turnMessage -> turnMessage.toolCalls.any { it.name == "web_search" } }
@@ -2347,41 +2514,23 @@ private fun ChatScreenContent(
                                                     }
                                                 }
                                                 com.aether.app.ui.chat.components.ChatSources(conversationTurn) { url -> webPreviewUrl = url; showWebPreview = true }
-                                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    CopyIconButton(replyText)
-                                                    message.id?.let { id ->
-                                                        com.aether.app.ui.chat.components.SaveAnswerIconButton(
-                                                            saved = id in savedAnswerIds, onToggle = { toggleSavedAnswer(message) })
-                                                    }
-                                                    message.id?.let { id -> SpeakIconButton(
-                                                        active = ttsState.messageId == id,
-                                                        preparing = ttsState.messageId == id && ttsState.phase == TtsPhase.PREPARING,
-                                                        onClick = { viewModel.container.tts.toggle(id, replyText) }) }
-                                                    if (message.turnId != null && message.turnId == latestUserTurnId) {
-                                                        IconButton(
-                                                            onClick = { retryRequest = { model -> viewModel.regenerate(message, model) } },
-                                                            enabled = !state.busy && !state.conversationSaving,
-                                                        ) {
-                                                            Icon(Icons.Outlined.Refresh, uiContext.getString(R.string.ui_regenerate),
-                                                                Modifier.size(17.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                                        }
-                                                    }
+                                                ReplyActionBar(
+                                                    text = replyText,
+                                                    messageId = message.id,
+                                                    speaking = message.id != null && ttsState.messageId == message.id,
+                                                    preparing = ttsState.phase == TtsPhase.PREPARING,
+                                                    onSpeak = { id -> viewModel.container.tts.toggle(id, replyText) },
+                                                ) {
                                                     ResponseActions(
                                                         onFork = { viewModel.requestFork(message) { onNavigateToSession(it) } },
                                                         onUndo = null,
-                                                        details = {
-                                                            message.generation.model?.let { model ->
-                                                                Text(
-                                                                    uiContext.getString(
-                                                                        R.string.chat_answered_by,
-                                                                        com.aether.app.core.ChatExperience.modelLabel(model) ?: model,
-                                                                    ),
-                                                                    style = MaterialTheme.typography.labelSmall,
-                                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                                                )
-                                                            }
-                                                        },
+                                                        saved = message.id?.let { it in savedAnswerIds },
+                                                        onSave = { toggleSavedAnswer(message) },
+                                                        onRetry = if (message.turnId != null && message.turnId == latestUserTurnId &&
+                                                            !state.busy && !state.conversationSaving) {
+                                                            { retryRequest = { model -> viewModel.regenerate(message, model) } }
+                                                        } else null,
+                                                        details = { ReplyModelDetail(message.generation.model) },
                                                     )
                                                 }
                                                 state.sessionId?.let { sid ->
@@ -2407,17 +2556,10 @@ private fun ChatScreenContent(
                                 val isSearchTurn = activeFindId != null && message.turnId == searchTurnId
                                 val hasFinishedActivity = !isTurnRunning && !isSearchTurn && activity.isNotEmpty()
                                 if (hasFinishedActivity && !isTurnFinal) continue
-                                if (!hasFinishedActivity && message.id !in codePlan.foldedThinking && (message.thinking.isNotBlank() || (message.generation.reasoningTokens ?: 0) > 0)) {
-                                    indexedItem(key = "message-$messageKey-thinking", contentType = ChatListContentType.Thinking) {
-                                        Box(Modifier.animateItem(fadeInSpec = fastEffectsSpec(), placementSpec = null, fadeOutSpec = null)) {
-                                            ThinkingBlock(message.thinking, thinkingMs = message.thinkingMs, reasoningTokens = message.generation.reasoningTokens)
-                                        }
-                                    }
-                                }
                                 if (message.text.isNotBlank() || hasFinishedActivity) {
                                     indexedItem(key = "message-$messageKey-text", contentType = ChatListContentType.AssistantText) {
                                         Box(Modifier.animateItem(fadeInSpec = fastEffectsSpec(), placementSpec = null, fadeOutSpec = null)) {
-                                            Column {
+                                            Column(Modifier.padding(top = replyLead)) {
                                                 val used = skillUsedByMessage[message.id].orEmpty()
                                                 if (used.isNotEmpty()) {
                                                     Row(
@@ -2427,7 +2569,7 @@ private fun ChatScreenContent(
                                                         used.forEach { SkillUsedBadge(it) }
                                                     }
                                                 }
-                                                AssistantText(
+                                                AssistantAnswerBubble(
                                                     if (isDot) com.aether.app.core.response.ChatRichResponse.normalize(message.text) else message.text,
                                                     showPreviewChip = isTurnFinal && !isTurnRunning,
                                                     onFollowUp = { action ->
@@ -2476,80 +2618,26 @@ private fun ChatScreenContent(
                                                         onPrepare = ::prepareFollowUp,
                                                     )
                                                 }
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    verticalAlignment = Alignment.CenterVertically,
+                                                if (message.text.isNotBlank() && !isTurnRunning) ReplyActionBar(
+                                                    text = message.text,
+                                                    messageId = message.id,
+                                                    speaking = message.id != null && ttsState.messageId == message.id,
+                                                    preparing = ttsState.phase == TtsPhase.PREPARING,
+                                                    onSpeak = { id -> viewModel.container.tts.toggle(id, message.text) },
                                                 ) {
-                                                    CopyIconButton(message.text)
-                                                    message.id?.let { messageId ->
-                                                        val isThisMessage = ttsState.messageId == messageId
-                                                        SpeakIconButton(
-                                                            active = isThisMessage,
-                                                            preparing = isThisMessage && ttsState.phase == TtsPhase.PREPARING,
-                                                            onClick = {
-                                                                viewModel.container.tts.toggle(messageId, message.text)
-                                                            },
-                                                        )
-                                                    }
                                                     ResponseActions(
                                                         onFork = { viewModel.requestFork(message) { onNavigateToSession(it) } },
                                                         onUndo = if (canRewind) ({ message.turnId?.let { confirmRewindTurn = it } }) else null,
                                                         details = {
-                                                            Column {
-                                                                message.generation.model?.let { model ->
-                                                                    Text(
-                                                                        uiContext.getString(
-                                                                            R.string.chat_answered_by,
-                                                                            com.aether.app.core.ChatExperience.modelLabel(model) ?: model,
-                                                                        ),
-                                                                        style = MaterialTheme.typography.labelSmall,
-                                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                                                    )
-                                                                }
-                                                                val duration = turnFirstUserTimes[message.turnId]?.let { message.createdAt - it }
-                                                                Text(turnPerformanceLabel(duration, turnSpeeds[message.turnId]),
-                                                                    style = MaterialTheme.typography.labelSmall,
-                                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                                                                CacheUsageFooter(state.turnCacheUsage[message.turnId].orEmpty())
-                                                            }
+                                                            ReplyModelDetail(message.generation.model)
+                                                            val duration = turnFirstUserTimes[message.turnId]?.let { message.createdAt - it }
+                                                            Text(turnPerformanceLabel(duration, turnSpeeds[message.turnId]),
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                                                            CacheUsageFooter(state.turnCacheUsage[message.turnId].orEmpty())
                                                         },
                                                     )
-                                                    if (isTurnFinal && !isTurnRunning) {
-                                                        val duration = turnFirstUserTimes[message.turnId]?.let {
-                                                            message.createdAt - it
-                                                        }
-                                                        val timestamp = message.createdAt.takeIf { it > 0 }?.let {
-                                                            android.text.format.DateFormat.getTimeFormat(toastContext)
-                                                                .format(java.util.Date(it))
-                                                        }
-                                                        val models = turnModels[message.turnId].orEmpty()
-                                                        val label = listOfNotNull(
-                                                            duration?.let { formatDuration(it.coerceAtLeast(0)) },
-                                                            timestamp,
-                                                        ).joinToString(" · ")
-                                                        if (label.isNotBlank() || models.isNotEmpty()) {
-                                                            Spacer(Modifier.weight(1f))
-                                                            // The model sits on its own quieter line, so a long id never squeezes the time.
-                                                            Column(Modifier.weight(1f, fill = false), horizontalAlignment = Alignment.End) {
-                                                                if (label.isNotBlank()) Text(
-                                                                    label,
-                                                                    style = MaterialTheme.typography.labelSmall,
-                                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                                    maxLines = 1,
-                                                                    overflow = TextOverflow.Ellipsis,
-                                                                )
-                                                                if (models.isNotEmpty()) Text(
-                                                                    models.joinToString(", "),
-                                                                    style = MaterialTheme.typography.labelSmall,
-                                                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                                                                    maxLines = 1,
-                                                                    overflow = TextOverflow.MiddleEllipsis,
-                                                                )
-                                                            }
-                                                        }
-                                                    }
                                                 }
 
                                             }
@@ -2749,29 +2837,21 @@ private fun ChatScreenContent(
 
                     if (!streamAlreadyCommitted) {
                         val streamKey = state.streamingMessageId ?: state.currentTurnId ?: "idle"
-                        if (!state.conversation.isChat) state.streamingThinking?.let { thinking ->
-                            if (thinking.isNotBlank()) {
-                                indexedItem(key = "message-$streamKey-thinking", contentType = ChatListContentType.Thinking) {
-                                    Box(Modifier.animateItem(fadeInSpec = fastEffectsSpec(), placementSpec = null, fadeOutSpec = null)) {
-                                        ThinkingBlock(thinking,
-                                            live = !state.streamingCommitted && state.thinkingTiming.startedAt != null,
-                                            timing = state.thinkingTiming, reasoningTokens = state.reasoningTokens,
-                                            autoExpand = false)
-                                    }
-                                }
-                            }
-                        }
                         state.streamingText?.let { streaming ->
-                            // In chat the live disclosure above already shows
-                            // progress; a blank dots bubble under it is noise.
-                            if (streaming.isNotBlank() || !state.conversation.isChat) {
+                            // No placeholder bubble until actual content arrives.
+                            if (streaming.isNotBlank()) {
                                 // Preserve the item identity and scroll offset when the same response is saved.
                                 val answerKey = if (state.conversation.isChat) "chat-$streamKey-answer" else "message-$streamKey-text"
                                 indexedItem(key = answerKey, contentType = ChatListContentType.AssistantText) {
                                     // Render actual received chunks immediately in both experiences.
                                     val shownText = streaming
-                                    Column(if (state.conversation.isChat || isDot) Modifier.keepLiveHeight(!state.streamingCommitted, shownText.length) else Modifier) {
-                                    AssistantText(
+                                    Column(
+                                        Modifier.padding(top = replyLead).then(
+                                            if (state.conversation.isChat || isDot) Modifier.keepLiveHeight(!state.streamingCommitted, shownText.length)
+                                            else Modifier,
+                                        ),
+                                    ) {
+                                    AssistantAnswerBubble(
                                         chatImages = responseImages,
                                         text = if (state.conversation.isChat || isDot) com.aether.app.core.response.ChatRichResponse.normalize(shownText, !state.streamingCommitted) else shownText,
                                         streaming = !state.streamingCommitted,
@@ -2796,8 +2876,10 @@ private fun ChatScreenContent(
                     withdrawnDraft?.takeIf { state.streamingText.isNullOrBlank() }?.let { draft ->
                         indexedItem(key = "chat-${state.currentTurnId}-draft", contentType = ChatListContentType.AssistantText) {
                             Box(Modifier.animateItem(fadeInSpec = fastEffectsSpec(), placementSpec = null, fadeOutSpec = fastEffectsSpec())) {
-                                com.aether.app.ui.chat.components.WithdrawnDraft(
-                                    remember(draft) { com.aether.app.core.response.ChatRichResponse.normalize(draft) })
+                                AssistantBubbleSurface {
+                                    com.aether.app.ui.chat.components.WithdrawnDraft(
+                                        remember(draft) { com.aether.app.core.response.ChatRichResponse.normalize(draft) })
+                                }
                             }
                         }
                     }
@@ -3012,7 +3094,10 @@ private fun ChatScreenContent(
                     queue = state.taskControl.queue,
                     onEdit = viewModel::editQueued, onMove = viewModel::moveQueued,
                     onSendNow = viewModel::sendQueuedNow,
-                    readAtNextStep = state.busy && state.taskControl.queue.any { (it.steering ?: globalSettings.steeringMode) == SteeringMode.AH_AUTO },
+                    nextStepIds = if (state.busy) state.taskControl.queue.filter {
+                        (it.steering ?: globalSettings.steeringMode) == SteeringMode.AH_AUTO
+                    }.mapTo(mutableSetOf()) { it.id } else emptySet(),
+                    awaitingResume = !state.busy && state.taskControl.resumable,
                 )
 
                 if (desktopLayout) {
@@ -3049,10 +3134,17 @@ private fun ChatScreenContent(
                 }
                 val sendComposer: (SteeringMode?) -> Unit = { steering ->
                     val payload = ResponseAttachment.attach(ArtifactAttachment.attach(SlashCommands.composeSend(attachedSkill,
-                        composerText.ifBlank { if (attachedConcept != null) "Revise this concept." else if (attachedResponse != null) "Help me with this response." else "" }), attachedConcept), attachedResponse)
+                        composerText.ifBlank {
+                            when {
+                                attachedConcept != null -> uiContext.getString(R.string.aether_edit_concept_prompt)
+                                attachedResponse != null -> uiContext.getString(R.string.aether_help_response_prompt)
+                                else -> ""
+                            }
+                        }), attachedConcept), attachedResponse)
                     if (payload.isNotBlank() || state.fileAttachments.isNotEmpty() || state.attachments.isNotEmpty()) {
                         // Keep the draft when a selection is still loading/saving or unavailable.
                         if (viewModel.send(payload, steering)) {
+                            composerQuickModel = false
                             setComposerText("")
                             viewModel.saveDraft("", immediate = true)
                             attachedSkill = null
@@ -3063,49 +3155,38 @@ private fun ChatScreenContent(
                     }
                 }
                 Column(Modifier.onSizeChanged { glassComposerHeight = it.height }) {
+                if (!desktopLayout) {
+                    com.aether.app.ui.chat.components.ComposerModelBar(
+                        modelLabel = composerModelLabel,
+                        modelId = composerModelId,
+                        enabled = state.modelSelectionReady && !state.modelSelectionBusy,
+                        onChooseModel = {
+                            composerQuickModel = false
+                            composerThinkingMenu = false
+                            scheduleKeyboard?.hide()
+                            activeModelPickerTarget = state.modelSelectionTarget
+                        },
+                        onChooseEffort = if (currentProvider != null) ({
+                            scheduleKeyboard?.hide()
+                            composerQuickModel = true
+                        }) else null,
+                    )
+                }
                 MessageComposer(
                     contextRing = com.aether.app.ui.chat.components.rememberContextRing(
                         state = state,
                         onOpenLimits = { showContext = true },
                         onCompact = { viewModel.send("/compact") },
                     ),
-                    modelControlOpen = composerThinkingMenu,
-                    modelControl = if (!desktopLayout) {
-                        {
-                            com.aether.app.ui.chat.components.HeaderThinkingControl(
-                                thinkingLevel = thinking?.level ?: state.thinkingLevel,
-                                thinkingLevels = thinkingLevels,
-                                thinkingMenu = composerThinkingMenu,
-                                onMenuChange = { composerThinkingMenu = it },
-                                onSetThinking = viewModel::setThinkingLevel,
-                                onPickModel = {
-                                    composerThinkingMenu = false
-                                    activeModelPickerTarget = state.modelSelectionTarget
-                                },
-                                resolved = thinking,
-                                appliesNext = state.busy,
-                                onCustomize = currentProvider?.let { provider -> {
-                                    addingReasoning = false
-                                    editingReasoning = provider.copy(model = currentModel.orEmpty())
-                                } },
-                                onAddLevel = currentProvider?.let { provider -> {
-                                    addingReasoning = true
-                                    editingReasoning = provider.copy(model = currentModel.orEmpty())
-                                } },
-                                onCustomLevel = { name -> currentProvider?.let {
-                                    viewModel.setCustomThinking(it.copy(model = currentModel.orEmpty()), name)
-                                } },
-                                compactModelLabel = com.aether.app.ui.chat.components.compactAgentModelLabel(
-                                    headerModel ?: currentProvider?.name ?: uiContext.getString(R.string.ui_choose_a_model_for_this_chat),
-                                ),
-                                fullModelLabel = headerModel ?: currentProvider?.name,
-                                modelReady = state.modelSelectionReady && currentProvider != null,
-                            )
-                        }
-                    } else null,
+                    modelControlOpen = composerThinkingMenu || composerQuickModel,
+                    onOpenModelSettings = if (!desktopLayout && currentProvider != null) ({
+                        scheduleKeyboard?.hide()
+                        composerQuickModel = true
+                    }) else null,
                     permissionControl = null,
                     modifier = Modifier,
                     chatOnly = state.conversation.isChat,
+                    questionPrompt = isDot,
                     sendAllowed = viewModel.attachmentBlockReason() == null,
                     attachments = {
                         attachedResponse?.let { ref -> com.aether.app.ui.chat.rich.ResponseContextChip(ref.title) { attachedResponseJson = null } }
@@ -3131,6 +3212,7 @@ private fun ChatScreenContent(
                     value = composerValue,
                     attachedSkill = attachedSkill,
                     onValueChange = { input ->
+                        if (input.text != composerValue.text) composerQuickModel = false
                         composerValue = input
                         slashExpanded = attachedSkill == null
                     },
@@ -3166,8 +3248,12 @@ private fun ChatScreenContent(
                         viewModel.stop()
                     },
                     // Typed while the agent works: ask it aside instead of queueing.
-                    onAskAside = if (attachedSkill == null && attachedConcept == null && attachedResponse == null) fun() {
-                        val asked = if (SlashCommands.isSideQuestion(composerText)) viewModel.send(composerText) else viewModel.askAside(composerText)
+                    onAskAside = if (state.sessionId != null && attachedSkill == null && attachedConcept == null &&
+                        attachedResponse == null && state.attachments.isEmpty() && state.fileAttachments.isEmpty() &&
+                        state.attachmentImports.isEmpty() && sideThread?.takeIf { it.sessionId == state.sessionId }?.running != true) fun() {
+                        if (composerText.isBlank()) return
+                        val asked = if (SlashCommands.isSideQuestion(composerText)) viewModel.send(composerText)
+                            else viewModel.askAside(composerText) == SideQuestionSubmission.SUBMITTED
                         if (asked) {
                             setComposerText("")
                             viewModel.saveDraft("", immediate = true)
@@ -3203,8 +3289,7 @@ private fun ChatScreenContent(
                                     if (isFinal && !transcribed.isNullOrBlank() && !state.busy && state.voiceAutoSend && !autoSendSuppressed) {
                                         val autoMsg = if (base.isBlank()) transcribed else "$base $transcribed"
                                         if (!isPunctuationOnly(autoMsg)) {
-                                            setComposerText("")
-                                            viewModel.send(autoMsg)
+                                            if (viewModel.send(autoMsg)) setComposerText("") else setComposerText(autoMsg)
                                         } else {
                                             setComposerText(base)
                                         }
@@ -3246,8 +3331,7 @@ private fun ChatScreenContent(
                                     } else if (state.voiceAutoSend && !state.busy && !autoSendSuppressed) {
                                         val autoMsg = if (base.isBlank()) transcribed else "$base $transcribed"
                                         if (!isPunctuationOnly(autoMsg)) {
-                                            setComposerText("")
-                                            viewModel.send(autoMsg)
+                                            if (viewModel.send(autoMsg)) setComposerText("") else setComposerText(autoMsg)
                                         } else setComposerText(base)
                                     } else setComposerText(if (base.isBlank()) transcribed else "$base $transcribed")
                                     autoSendSuppressed = false
@@ -3270,8 +3354,7 @@ private fun ChatScreenContent(
                                 val base = composerText
                                 val autoMsg = if (base.isBlank()) transcribed else "$base $transcribed"
                                 if (!isPunctuationOnly(autoMsg)) {
-                                    setComposerText("")
-                                    viewModel.send(autoMsg)
+                                    if (viewModel.send(autoMsg)) setComposerText("") else setComposerText(autoMsg)
                                 } else {
                                     setComposerText(base)
                                 }
@@ -3300,8 +3383,7 @@ private fun ChatScreenContent(
                             val autoMsg = if (base.isBlank()) transcribed else "$base $transcribed"
                             if (state.voiceAutoSend && !state.busy && !autoSendSuppressed) {
                                 if (!isPunctuationOnly(autoMsg)) {
-                                    setComposerText("")
-                                    viewModel.send(autoMsg)
+                                    if (viewModel.send(autoMsg)) setComposerText("") else setComposerText(autoMsg)
                                 } else {
                                     setComposerText(base)
                                 }
@@ -3315,17 +3397,10 @@ private fun ChatScreenContent(
                 )
                 if (!desktopLayout && WindowInsets.ime.getBottom(density) == 0 && !suggestionsOpen) {
                     com.aether.app.ui.chat.components.LiquidNavigationDock(
-                        isChat = state.conversation.isChat,
                         isDot = isDot,
-                        onChat = {
-                            if (!state.conversation.isChat) viewModel.prepareSectionSwitch(composerValue.text) {
-                                sectionFocus.clearFocus(force = true)
-                                selectSection(com.aether.app.data.ConversationKind.CHAT)
-                            }
-                        },
-                        onCode = ::openCodeSection,
-                        onDot = { if (!isDot) viewModel.startDotChat(composerValue.text) },
-                        onMore = { sectionFocus.clearFocus(force = true); showFeatureHub = true },
+                        onChat = if (state.conversation.isChat || maySwitch) ::openChatSection else null,
+                        onDot = openDotFromTools,
+                        onMore = ::openMore,
                     )
                 }
                 }
@@ -3355,7 +3430,7 @@ internal fun CopyIconButton(text: String) {
             painterResource(if (copied) R.drawable.ic_chat_check_check else R.drawable.ic_chat_copy),
             contentDescription = uiContext.getString(R.string.ui_copy),
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(17.dp),
+            modifier = Modifier.size(19.dp),
         )
     }
     LaunchedEffect(copied) {
@@ -3372,38 +3447,124 @@ internal fun SpeakIconButton(active: Boolean, preparing: Boolean, onClick: () ->
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     IconButton(onClick = onClick) {
         when {
-            active && preparing -> CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp)
+            active && preparing -> CircularProgressIndicator(Modifier.size(19.dp), strokeWidth = 2.dp)
             active -> Icon(
-                Icons.Outlined.StopCircle,
+                painterResource(R.drawable.ic_reply_stop),
                 contentDescription = uiContext.getString(R.string.settings_tts_stop_reading),
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(19.dp),
             )
             else -> Icon(
-                Icons.Outlined.VolumeUp,
+                painterResource(R.drawable.ic_reply_speaker),
                 contentDescription = uiContext.getString(R.string.settings_tts_read_aloud),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(19.dp),
             )
         }
     }
 }
 
 @Composable
-internal fun ResponseActions(onFork: () -> Unit, onUndo: (() -> Unit)?, details: @Composable () -> Unit = {}) {
-    val uiContext = androidx.compose.ui.platform.LocalContext.current
+private fun ReplyModelDetail(model: String?) {
+    if (model.isNullOrBlank()) return
+    Text(
+        LocalContext.current.getString(R.string.chat_answered_by,
+            com.aether.app.core.ChatExperience.modelLabel(model) ?: model),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ReplyActionBar(
+    text: String,
+    messageId: String?,
+    speaking: Boolean,
+    preparing: Boolean,
+    onSpeak: (String) -> Unit,
+    more: @Composable () -> Unit,
+) {
+    val context = LocalContext.current
+    // A rating is a private annotation on a saved reply, never sent to a provider.
+    val ratings = remember(context) { context.getSharedPreferences("reply_ratings", android.content.Context.MODE_PRIVATE) }
+    var rating by remember(messageId) { mutableIntStateOf(messageId?.let { ratings.getInt(it, 0) } ?: 0) }
+    // Keep distinct standard touch targets; shift the strip toward the first line of text.
+    val railStart = if (!com.aether.app.ui.LocalDesktopLayout.current)
+        -(com.aether.app.ui.theme.LocalChatLayout.current.sideMargin.dp / 2).coerceAtMost(10.dp) else 0.dp
+    FlowRow(Modifier.fillMaxWidth().offset(x = railStart), itemVerticalAlignment = Alignment.CenterVertically) {
+        CopyIconButton(text)
+        if (messageId != null) {
+            listOf(1 to R.drawable.ic_reply_thumb_up, -1 to R.drawable.ic_reply_thumb_down).forEach { (value, icon) ->
+                val chosen = rating == value
+                IconButton(
+                    onClick = {
+                        rating = if (chosen) 0 else value
+                        ratings.edit().apply {
+                            if (rating == 0) remove(messageId) else putInt(messageId, rating)
+                        }.apply()
+                    },
+                    modifier = Modifier.semantics { selected = chosen },
+                ) {
+                    Icon(painterResource(icon), context.getString(if (value > 0) R.string.aether_rate_reply_up else R.string.aether_rate_reply_down),
+                        Modifier.size(19.dp),
+                        tint = if (chosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            SpeakIconButton(active = speaking, preparing = speaking && preparing, onClick = { onSpeak(messageId) })
+        }
+        ShareReplyIconButton(text)
+        more()
+    }
+}
+
+@Composable
+internal fun ShareReplyIconButton(text: String) {
+    val context = LocalContext.current
+    IconButton(onClick = {
+        val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(android.content.Intent.EXTRA_TEXT, com.aether.app.core.response.RichResponse.plainText(text))
+        }
+        try {
+            context.startActivity(android.content.Intent.createChooser(intent, null))
+        } catch (_: android.content.ActivityNotFoundException) {
+            Toast.makeText(context, R.string.ui_share_failed, Toast.LENGTH_SHORT).show()
+        }
+    }) {
+        Icon(painterResource(R.drawable.ic_reply_share), context.getString(R.string.ui_share), Modifier.size(19.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun ResponseActions(
+    onFork: () -> Unit,
+    onUndo: (() -> Unit)?,
+    saved: Boolean? = null,
+    onSave: (() -> Unit)? = null,
+    onRetry: (() -> Unit)? = null,
+    details: @Composable () -> Unit = {},
+) {
+    val uiContext = LocalContext.current
     var expanded by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { expanded = true }) {
-            Icon(painterResource(R.drawable.ic_chat_ellipsis), uiContext.getString(R.string.ui_more_response_actions), Modifier.size(18.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(painterResource(R.drawable.ic_chat_ellipsis_vertical), uiContext.getString(R.string.ui_more_response_actions),
+                Modifier.size(19.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         com.aether.app.ui.common.ExpressiveDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            if (saved != null && onSave != null) com.aether.app.ui.common.ExpressiveDropdownMenuItem(
+                text = { Text(uiContext.getString(if (saved) R.string.aether_unsave_reply else R.string.chat_save_answer)) },
+                onClick = { expanded = false; onSave() })
+            if (onRetry != null) com.aether.app.ui.common.ExpressiveDropdownMenuItem(
+                text = { Text(uiContext.getString(R.string.ui_regenerate)) },
+                onClick = { expanded = false; onRetry() })
             com.aether.app.ui.common.ExpressiveDropdownMenuItem(text = { Text(uiContext.getString(R.string.ui_fork_from_this_message)) },
                 onClick = { expanded = false; onFork() })
             if (onUndo != null) com.aether.app.ui.common.ExpressiveDropdownMenuItem(text = { Text(uiContext.getString(R.string.ui_undo_file_changes_from_this_turn)) },
                 onClick = { expanded = false; onUndo() })
-            HorizontalDivider()
             details()
         }
     }
@@ -3430,6 +3591,11 @@ private fun FileEditsCard(
         }
     }
     var expanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var largestFirst by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var limit by androidx.compose.runtime.saveable.rememberSaveable(query, largestFirst) { mutableIntStateOf(10) }
+    val matching = remember(merged, query, largestFirst) { filterTurnReviewPaths(merged, query, largestFirst) }
+    val shown = matching.take(limit)
 
     com.aether.app.ui.chat.components.CodeCard(
         onClick = { expanded = !expanded }, expanded = expanded, modifier = modifier,
@@ -3462,10 +3628,28 @@ private fun FileEditsCard(
                 verticalArrangement = Arrangement.spacedBy(3.dp),
                 modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
             ) {
-                merged.forEachIndexed { index, (path, counts) ->
+                if (merged.size > 1) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it.take(256) },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text(uiContext.getString(R.string.bench_turn_review_filter)) },
+                        singleLine = true,
+                    )
+                    TextButton(onClick = { largestFirst = !largestFirst }) {
+                        Text(uiContext.getString(if (largestFirst) R.string.bench_turn_review_sort_original
+                            else R.string.bench_turn_review_sort_largest))
+                    }
+                    Text(uiContext.getString(R.string.bench_turn_review_matches, shown.size, matching.size),
+                        color = scheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                    if (matching.isEmpty()) Text(uiContext.getString(R.string.bench_turn_review_no_matches),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+                }
+                shown.forEachIndexed { index, (path, counts) ->
                     val (added, removed) = counts
                     val top = if (index == 0) 18.dp else 6.dp
-                    val bottom = if (index == merged.lastIndex) 18.dp else 6.dp
+                    val bottom = if (index == shown.lastIndex) 18.dp else 6.dp
                     Column(
                         Modifier.fillMaxWidth()
                             .clip(RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom))
@@ -3483,6 +3667,11 @@ private fun FileEditsCard(
                             TextButton(onClick = { onOpenFile(path, null) }) { Text(uiContext.getString(R.string.ui_open)) }
                             TextButton(onClick = { onExplain(path) }) { Text(uiContext.getString(R.string.work_explain_change)) }
                         }
+                    }
+                }
+                if (shown.size < matching.size) {
+                    TextButton(onClick = { limit += minOf(10, matching.size - shown.size) }) {
+                        Text(uiContext.getString(R.string.bench_turn_review_more))
                     }
                 }
             }

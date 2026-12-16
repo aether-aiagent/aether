@@ -6,17 +6,22 @@ import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.AutoMode
@@ -26,6 +31,7 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.StopCircle
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.*
@@ -33,10 +39,18 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -53,7 +67,6 @@ import com.aether.app.core.Role
 import com.aether.app.data.AppSettings
 import com.aether.app.llm.effectiveApiKey
 import com.aether.app.ui.chat.components.ModelPickerSheet
-import com.aether.app.ui.common.AppHeader
 import com.aether.app.ui.settings.ProviderManagerSheet
 import kotlinx.coroutines.launch
 import java.text.DateFormat
@@ -76,6 +89,7 @@ fun AutomationScreen(
     projectId: String? = null,
     initialTaskId: String? = null,
     createOnOpen: Boolean = false,
+    bottomDock: (@Composable () -> Unit)? = null,
 ) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     val manager = container.automation
@@ -98,6 +112,21 @@ fun AutomationScreen(
     var advancedEditor by rememberSaveable { mutableStateOf(false) }
     var githubPresetProject by remember { mutableStateOf<Pair<String, String>?>(null) }
     var showHistory by rememberSaveable { mutableStateOf(false) }
+    var showOverview by rememberSaveable { mutableStateOf(false) }
+    var search by rememberSaveable(projectId, showHistory) { mutableStateOf("") }
+    val needle = search.trim()
+    val queryTasks = remember(tasks, needle) {
+        if (needle.isEmpty()) tasks else tasks.filter { it.title.contains(needle, ignoreCase = true) }
+    }
+    val queryHistory = remember(history, needle) {
+        if (needle.isEmpty()) history else history.filter { it.title.contains(needle, ignoreCase = true) }
+    }
+
+    fun create(advanced: Boolean) {
+        editingId = null
+        advancedEditor = advanced
+        showEditor = true
+    }
     var error by remember { mutableStateOf<String?>(null) }
     var openedEditor by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(initialTaskId, createOnOpen, allTasks) {
@@ -114,129 +143,134 @@ fun AutomationScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
-            AppHeader(
-                uiContext.getString(R.string.ui_automation),
-                subtitle = if (projectId == null) uiContext.getString(R.string.ui_run_agent_tasks_on_your_schedule) else project?.name ?: uiContext.getString(R.string.ui_project_unavailable),
+            AutomationHeader(
+                title = uiContext.getString(if (showHistory) R.string.ui_history else R.string.ui_scheduled),
+                subtitle = if (projectId == null) null else project?.name
+                    ?: uiContext.getString(R.string.ui_project_unavailable),
+                createEnabled = project != null,
+                showingHistory = showHistory,
                 onBack = onBack,
+                onCreate = ::create,
+                onSwitchList = { showHistory = !showHistory },
+                onOverview = { showOverview = true },
+                onGitHubPreset = { project?.let { githubPresetProject = it.id to it.name } },
             )
         },
+        bottomBar = {
+            val imeOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+            Surface(color = MaterialTheme.colorScheme.surface) {
+                Column(
+                    Modifier.fillMaxWidth().navigationBarsPadding().imePadding(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    AutomationSearchBar(
+                        value = search,
+                        onValueChange = { search = it },
+                        label = uiContext.getString(if (showHistory)
+                            R.string.aether_automation_search_history else R.string.aether_automation_search_tasks),
+                        modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 5.dp),
+                    )
+                    if (!imeOpen) bottomDock?.invoke()
+                }
+            }
+        },
     ) { padding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .motionBlur(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+        Box(
+            Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
+            contentAlignment = Alignment.TopCenter,
         ) {
-            item {
-                AutomationSummaryCard(
-                    projectName = project?.name,
-                    taskCount = tasks.size,
-                    scheduledCount = tasks.count {
-                        it.enabled && it.schedule != AutomationSchedule.MANUAL
-                    },
-                    runCount = history.size,
-                    onCreate = {
-                        editingId = null
-                        advancedEditor = false
-                        showEditor = true
-                    },
-                    onCreateAutomation = { editingId = null; advancedEditor = true; showEditor = true },
-                    createEnabled = project != null,
-                )
-            }
-
-            item {
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    SegmentedButton(
-                        selected = !showHistory,
-                        onClick = { showHistory = false },
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                        icon = {
-                            SegmentedButtonDefaults.Icon(active = !showHistory) {
-                                Icon(Icons.Outlined.AutoMode, contentDescription = null)
-                            }
-                        },
-                    ) { Text(uiContext.getString(R.string.ui_tasks)) }
-                    SegmentedButton(
-                        selected = showHistory,
-                        onClick = { showHistory = true },
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                        icon = {
-                            SegmentedButtonDefaults.Icon(active = showHistory) {
-                                Icon(Icons.Outlined.History, contentDescription = null)
-                            }
-                        },
-                    ) { Text(uiContext.getString(R.string.ui_history)) }
-                }
-            }
-
-            item {
-                OutlinedButton(onClick = { project?.let { githubPresetProject = it.id to it.name } },
-                    enabled = project != null, modifier = Modifier.fillMaxWidth()) { Text(uiContext.getString(R.string.ui_github_push_preset)) }
-            }
-
-            error?.let { message ->
-                item {
-                    Surface(
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            message,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(14.dp),
-                        )
-                    }
-                }
-            }
-
-            if (showHistory) {
-                if (history.isEmpty()) {
-                    item { AutomationEmptyHistory() }
-                } else {
-                    items(history, key = { it.id }) { entry ->
-                        HistoryCard(
-                            entry = entry,
-                            canRunAgain = tasks.any { it.id == entry.taskId },
-                            onOpen = { entry.sessionId?.let(onOpenSession) },
-                            onRunAgain = { act { manager.runNow(entry.taskId) } },
-                        )
-                    }
-                }
-            } else {
-                if (tasks.isEmpty()) {
+            LazyColumn(
+                modifier = Modifier.widthIn(max = 680.dp).fillMaxSize().motionBlur(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                error?.let { message ->
                     item {
-                        AutomationEmptyTasks(
-                            projectAvailable = project != null,
-                            onCreate = {
-                                editingId = null
-                                showEditor = true
-                            },
-                        )
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                message,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(14.dp),
+                            )
+                        }
+                    }
+                }
+
+                if (showHistory) {
+                    if (history.isEmpty()) {
+                        item {
+                            AutomationEmptyMessage(
+                                title = uiContext.getString(R.string.ui_no_runs_yet),
+                                body = uiContext.getString(R.string.ui_completed_and_failed_runs_will_appear_here),
+                                modifier = Modifier.fillParentMaxHeight(.74f),
+                            )
+                        }
+                    } else if (queryHistory.isEmpty()) {
+                        item { AutomationNoMatches() }
+                    } else {
+                        items(queryHistory, key = { it.id }) { entry ->
+                            HistoryCard(
+                                entry = entry,
+                                canRunAgain = tasks.any { it.id == entry.taskId },
+                                onOpen = { entry.sessionId?.let(onOpenSession) },
+                                onRunAgain = { act { manager.runNow(entry.taskId) } },
+                            )
+                        }
                     }
                 } else {
-                    items(tasks, key = { it.id }) { task ->
-                        AutomationTaskCard(
-                            task = task.copy(projectName = projects.firstOrNull { it.id == task.projectId }?.name ?: task.projectName),
-                            onRun = { act { manager.runNow(task.id) } },
-                            onEdit = {
-                                editingId = task.id
-                                showEditor = true
-                            },
-                            onStop = { act { manager.cancel(task.id) } },
-                            onDelete = { act { manager.delete(task.id) } },
-                            onOpen = { task.lastSessionId?.let(onOpenSession) },
-                            onToggle = { act { if (task.enabled) manager.pause(task.id) else manager.resumeSchedule(task.id) } },
-                            statusText = scheduleStatus(task, connection, now),
-                        )
+                    if (tasks.isEmpty()) {
+                        item {
+                            AutomationEmptyMessage(
+                                title = uiContext.getString(R.string.aether_scheduled_no_tasks),
+                                body = uiContext.getString(if (project == null)
+                                    R.string.ui_choose_a_workspace_to_create_automations else R.string.aether_scheduled_add_hint),
+                                modifier = Modifier.fillParentMaxHeight(.74f),
+                            )
+                        }
+                    } else if (queryTasks.isEmpty()) {
+                        item { AutomationNoMatches() }
+                    } else {
+                        items(queryTasks, key = { it.id }) { task ->
+                            AutomationTaskCard(
+                                task = task.copy(projectName = projects.firstOrNull { it.id == task.projectId }?.name ?: task.projectName),
+                                onRun = { act { manager.runNow(task.id) } },
+                                onEdit = {
+                                    editingId = task.id
+                                    showEditor = true
+                                },
+                                onStop = { act { manager.cancel(task.id) } },
+                                onDelete = { act { manager.delete(task.id) } },
+                                onOpen = { task.lastSessionId?.let(onOpenSession) },
+                                onToggle = { act { if (task.enabled) manager.pause(task.id) else manager.resumeSchedule(task.id) } },
+                                statusText = scheduleStatus(task, connection, now),
+                            )
+                        }
                     }
                 }
             }
         }
+    }
+
+    if (showOverview) {
+        AlertDialog(
+            onDismissRequest = { showOverview = false },
+            title = { Text(uiContext.getString(R.string.ui_overview)) },
+            text = {
+                AutomationSummaryCard(
+                    projectName = project?.name,
+                    taskCount = tasks.size,
+                    scheduledCount = tasks.count { it.enabled && it.schedule != AutomationSchedule.MANUAL },
+                    runCount = history.size,
+                )
+            },
+            confirmButton = { TextButton(onClick = { showOverview = false }) { Text(uiContext.getString(R.string.settings_action_done)) } },
+        )
     }
 
     githubPresetProject?.let { (id, name) ->
@@ -291,17 +325,137 @@ fun AutomationScreen(
 }
 
 @Composable
+private fun AutomationHeader(
+    title: String,
+    subtitle: String?,
+    createEnabled: Boolean,
+    showingHistory: Boolean,
+    onBack: () -> Unit,
+    onCreate: (Boolean) -> Unit,
+    onSwitchList: () -> Unit,
+    onOverview: () -> Unit,
+    onGitHubPreset: () -> Unit,
+) {
+    val uiContext = LocalContext.current
+    val scheme = MaterialTheme.colorScheme
+    var createMenu by remember { mutableStateOf(false) }
+    Surface(color = scheme.surface) {
+        Row(
+            Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 56.dp)
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AutomationHeaderButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, uiContext.getString(R.string.settings_action_back),
+                    modifier = Modifier.size(23.dp))
+            }
+            Column(Modifier.weight(1f).padding(horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(title, modifier = Modifier.semantics { heading() },
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.labelSmall,
+                    color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Box {
+                AutomationHeaderButton(onClick = { createMenu = true }) {
+                    Icon(Icons.Filled.Add, uiContext.getString(R.string.aether_scheduled_menu),
+                        modifier = Modifier.size(24.dp))
+                }
+                DropdownMenu(createMenu, { createMenu = false }) {
+                    DropdownMenuItem(text = { Text(uiContext.getString(R.string.ui_scheduled_message)) },
+                        leadingIcon = { Icon(Icons.Outlined.Schedule, null) }, enabled = createEnabled,
+                        onClick = { createMenu = false; onCreate(false) })
+                    DropdownMenuItem(text = { Text(uiContext.getString(R.string.ui_automation_with_checks)) },
+                        leadingIcon = { Icon(Icons.Outlined.AutoMode, null) }, enabled = createEnabled,
+                        onClick = { createMenu = false; onCreate(true) })
+                    DropdownMenuItem(text = { Text(uiContext.getString(R.string.ui_github_push_preset)) },
+                        enabled = createEnabled, onClick = { createMenu = false; onGitHubPreset() })
+                    HorizontalDivider()
+                    DropdownMenuItem(text = { Text(uiContext.getString(if (showingHistory) R.string.ui_tasks else R.string.ui_history)) },
+                        leadingIcon = { Icon(if (showingHistory) Icons.Outlined.AutoMode else Icons.Outlined.History, null) },
+                        onClick = { createMenu = false; onSwitchList() })
+                    DropdownMenuItem(text = { Text(uiContext.getString(R.string.ui_overview)) },
+                        onClick = { createMenu = false; onOverview() })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AutomationHeaderButton(onClick: () -> Unit, icon: @Composable () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.size(48.dp), shape = CircleShape) {
+        Box(
+            Modifier.size(44.dp).background(MaterialTheme.colorScheme.surfaceContainer, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) { icon() }
+    }
+}
+
+@Composable
+private fun AutomationSearchBar(value: String, onValueChange: (String) -> Unit, label: String, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val keyboard = LocalSoftwareKeyboardController.current
+    var focused by remember { mutableStateOf(false) }
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+        modifier = modifier.onFocusChanged { focused = it.isFocused }
+            .semantics { contentDescription = label },
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
+        cursorBrush = SolidColor(colors.onSurface),
+        decorationBox = { field ->
+            Box(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .background(colors.surfaceContainer, CircleShape)
+                    .border(if (focused) 1.dp else .5.dp,
+                        if (focused) colors.outline else colors.outlineVariant, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Outlined.Search, null,
+                    Modifier.align(Alignment.CenterStart).padding(start = 13.dp).size(23.dp),
+                    tint = colors.onSurface)
+                Box(Modifier.fillMaxWidth().padding(horizontal = 46.dp, vertical = 9.dp)) {
+                    if (value.isEmpty()) Text(
+                        label, Modifier.fillMaxWidth(), color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    field()
+                }
+                if (value.isNotEmpty()) {
+                    IconButton(onClick = { onValueChange("") }, modifier = Modifier.align(Alignment.CenterEnd).size(48.dp)) {
+                        Icon(Icons.Filled.Close, LocalContext.current.getString(R.string.ui_clear),
+                            modifier = Modifier.size(19.dp), tint = colors.onSurface)
+                    }
+                }
+            }
+        },
+    )
+}
+
+@Composable
+private fun AutomationNoMatches() {
+    Text(
+        LocalContext.current.getString(R.string.aether_automation_search_empty),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
+    )
+}
+
+@Composable
 private fun AutomationSummaryCard(
     projectName: String?,
     taskCount: Int,
     scheduledCount: Int,
     runCount: Int,
-    onCreate: () -> Unit,
-    onCreateAutomation: () -> Unit,
-    createEnabled: Boolean,
 ) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
-    var showCreateMenu by remember { mutableStateOf(false) }
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = RoundedCornerShape(20.dp),
@@ -343,26 +497,6 @@ private fun AutomationSummaryCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Box {
-                FilledTonalButton(
-                    onClick = { showCreateMenu = true },
-                    enabled = createEnabled,
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                ) {
-                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(uiContext.getString(R.string.ui_new))
-                }
-                DropdownMenu(showCreateMenu, { showCreateMenu = false }) {
-                    DropdownMenuItem(text = { Text(uiContext.getString(R.string.ui_scheduled_message)) },
-                        leadingIcon = { Icon(Icons.Outlined.Schedule, null) },
-                        onClick = { showCreateMenu = false; onCreate() })
-                    DropdownMenuItem(text = { Text(uiContext.getString(R.string.ui_automation_with_checks)) },
-                        leadingIcon = { Icon(Icons.Outlined.AutoMode, null) },
-                        onClick = { showCreateMenu = false; onCreateAutomation() })
-                }
-                }
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
@@ -394,64 +528,18 @@ private fun AutomationMetric(label: String, value: String, modifier: Modifier = 
 }
 
 @Composable
-private fun AutomationEmptyTasks(projectAvailable: Boolean, onCreate: () -> Unit) {
-    val uiContext = androidx.compose.ui.platform.LocalContext.current
-    EmptyStateCard(
-        icon = { Icon(Icons.Outlined.AutoMode, contentDescription = null, modifier = Modifier.size(28.dp)) },
-        title = uiContext.getString(R.string.ui_create_your_first_automation),
-        body = uiContext.getString(R.string.ui_describe_what_you_want_to_ai_or),
-        action = if (projectAvailable) {
-            {
-                FilledTonalButton(onClick = onCreate) {
-                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(uiContext.getString(R.string.ui_new_automation))
-                }
-            }
-        } else null,
-    )
-}
-
-@Composable
-private fun AutomationEmptyHistory() {
-    val uiContext = androidx.compose.ui.platform.LocalContext.current
-    EmptyStateCard(
-        icon = { Icon(Icons.Outlined.History, contentDescription = null, modifier = Modifier.size(30.dp)) },
-        title = uiContext.getString(R.string.ui_no_runs_yet),
-        body = uiContext.getString(R.string.ui_completed_and_failed_runs_will_appear_here),
-    )
-}
-
-@Composable
-private fun EmptyStateCard(
-    icon: @Composable () -> Unit,
-    title: String,
-    body: String,
-    action: (@Composable () -> Unit)? = null,
-) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = RoundedCornerShape(20.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
+private fun AutomationEmptyMessage(title: String, body: String, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Column(
+            Modifier.widthIn(max = 440.dp).padding(horizontal = 12.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 30.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                shape = CircleShape,
-            ) {
-                Box(Modifier.padding(14.dp)) { icon() }
-            }
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
             Text(
-                body,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                body, style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
             )
-            action?.invoke()
         }
     }
 }

@@ -47,6 +47,7 @@ class GpuSupport(context: Context) {
     internal fun device(): String {
         val installed = state.value
         if (installed.phase != GpuInstallPhase.READY) return ""
+        if (nativeOrNull == null) return ""
         val path = installed.libraryPath ?: return ""
         if (loaded != path) {
             delivery.prepareForLoad()

@@ -68,8 +68,8 @@ internal fun SettingsHome(
     LazyColumn(
         modifier,
         state = state,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         item(key = "search") {
             OutlinedTextField(
@@ -87,7 +87,7 @@ internal fun SettingsHome(
                 colors = OutlinedTextFieldDefaults.colors(
                     unfocusedContainerColor = colors.surfaceContainerHigh,
                     focusedContainerColor = colors.surfaceContainerHigh,
-                    unfocusedBorderColor = Color.Transparent,
+                    unfocusedBorderColor = colors.outlineVariant.copy(alpha = 0.6f),
                 ),
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -96,8 +96,10 @@ internal fun SettingsHome(
         if (query.isBlank()) item(key = "add-section") {
             FilledTonalButton(
                 onClick = onAddSection,
-                colors = ButtonDefaults.filledTonalButtonColors(containerColor = colors.primaryContainer, contentColor = colors.onPrimaryContainer),
-                modifier = Modifier.fillMaxWidth().height(48.dp),
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = colors.surfaceContainerHigh, contentColor = colors.onSurface,
+                ),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             ) {
                 Icon(Icons.Rounded.Add, null, Modifier.size(22.dp))
                 Spacer(Modifier.width(8.dp))
@@ -116,9 +118,11 @@ internal fun SettingsHome(
                 Text(stringResource(R.string.settings_search_empty_hint), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
             }
         }
-        groups.forEachIndexed { groupIndex, (group, entries) ->
+        // A lazy item may enter composition in the middle of a fling. Delaying
+        // its alpha animation by the group index leaves a blank viewport.
+        groups.forEach { (group, entries) ->
             item(key = "group:$group:${entries.first().page}") {
-                SettingsHomeGroup(group, entries, onOpen, Modifier.settingsEntrance(groupIndex + 1))
+                SettingsHomeGroup(group, entries, onOpen)
             }
         }
         if (query.isBlank()) item(key = "learn") {
@@ -137,30 +141,25 @@ private fun SettingsHomeGroup(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SettingsSectionLabel(stringResource(group), top = 0.dp)
         androidx.compose.material3.Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = scheme.surfaceContainerHigh.copy(alpha = 1f),
+            shape = RoundedCornerShape(SettingsOuterCorner),
+            color = scheme.surfaceContainer,
+            border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.45f)),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column {
                 entries.forEachIndexed { index, entry ->
-                    val accent = when (entry.page.ordinal % 4) {
-                        0 -> scheme.primaryContainer to scheme.onPrimaryContainer
-                        1 -> scheme.secondaryContainer to scheme.onSecondaryContainer
-                        2 -> scheme.tertiaryContainer to scheme.onTertiaryContainer
-                        else -> scheme.surfaceContainerHighest to scheme.onSurface
-                    }
                     Row(
-                        Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                        Modifier.fillMaxWidth().heightIn(min = 56.dp)
                             .clickable(onClick = { onOpen(entry.page, entry.anchor) })
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Box(Modifier.size(32.dp).background(accent.first, RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {
-                            SettingsPageIcon(entry.page, accent.second, Modifier.size(19.dp))
+                        SettingsIconBadge(tone = SettingsTone.NEUTRAL, size = 36.dp, shape = RoundedCornerShape(11.dp)) { tint ->
+                            SettingsPageIcon(entry.page, tint, Modifier.size(20.dp))
                         }
                         Column(Modifier.weight(1f)) {
                             Text(stringResource(entry.title), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
@@ -172,7 +171,7 @@ private fun SettingsHomeGroup(
                         }
                         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(19.dp))
                     }
-                    if (index != entries.lastIndex) HorizontalDivider(Modifier.padding(start = 56.dp), color = scheme.outlineVariant.copy(alpha = .55f))
+                    if (index != entries.lastIndex) HorizontalDivider(Modifier.padding(start = 62.dp, end = 14.dp), color = scheme.outlineVariant.copy(alpha = 0.42f))
                 }
             }
         }
@@ -269,21 +268,28 @@ internal fun settingsResultPath(entry: SettingsSearchEntry): String? {
 
 @Composable
 internal fun SettingsPageIntro(page: SettingsPage) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(18.dp),
+    val scheme = MaterialTheme.colorScheme
+    androidx.compose.material3.Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(SettingsOuterCorner),
+        color = scheme.surfaceContainer,
+        border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.45f)),
     ) {
-        SettingsHeroBadge(seed = page.ordinal, settingsScreen = true) { tint ->
-            if (page == SettingsPage.MEMORY) Icon(painterResource(R.drawable.ic_brain), null, tint = tint, modifier = Modifier.size(30.dp))
-            else Icon(settingsIcon(page), null, tint = tint, modifier = Modifier.size(30.dp))
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            SettingsIconBadge(tone = SettingsTone.NEUTRAL, size = 44.dp, shape = RoundedCornerShape(13.dp)) { tint ->
+                SettingsPageIcon(page, tint, Modifier.size(24.dp))
+            }
+            Text(
+                stringResource(page.description),
+                style = MaterialTheme.typography.bodyMedium,
+                color = scheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
         }
-        Text(
-            stringResource(page.description),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
-        )
     }
 }
 

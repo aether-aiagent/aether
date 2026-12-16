@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="studio_queue_awaiting_resume">Задача не выполняется. Сообщения остаются в очереди.</string>
+    <string name="studio_queue_after_step">После текущего шага</string>
+    <string name="studio_queue_after_run">После завершения задачи</string>
+</resources>

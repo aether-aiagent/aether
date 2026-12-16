@@ -1,0 +1,8 @@
+<resources>
+    <string name="studio_duplicate_lines">Duplicate lines</string>
+    <string name="studio_duplicate_lines_hint">Copy the current line or selected lines below</string>
+    <string name="studio_sort_lines">Sort selected lines</string>
+    <string name="studio_sort_lines_hint">Sort full lines in ascending order, preserving duplicates</string>
+    <string name="studio_select_multiple_lines">Select two or more lines to sort</string>
+    <string name="studio_lines_sorted">Lines are already sorted</string>
+</resources>

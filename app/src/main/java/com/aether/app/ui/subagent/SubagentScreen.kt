@@ -40,7 +40,6 @@ import com.aether.app.core.ToolCallData
 import com.aether.app.browser.BrowserToolActivity
 import com.aether.app.ui.chat.components.WebPreviewSheet
 import com.aether.app.ui.chat.components.MonoBlock
-import com.aether.app.ui.chat.components.ThinkingBlock
 import com.aether.app.ui.chat.components.ToolCallCard
 import com.aether.app.ui.chat.components.UserBubble
 import com.aether.app.ui.chat.components.AssistantText
@@ -203,11 +202,6 @@ fun SubagentScreen(
             }
 
             innerTurns.forEach { turn ->
-                if (turn.thinking.isNotBlank() || (turn.generation.reasoningTokens ?: 0) > 0) {
-                    item(key = "${turn.id}-thinking") {
-                        ThinkingBlock(turn.thinking, thinkingMs = turn.thinkingMs, reasoningTokens = turn.generation.reasoningTokens)
-                    }
-                }
                 if (turn.text.isNotBlank()) {
                     item(key = "${turn.id}-text") { AssistantText(turn.text) }
                 }

@@ -1,0 +1,9 @@
+<resources>
+<string name="bench_recorded_check_title">Latest recorded project check</string>
+<string name="bench_recorded_check_report">%1$s · %2$s (UTC)</string>
+<string name="bench_recorded_check_copy">Copy status only</string>
+<string name="bench_recorded_check_running">Running</string>
+<string name="bench_recorded_check_passed">Check passed</string>
+<string name="bench_recorded_check_failed">Check failed</string>
+<string name="bench_recorded_check_interrupted">Check interrupted</string>
+</resources>

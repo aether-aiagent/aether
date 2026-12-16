@@ -139,14 +139,14 @@ object CodeTokenizer {
      * file path. Returns null for an unknown or absent language, which callers
      * render as plain text instead of guessing at a grammar.
      */
-    fun langForName(name: String): LangConfig? = when (name.trim().lowercase()) {
+    fun langForName(name: String): LangConfig? = when (name.trim().takeWhile { !it.isWhitespace() }.lowercase()) {
         "kt", "kts", "kotlin", "java", "scala", "gradle", "groovy" -> KotlinLang
-        "py", "pyw", "python", "yml", "yaml" -> PythonLang
+        "py", "pyw", "python", "python3", "yml", "yaml" -> PythonLang
         "js", "mjs", "cjs", "jsx", "ts", "tsx", "typescript", "javascript" -> JsTsLang
         "html", "htm", "xml", "svg", "vue", "svelte" -> HtmlXmlLang
         "json", "json5", "jsonc" -> JsonLang
         "css", "scss", "sass", "less" -> CssLang
-        "sh", "bash", "zsh", "shell", "console", "toml", "ini", "cfg", "env" -> ShellLang
+        "sh", "bash", "zsh", "shell", "shellscript", "console", "toml", "ini", "cfg", "env" -> ShellLang
         else -> null
     }
 
@@ -159,6 +159,99 @@ object CodeTokenizer {
             SyntaxMode.CSS -> tokenizeCss(lang, line)
             else -> tokenizeStandardCode(lang, line)
         }
+    }
+
+    enum class FenceState { CODE, BLOCK_COMMENT, TRIPLE_SINGLE, TRIPLE_DOUBLE }
+    data class FenceLine(val tokens: List<Token>, val nextState: FenceState)
+
+    /** Carry block-comment and Kotlin/Python triple-quoted state between Markdown lines. */
+    fun tokenizeFenceLine(lang: LangConfig, line: String, previous: FenceState): FenceLine {
+        val open = lang.blockCommentStart
+        val close = lang.blockCommentEnd
+        val tripleSingle = lang.mode == SyntaxMode.PYTHON
+        val tripleDouble = tripleSingle || lang.mode == SyntaxMode.KOTLIN_JAVA
+        if (open == null && !tripleDouble && previous == FenceState.CODE) {
+            return FenceLine(tokenizeLine(lang, line), FenceState.CODE)
+        }
+        val out = mutableListOf<Token>()
+        fun code(start: Int, end: Int) {
+            if (end <= start) return
+            val body = line.substring(start, end)
+            when (lang.mode) {
+                SyntaxMode.HTML_XML, SyntaxMode.CSS, SyntaxMode.JSON -> tokenizeLine(lang, body).forEach {
+                    out += it.copy(start = it.start + start, end = it.end + start)
+                }
+                else -> tokenizeCodeChars(lang, body, out, start)
+            }
+        }
+        fun closing(state: FenceState): String? = when (state) {
+            FenceState.CODE -> null
+            FenceState.BLOCK_COMMENT -> close
+            FenceState.TRIPLE_SINGLE -> "'''"
+            FenceState.TRIPLE_DOUBLE -> "\"\"\""
+        }
+        fun type(state: FenceState) = if (state == FenceState.BLOCK_COMMENT) TokenType.COMMENT else TokenType.STRING
+        fun findClose(state: FenceState, separator: String, from: Int): Int {
+            var end = line.indexOf(separator, from)
+            if (lang.mode != SyntaxMode.PYTHON || state == FenceState.BLOCK_COMMENT) return end
+            while (end >= 0) {
+                var back = end - 1
+                while (back >= 0 && line[back] == '\\') back--
+                if ((end - 1 - back) % 2 == 0) return end
+                end = line.indexOf(separator, end + 1)
+            }
+            return -1
+        }
+        var i = 0
+        closing(previous)?.let { separator ->
+            val end = findClose(previous, separator, 0)
+            if (end < 0) return FenceLine(
+                if (line.isEmpty()) emptyList() else listOf(Token(0, line.length, type(previous))), previous,
+            )
+            i = end + separator.length
+            out += Token(0, i, type(previous))
+        }
+        var from = i
+        var insideMarkupTag = false
+        while (i < line.length) {
+            val c = line[i]
+            val begin = when {
+                open != null && close != null && line.startsWith(open, i) -> FenceState.BLOCK_COMMENT
+                tripleSingle && line.startsWith("'''", i) -> FenceState.TRIPLE_SINGLE
+                tripleDouble && line.startsWith("\"\"\"", i) -> FenceState.TRIPLE_DOUBLE
+                else -> FenceState.CODE
+            }
+            if (begin != FenceState.CODE) {
+                code(from, i)
+                val separator = requireNotNull(closing(begin))
+                val end = findClose(begin, separator, i + separator.length)
+                if (end < 0) {
+                    out += Token(i, line.length, type(begin))
+                    return FenceLine(out, begin)
+                }
+                val stop = end + separator.length
+                out += Token(i, stop, type(begin))
+                i = stop
+                from = stop
+            } else if (lang.lineComment.isNotEmpty() && lang.lineComment != open && line.startsWith(lang.lineComment, i)) {
+                code(from, i)
+                out += Token(i, line.length, TokenType.COMMENT)
+                return FenceLine(out, FenceState.CODE)
+            } else if ((c == '"' || c == '\'' || c == '`') && (lang.mode != SyntaxMode.HTML_XML || insideMarkupTag)) {
+                i++
+                while (i < line.length && line[i] != c) {
+                    if (line[i] == '\\' && i + 1 < line.length) i += 2 else i++
+                }
+                if (i < line.length) i++
+            } else {
+                if (lang.mode == SyntaxMode.HTML_XML) {
+                    if (c == '<') insideMarkupTag = true else if (c == '>') insideMarkupTag = false
+                }
+                i++
+            }
+        }
+        code(from, line.length)
+        return FenceLine(out, FenceState.CODE)
     }
 
     // ---------------------------------------------------------------------------

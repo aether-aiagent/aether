@@ -15,13 +15,12 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.draw.clip
@@ -32,6 +31,15 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.FilledTonalIconButton
+import com.aether.app.ui.theme.AetherGlassMode
+import com.aether.app.ui.theme.LocalAetherGlass
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -163,6 +171,7 @@ import com.aether.app.ui.common.SystemGrants
 import com.aether.app.ui.common.rememberStorageAccess
 import com.aether.app.ui.common.ThinLinearProgress
 import com.aether.app.ui.theme.AetherMono
+import com.aether.app.ui.theme.LocalLiteEffects
 import com.aether.app.ui.theme.LocalStatusColors
 import com.aether.app.ui.theme.motionBlur
 import com.aether.app.tools.mcp.McpConfigParser
@@ -179,9 +188,32 @@ import com.aether.app.ui.common.TextButton
 
 
 /** Where the settings pane is: a custom section (by path), a page, or the home list when both are null. */
-private data class SettingsDestination(val section: List<String>?, val page: SettingsPage?) {
-    /** How deep in the hierarchy this is, which only decides the direction of the transition. */
-    var depth = 0
+private data class SettingsDestination(val section: List<String>?, val page: SettingsPage?)
+
+@Composable
+private fun SettingsPane(
+    destination: SettingsDestination,
+    animate: Boolean,
+    modifier: Modifier,
+    content: @Composable (SettingsDestination) -> Unit,
+) {
+    if (!animate) {
+        // Phones show exactly one destination. AnimatedContent would keep the
+        // outgoing controls visible while the header already names the next page.
+        Box(modifier, contentAlignment = Alignment.TopCenter) { content(destination) }
+    } else {
+        val motion = MaterialTheme.motionScheme
+        AnimatedContent(
+            targetState = destination,
+            modifier = modifier,
+            contentAlignment = Alignment.TopCenter,
+            label = "desktopSettingsPage",
+            transitionSpec = {
+                (fadeIn(motion.defaultEffectsSpec()) + slideInVertically(motion.defaultSpatialSpec()) { it / 32 }) togetherWith
+                    fadeOut(motion.fastEffectsSpec())
+            },
+        ) { shown -> content(shown) }
+    }
 }
 
 @Composable
@@ -352,14 +384,42 @@ private fun SettingsScreenContent(
         if (uri != null) scope.launch { container.workspace.addPickedFolder(uri) }
     }
 
+    // Both phone slots read this one destination in the same composition.
+    val destination = SettingsDestination(customPath.takeIf { customSection != null }, page)
+    val animatePane = desktop && !LocalLiteEffects.current
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
-            AppHeader(
-                title = if (desktop) stringResource(R.string.settings_page_title) else customSection?.name ?: page?.let { stringResource(it.title) }
-                    ?: stringResource(R.string.settings_page_title),
-                onBack = { if (desktop) onBack() else goBack() },
-            )
+            val title = if (desktop) stringResource(R.string.settings_page_title)
+                else customSection?.name ?: destination.page?.let { stringResource(it.title) }
+                    ?: stringResource(R.string.settings_page_title)
+            if (desktop || LocalAetherGlass.current.mode != AetherGlassMode.OFF) {
+                AppHeader(title = title, onBack = { if (desktop) onBack() else goBack() })
+            } else {
+                val colors = MaterialTheme.colorScheme
+                Row(
+                    Modifier.fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .heightIn(min = 48.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FilledTonalIconButton(
+                        onClick = { goBack() },
+                        modifier = Modifier.size(48.dp),
+                        colors = androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = colors.surfaceContainerHigh, contentColor = colors.onSurface,
+                        ),
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.settings_action_back), Modifier.size(22.dp))
+                    }
+                    Text(title, Modifier.weight(1f), textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.titleLarge, maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Spacer(Modifier.size(48.dp))
+                }
+            }
         },
 
     ) { padding ->
@@ -371,34 +431,13 @@ private fun SettingsScreenContent(
                     onOpenSection = { customReturn = emptyList(); customPath = listOf(it) }, onAddSection = ::startNewSection)
                 VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             }
-            val destination = SettingsDestination(customPath.takeIf { customSection != null }, page).apply {
-                depth = when {
-                    section != null -> 100 + section.size
-                    page != null -> 1 + pageHistory.size + if (customReturn.isEmpty()) 0 else 200
-                    else -> 0
-                }
-            }
-            val motion = MaterialTheme.motionScheme
-            val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
-            // Shared axis: a deeper page arrives from the end side, Back sends it out the same way.
-            androidx.compose.animation.AnimatedContent(
-                targetState = destination,
+            SettingsPane(
+                destination = destination,
+                animate = animatePane,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
-                contentAlignment = Alignment.TopCenter,
-                label = "settingsPage",
-                transitionSpec = {
-                    val forward = (targetState.depth >= initialState.depth) != rtl
-                    if (desktop) {
-                        (fadeIn(motion.defaultEffectsSpec()) + slideInVertically(motion.defaultSpatialSpec()) { it / 32 }) togetherWith
-                            fadeOut(motion.fastEffectsSpec())
-                    } else {
-                        (slideInHorizontally(motion.defaultSpatialSpec()) { if (forward) it / 5 else -it / 5 } + fadeIn(motion.defaultEffectsSpec())) togetherWith
-                            (slideOutHorizontally(motion.fastSpatialSpec()) { if (forward) -it / 5 else it / 5 } + fadeOut(motion.fastEffectsSpec()))
-                    }
-                },
             ) { shown ->
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface.copy(alpha = 1f)), contentAlignment = Alignment.TopCenter) {
-        // The outgoing pane keeps drawing what it showed, so everything below reads the pane's own destination.
+        // An outgoing desktop pane retains its own destination until it fades.
         @Suppress("NAME_SHADOWING")
         val customSection = shown.section?.let { com.aether.app.data.CustomSettingsSections.find(settings.customSections, it) }
         @Suppress("NAME_SHADOWING")
@@ -2041,8 +2080,10 @@ private fun SetupLine(label: String, value: String) {
 
 @Composable
 internal fun CodingSection(onOpen: (SettingsPage) -> Unit) {
+    val animateGroups = com.aether.app.ui.LocalDesktopLayout.current && !LocalLiteEffects.current
     settingsCodingGroups.forEachIndexed { groupIndex, (title, pages) ->
-        Column(Modifier.settingsEntrance(groupIndex + 1), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val entrance = if (animateGroups) Modifier.settingsEntrance(groupIndex + 1) else Modifier
+        Column(entrance, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SettingsGroupHeading(title)
             val titles = pages.map { stringResource(it.title) }
             val descriptions = pages.map { stringResource(it.description) }
@@ -2223,6 +2264,7 @@ private fun AppearanceSection(container: AppContainer, settings: AppSettings, sc
             SettingsAnchor(R.string.theme_custom_title) {
                 CustomPaletteSection(settings.customPalettes, settings.activeCustomPaletteId.takeUnless { settings.dynamicColor || settings.aetherCanvas.adaptColors },
                     onSave = { scope.launch { container.settings.saveCustomPalette(it) } },
+                    onImport = container.settings::saveCustomPalette,
                     onSelect = { scope.launch { container.settings.selectCustomPalette(it) } },
                     onRemove = { scope.launch { container.settings.removeCustomPalette(it) } })
             }
@@ -2638,8 +2680,11 @@ internal fun SettingRow(
     trailing: @Composable RowScope.() -> Unit = {},
 ) = SettingsRow(
     leading = { pressed ->
-        // Rests in a soft polygon and rounds into a circle under the finger, like the home list.
-        SettingsMorphBadge(title.hashCode(), pressed, tone = SettingsTone.SECONDARY, size = 40.dp) { tint ->
+        SettingsIconBadge(
+            tone = SettingsTone.NEUTRAL,
+            size = 38.dp,
+            shape = RoundedCornerShape(if (pressed) 14.dp else 11.dp),
+        ) { tint ->
             Icon(icon, null, Modifier.size(20.dp), tint = tint)
         }
     },

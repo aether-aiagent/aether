@@ -1,0 +1,11 @@
+<resources>
+    <string name="adr_title">Decision journal</string>
+    <string name="adr_info">Local workspace file: .aether/decisions.md. Not added to chat memory. Do not store secrets.</string>
+    <string name="adr_open">Open journal</string>
+    <string name="adr_refresh">Refresh journal</string>
+    <string name="adr_error">Could not update the journal. Check permissions, concurrent changes and the 32 KiB limit, then refresh.</string>
+    <string name="adr_decision">Decision (160 characters)</string>
+    <string name="adr_reason">Why (2,000 characters)</string>
+    <string name="adr_add">Record decision</string>
+    <string name="adr_unsupported">Available only in file-backed local folders. Remote and document-provider workspaces without direct file access are not supported.</string>
+</resources>

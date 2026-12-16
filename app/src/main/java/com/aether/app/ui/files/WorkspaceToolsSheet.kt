@@ -91,7 +91,14 @@ internal fun WorkspaceToolsSheet(
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
     var expanded by remember { mutableStateOf<Set<String>>(emptySet()) }
     var receipt by remember { mutableStateOf<ReplacementReceipt?>(null) }
-    val options = ProjectSearchOptions(query, matchCase, regex, include, exclude)
+    val lensAvailable = WorkspaceSearch.supportsSourceLens(fs)
+    var sourceLens by rememberSaveable { mutableStateOf(false) }
+    var lensExtension by rememberSaveable { mutableStateOf("") }
+    var lensWholeTerm by rememberSaveable { mutableStateOf(false) }
+    val lensExtensionValid = SourceLens.validExtensionFilter(lensExtension)
+    var lensSubmitted by remember(fs, mode, query, matchCase, sourceLens, lensExtension, lensWholeTerm) { mutableStateOf(false) }
+    val options = if (sourceLens) ProjectSearchOptions(query, matchCase, sourceLens = true, sourceExtension = lensExtension, wholeTerm = lensWholeTerm)
+        else ProjectSearchOptions(query, matchCase, regex, include, exclude)
     val focus = remember { FocusRequester() }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var highlighted by remember(mode, query) { mutableIntStateOf(0) }
@@ -107,9 +114,10 @@ internal fun WorkspaceToolsSheet(
         try { index = withContext(Dispatchers.IO) { WorkspaceSearch.index(currentFs) } }
         catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; error = e.message ?: uiContext.getString(R.string.ui_could_not_read_workspace) }
     }
-    LaunchedEffect(currentFs, index, options, mode, receipt) {
+    LaunchedEffect(currentFs, index, options, mode, receipt, lensSubmitted) {
         result = null; resultOptions = null; error = null
         if (mode != WorkspaceToolMode.SEARCH || query.isEmpty() || preview != null || receipt != null) return@LaunchedEffect
+        if (sourceLens && (!lensAvailable || !lensSubmitted)) return@LaunchedEffect
         val f = currentFs ?: return@LaunchedEffect
         val files = index ?: return@LaunchedEffect
         busy = true
@@ -142,7 +150,7 @@ internal fun WorkspaceToolsSheet(
                 val current = allCommands.filter { query.isBlank() || (it.title + " " + it.detail).contains(query.trim(), true) }
                 current.getOrNull(highlighted.coerceAtMost((current.size - 1).coerceAtLeast(0)))?.action?.invoke()
             }
-            WorkspaceToolMode.SEARCH -> Unit
+            WorkspaceToolMode.SEARCH -> if (sourceLens && lensAvailable && lensExtensionValid && query.isNotBlank()) { lensSubmitted = true } else Unit
         }
     }
     suspend fun hasDraft(path: String): Boolean {
@@ -257,16 +265,40 @@ internal fun WorkspaceToolsSheet(
                                 if (mode == WorkspaceToolMode.SEARCH) {
                                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         FilterChip(matchCase, { matchCase = !matchCase }, label = { Text(uiContext.getString(R.string.ui_aa)) }, modifier = Modifier.semanticsDescription(uiContext.getString(R.string.ui_match_case)))
-                                        FilterChip(regex, { regex = !regex }, label = { Text(".*") }, modifier = Modifier.semanticsDescription(uiContext.getString(R.string.ui_regular_expression)))
-                                        FilterChip(filtersOpen, { filtersOpen = !filtersOpen }, label = { Text(uiContext.getString(R.string.ui_filters)) })
-                                        FilterChip(replaceOpen, { replaceOpen = !replaceOpen }, label = { Text(uiContext.getString(R.string.ui_replace)) })
+                                        if (lensAvailable || sourceLens) FilterChip(sourceLens, {
+                                            if (sourceLens) query = ""
+                                            sourceLens = !sourceLens
+                                        },
+                                            label = { Text(uiContext.getString(R.string.source_lens_title)) })
+                                        if (sourceLens) FilterChip(lensWholeTerm, { lensWholeTerm = !lensWholeTerm },
+                                            label = { Text(uiContext.getString(R.string.source_lens_whole_term)) })
+                                        if (sourceLens && !lensSubmitted) TextButton(
+                                            onClick = { lensSubmitted = true }, enabled = lensAvailable && lensExtensionValid && query.isNotBlank()
+                                        ) { Text(uiContext.getString(R.string.ui_search)) }
+                                        if ((sourceLens && lensSubmitted) || (busy && result == null)) TextButton(onClick = {
+                                            if (sourceLens) lensSubmitted = false else query = ""
+                                        }) {
+                                            Text(uiContext.getString(R.string.ui_cancel))
+                                        }
+                                        if (!sourceLens) FilterChip(regex, { regex = !regex }, label = { Text(".*") }, modifier = Modifier.semanticsDescription(uiContext.getString(R.string.ui_regular_expression)))
+                                        if (!sourceLens) FilterChip(filtersOpen, { filtersOpen = !filtersOpen }, label = { Text(uiContext.getString(R.string.ui_filters)) })
+                                        if (!sourceLens) FilterChip(replaceOpen, { replaceOpen = !replaceOpen }, label = { Text(uiContext.getString(R.string.ui_replace)) })
                                     }
-                                    if (filtersOpen) {
+                                    if (sourceLens) Text(uiContext.getString(if (lensAvailable) R.string.source_lens_info else R.string.source_lens_local_only),
+                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    if (sourceLens && lensAvailable) {
+                                        OutlinedTextField(lensExtension, { lensExtension = it.take(24) }, Modifier.fillMaxWidth(),
+                                            enabled = !applying, singleLine = true, isError = !lensExtensionValid,
+                                            label = { Text(uiContext.getString(R.string.source_lens_extension)) }, placeholder = { Text("kt") },
+                                            supportingText = if (!lensExtensionValid) {{ Text(uiContext.getString(R.string.source_lens_extension_invalid)) }} else null,
+                                            shape = RoundedCornerShape(16.dp))
+                                    }
+                                    if (!sourceLens && filtersOpen) {
                                         OutlinedTextField(include, { include = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(uiContext.getString(R.string.ui_include_files)) }, placeholder = { Text("**/*.kt, **/*.js") }, shape = RoundedCornerShape(16.dp))
                                         Spacer(Modifier.height(6.dp))
                                         OutlinedTextField(exclude, { exclude = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(uiContext.getString(R.string.ui_exclude_files)) }, placeholder = { Text("**/generated/**") }, shape = RoundedCornerShape(16.dp))
                                     }
-                                    if (replaceOpen) {
+                                    if (!sourceLens && replaceOpen) {
                                         Spacer(Modifier.height(6.dp))
                                         OutlinedTextField(replacement, { replacement = it }, Modifier.fillMaxWidth().semanticsDescription(uiContext.getString(R.string.ui_replace_with)), singleLine = true, label = { Text(uiContext.getString(R.string.ui_replace_with)) },
                                             keyboardOptions = KeyboardOptions(autoCorrectEnabled = false), supportingText = if(regex) {{ Text(uiContext.getString(R.string.ui_use_1_for_capture_groups)) }} else null, shape = RoundedCornerShape(20.dp))
@@ -353,6 +385,10 @@ internal fun WorkspaceToolsSheet(
                             item {
                                 Text(when { query.isEmpty() -> uiContext.getString(R.string.ui_search_file_contents_across_this_project); busy -> uiContext.getString(R.string.ui_searching); found == null -> ""; found.files.isEmpty() -> uiContext.getString(R.string.ui_no_matches); else -> "${found.count} ${if(found.count == 1) "match" else "matches"} in ${found.files.size} ${if(found.files.size == 1) "file" else "files"}" },
                                     modifier = Modifier.padding(start = 16.dp, top = 6.dp, bottom = 4.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                            }
+                            if (sourceLens && found != null) item {
+                                Text(uiContext.getString(R.string.source_lens_excluded, found.excluded),
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             if(found?.limited == true) item { Text(uiContext.getString(R.string.ui_results_are_limited_narrow_your_query_or), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                             if(found != null && found.skipped > 0) item { Text(uiContext.getString(R.string.ui_binary_large_or_unreadable_files_skipped, (found.skipped).toString()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }

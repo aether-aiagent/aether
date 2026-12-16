@@ -77,6 +77,7 @@ internal fun SettingsBackupSection(container: AppContainer) {
                 Button(onClick = { message = null; exportPicker.launch("aether-settings.hbackup") }, enabled = !busy) { Text(stringResource(R.string.settings_action_export)) }
                 OutlinedButton(onClick = { message = null; importPicker.launch(arrayOf("application/octet-stream", "*/*")) }, enabled = !busy) { Text(stringResource(R.string.settings_action_import)) }
             }
+            com.aether.app.handoff.HandoffPanel(enabled = !busy)
             if (busy) ThinLinearProgress(Modifier.fillMaxWidth())
             message?.let { Text(it, style = MaterialTheme.typography.bodySmall,
                 color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) }

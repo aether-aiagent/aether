@@ -46,6 +46,7 @@ import com.aether.app.ui.common.TextButton
 internal fun CustomPaletteSection(
     palettes: List<CustomThemePalette>, activeId: String?,
     onSave: (CustomThemePalette) -> Unit, onSelect: (String) -> Unit, onRemove: (String) -> Unit,
+    onImport: suspend (CustomThemePalette) -> Unit,
 ) {
     var editing by remember { mutableStateOf<CustomThemePalette?>(null) }
     var dialog by remember { mutableStateOf(false) }
@@ -70,8 +71,12 @@ internal fun CustomPaletteSection(
                 }
             }
         }
-        FilledTonalButton(onClick = { editing = null; dialog = true }, enabled = palettes.size < 24) {
-            Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.theme_custom_add))
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilledTonalButton(onClick = { editing = null; dialog = true }, enabled = palettes.size < 24) {
+                Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.theme_custom_add))
+            }
+            PalettePackImport(palettes, onImport)
         }
         if (palettes.size >= 24) Text(stringResource(R.string.theme_custom_limit), style = MaterialTheme.typography.bodySmall)
     }

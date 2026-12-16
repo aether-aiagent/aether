@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="aether_home_welcome">Рады снова видеть вас</string>
+    <string name="aether_home_question">На чём мы остановились?</string>
+    <string name="aether_home_examples">Примеры запросов</string>
+</resources>

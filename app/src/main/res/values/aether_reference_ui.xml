@@ -1,0 +1,11 @@
+<resources>
+    <string name="aether_chat_good_morning">Good morning</string>
+    <string name="aether_chat_good_day">Good afternoon</string>
+    <string name="aether_chat_good_evening">Good evening</string>
+    <string name="aether_chat_how_help">How can I help?</string>
+    <string name="aether_chat_collaborate">Work together with Aether</string>
+    <string name="aether_effort_default">Restore default effort</string>
+    <string name="aether_nav_home">Home</string>
+    <string name="aether_hub_search">Search</string>
+    <string name="aether_model_quick_choices">Quick choices</string>
+</resources>

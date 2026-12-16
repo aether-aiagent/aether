@@ -483,7 +483,7 @@ private fun MarkdownBlocks(
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 !imagesEnabled -> ParagraphText(
-                    "[${block.alt.ifBlank { "image" }}](${block.url})",
+                    "[${block.alt.ifBlank { stringResource(R.string.ui_image) }}](${block.url})",
                     onOpenUrl,
                     linkIcons = false,
                 )
@@ -505,7 +505,7 @@ private fun MarkdownBlocks(
                 }
             } else {
                 // Beyond the preview cards a standalone link stays visible as a link.
-                ParagraphText("[${block.label.ifBlank { "link" }}](${block.url})", onOpenUrl, linkIcons = false)
+                ParagraphText("[${block.label.ifBlank { stringResource(R.string.aether_markdown_link) }}](${block.url})", onOpenUrl, linkIcons = false)
             }
             is Block.Code -> CodeBlock(block.text.trimEnd('\n'), block.language, copySource = if (index == blocks.lastIndex) codeCopy else null)
             is Block.Math -> if (!media || live) {
@@ -796,10 +796,12 @@ private const val CODE_BLOCK_HIGHLIGHT_LIMIT = 400
  * in an answer is coloured like the same file opened in the editor. Returns null
  * when the fence names no language we know, which renders as plain monospace.
  */
-/** Coloured lines by their text; streaming code re-colours only the lines that changed. */
+/** Text and incoming lexical state both matter when reusing a streamed line. */
 private class CodeLineCache {
-    val lines = object : LinkedHashMap<String, AnnotatedString>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, AnnotatedString>?) = size > 800
+    data class Key(val text: String, val incoming: CodeTokenizer.FenceState)
+    data class Value(val colored: AnnotatedString, val next: CodeTokenizer.FenceState)
+    val lines = object : LinkedHashMap<Key, Value>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Key, Value>?) = size > 800
     }
 }
 
@@ -813,22 +815,25 @@ private fun highlightedCode(
     val lang = CodeTokenizer.langForName(language) ?: return null
     return buildAnnotatedString {
         var lineStart = 0
+        var state = CodeTokenizer.FenceState.CODE
         while (lineStart <= code.length) {
             val newline = code.indexOf('\n', lineStart)
             val lineEnd = if (newline < 0) code.length else newline
             val line = code.substring(lineStart, lineEnd)
-            val cached = cache?.lines?.get(line)
+            val key = CodeLineCache.Key(line, state)
+            val cached = cache?.lines?.get(key)
             if (cached != null) {
-                append(cached)
+                append(cached.colored)
+                state = cached.next
                 if (newline < 0) lineStart = code.length + 1 else { append('\n'); lineStart = newline + 1 }
                 continue
             }
+            val result = CodeTokenizer.tokenizeFenceLine(lang, line, state)
             val colored = buildAnnotatedString {
-                val tokens = CodeTokenizer.tokenizeLine(lang, line)
                 // Tokens cover only part of a line, so walk them in order and copy the
                 // gaps between them verbatim.
                 var cursor = 0
-                tokens.sortedBy { it.start }.forEach { token ->
+                result.tokens.sortedBy { it.start }.forEach { token ->
                     val start = token.start.coerceIn(cursor, line.length)
                     val end = token.end.coerceIn(start, line.length)
                     if (start > cursor) append(line.substring(cursor, start))
@@ -841,7 +846,8 @@ private fun highlightedCode(
                 }
                 if (cursor < line.length) append(line.substring(cursor))
             }
-            cache?.lines?.set(line, colored)
+            state = result.nextState
+            cache?.lines?.set(key, CodeLineCache.Value(colored, state))
             append(colored)
             if (newline < 0) {
                 lineStart = code.length + 1
@@ -857,8 +863,12 @@ private fun highlightedCode(
 private fun CodeBlock(code: String, language: String, copySource: (() -> String)? = null) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     val scheme = MaterialTheme.colorScheme
-    val glass = com.aether.app.ui.theme.LocalAetherGlass.current
-    val tokenSurface = if (glass.mode == com.aether.app.ui.theme.AetherGlassMode.OFF) scheme.surface else glass.surface
+    // Match the syntax palette to the actual, opaque code background.
+    val darkCode = CodeTokenColors.isDarkSurface(scheme.surface)
+    val tokenSurface = if (darkCode) Color(0xFF242424) else Color(0xFFF4F4F4)
+    val codeHeader = if (darkCode) Color(0xFF2F2F2F) else Color(0xFFE9E9E9)
+    val codeInk = if (darkCode) Color(0xFFF5F5F5) else Color(0xFF202020)
+    val codeMuted = if (darkCode) Color(0xFFB8B8B8) else Color(0xFF535353)
     var copied by remember { mutableStateOf(false) }
     var expanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -879,8 +889,8 @@ private fun CodeBlock(code: String, language: String, copySource: (() -> String)
     }
 
     // Bounded background tokenization; plain text is immediately available during streaming.
-    val lineCache = remember(language, tokenSurface, scheme.onSurface) { CodeLineCache() }
-    val highlighted by produceState<AnnotatedString?>(null, shown, language, tokenSurface, scheme.onSurface) {
+    val lineCache = remember(language, tokenSurface, codeInk) { CodeLineCache() }
+    val highlighted by produceState<AnnotatedString?>(null, shown, language, tokenSurface, codeInk) {
         value = null
         if (shown.length <= 48_000 && visibleLineCount <= CODE_BLOCK_HIGHLIGHT_LIMIT) {
             // Coalesce bursts of streamed tokens; shared bounded line cache is
@@ -888,7 +898,7 @@ private fun CodeBlock(code: String, language: String, copySource: (() -> String)
             delay(40)
             value = withContext(Dispatchers.Default) {
                 synchronized(lineCache) {
-                    highlightedCode(shown, language, CodeTokenColors.isDarkSurface(tokenSurface), scheme.onSurface, lineCache)
+                    highlightedCode(shown, language, darkCode, codeInk, lineCache)
                 }
             }
         }
@@ -898,7 +908,7 @@ private fun CodeBlock(code: String, language: String, copySource: (() -> String)
     var codeLayout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
 
     Surface(
-        color = scheme.surfaceContainerLow,
+        color = tokenSurface,
         shape = RoundedCornerShape(16.dp),
         border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.5f)),
         modifier = Modifier.fillMaxWidth(),
@@ -908,21 +918,21 @@ private fun CodeBlock(code: String, language: String, copySource: (() -> String)
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(scheme.surfaceContainerHigh)
+                    .background(codeHeader)
                     .padding(start = 12.dp, end = 4.dp, top = 2.dp),
             ) {
                 Text(
-                    language.ifBlank { "code" }.uppercase(),
+                    language.trim().takeWhile { !it.isWhitespace() }.ifBlank { stringResource(R.string.ui_code) },
                     style = MaterialTheme.typography.labelMedium,
-                    color = scheme.onSurfaceVariant,
+                    color = codeMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                Text(lineCount.toString(), style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+                Text(lineCount.toString(), style = MaterialTheme.typography.labelSmall, color = codeMuted)
                 com.aether.app.ui.common.IconButton(onClick = { wrap = !wrap }) {
                     Icon(Icons.Outlined.WrapText, stringResource(R.string.aether_code_wrap),
-                        tint = if (wrap) scheme.primary else scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                        tint = if (wrap) scheme.primary else codeMuted, modifier = Modifier.size(18.dp))
                 }
                 androidx.compose.animation.AnimatedVisibility(copied,
                     enter = androidx.compose.animation.fadeIn(tween(160)) + androidx.compose.animation.expandHorizontally(expandFrom = Alignment.End),
@@ -948,7 +958,7 @@ private fun CodeBlock(code: String, language: String, copySource: (() -> String)
                         Icon(
                             if (done) Icons.Filled.Check else Icons.Filled.ContentCopy,
                             contentDescription = uiContext.getString(R.string.settings_telegram_copy_code),
-                            tint = if (done) scheme.primary else scheme.onSurfaceVariant,
+                            tint = if (done) scheme.primary else codeMuted,
                             modifier = Modifier.size(16.dp),
                         )
                     }
@@ -959,14 +969,14 @@ private fun CodeBlock(code: String, language: String, copySource: (() -> String)
                 val codeStyle = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp)
                 Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
                     if (gutter.isNotEmpty()) Text(gutter, fontFamily = AetherMono, style = codeStyle,
-                        color = scheme.onSurfaceVariant, textAlign = TextAlign.End,
+                        color = codeMuted, textAlign = TextAlign.End,
                         modifier = Modifier.padding(start = 10.dp, end = 10.dp))
                     Text(
                         highlighted?.takeIf { it.text == shown } ?: AnnotatedString(shown),
                         softWrap = wrap,
                         fontFamily = AetherMono,
                         style = codeStyle,
-                        color = scheme.onSurface,
+                        color = codeInk,
                         onTextLayout = { codeLayout = it },
                         modifier = Modifier.weight(1f)
                             .then(if (wrap) Modifier.padding(horizontal = 12.dp) else Modifier.horizontalScroll(rememberScrollState()).padding(end = 12.dp))
@@ -1061,7 +1071,6 @@ private fun styled(
     onOpenUrl: ((String) -> Unit)? = null,
 ): StyledResult {
     val codeColor = MaterialTheme.colorScheme.onSurface
-    val codeBackground = MaterialTheme.colorScheme.surfaceContainerHigh
     val linkColor = MaterialTheme.colorScheme.primary
     val mathColor = MaterialTheme.colorScheme.onSurface
     val density = LocalDensity.current
@@ -1079,13 +1088,14 @@ private fun styled(
     val measuredMath = if (math) mathSizes.toMap() else emptyMap()
     // A paragraph with an inline image keeps its text flow; render the image
     // as a labelled link instead of leaking the leading "!".
-    val normalized = remember(text) {
+    val imageLabel = stringResource(R.string.ui_image)
+    val normalized = remember(text, imageLabel) {
         inlineImageRegex.replace(text) { match ->
-            val label = match.groupValues[1].ifBlank { "image" }
+            val label = match.groupValues[1].ifBlank { imageLabel }
             "[$label](${match.groupValues[2]})"
         }
     }
-    return remember(normalized, codeColor, codeBackground, linkColor, mathColor, density, measuredMath, math, linkIcons, openLinkLabel, fileLinks) {
+    return remember(normalized, codeColor, linkColor, mathColor, density, measuredMath, math, linkIcons, openLinkLabel, fileLinks) {
         val links = linkRegex.findAll(normalized).associateBy { it.range.first }
         val files = if (fileLinks) WorkspaceFileReference.findInText(normalized).associateBy { it.range.first } else emptyMap()
         val inlineContent = LinkedHashMap<String, InlineTextContent>()
@@ -1218,17 +1228,12 @@ private fun styled(
                                 pushStyle(
                                     SpanStyle(
                                         fontFamily = AetherMono,
-                                        background = codeBackground,
                                         color = codeColor,
                                     )
                                 )
-                                // Hair spaces pad the chip visually, spans can't
-                                // take real padding inside a Text.
                                 val code = normalized.substring(i + 1, end)
                                 val file = if (fileLinks) WorkspaceFileReference.fromText(code) else null
-                                append(" ")
                                 if (file != null) appendFile(code, file) else append(code)
-                                append(" ")
                                 pop()
                                 i = end + 1
                             } else {

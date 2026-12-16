@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "path": "src/Greeting.kt",
+  "find": "\"Hello, Aether\"",
+  "replace": "\"Hello, Graphite\""
+}

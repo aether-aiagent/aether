@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="work_tour">Знакомство с проектом</string>
+    <string name="work_tour_hint">Проследить путь данных по коду</string>
+    <string name="work_tour_example">Проследи путь сообщения от поля ввода до хранилища</string>
+    <string name="work_prdraft">Черновик PR</string>
+    <string name="work_prdraft_hint">Описать локальные изменения без публикации</string>
+    <string name="work_prdraft_example">Опиши подготовленные к коммиту изменения и укажи, что ещё не проверено</string>
+</resources>

@@ -13,6 +13,7 @@ import androidx.work.NetworkType
 import androidx.work.WorkManager
 import com.aether.app.AetherApp
 import com.aether.app.MainActivity
+import com.aether.app.R
 import com.aether.app.agent.*
 import com.aether.app.automation.*
 import com.aether.app.core.ChatMessage
@@ -48,6 +49,12 @@ class SchedulingDeviceTest {
                 scenario.onActivity { activity -> activity.setContent {
                     com.aether.app.ui.theme.AetherTheme { AutomationScreen(c, {}, {}, projectId = projectId) }
                 } }
+                awaitText(c.appContext.getString(R.string.ui_scheduled))
+                tap(c.appContext.getString(R.string.aether_scheduled_menu))
+                tap(c.appContext.getString(R.string.ui_history))
+                awaitText(c.appContext.getString(R.string.ui_no_runs_yet))
+                tap(c.appContext.getString(R.string.aether_scheduled_menu))
+                tap(c.appContext.getString(R.string.ui_tasks))
                 for ((index, task) in tasks.withIndex()) {
                     if (task.schedule == AutomationSchedule.HOURLY) c.automation.save(task)
                     else c.automation.repository.save(task)
@@ -65,7 +72,7 @@ class SchedulingDeviceTest {
                     assertNull(AutomationRepository(c.appContext).task(task.id))
                     val work = WorkManager.getInstance(c.appContext).getWorkInfosForUniqueWork("automation-schedule-${task.id}").get()
                     assertTrue(work.all { it.state.isFinished })
-                    awaitText("Create your first automation")
+                    awaitText(c.appContext.getString(R.string.aether_scheduled_no_tasks))
                 }
             }
         } finally { tasks.forEach { c.automation.delete(it.id) } }
@@ -155,7 +162,7 @@ class SchedulingDeviceTest {
             assertEquals(AutomationSchedule.DAILY, c.automation.repository.task(task.id)?.schedule)
             assertEquals(session, c.automation.repository.task(task.id)?.targetSessionId)
             instrumentation.runOnMainSync { activity.setContent { com.aether.app.ui.theme.AetherTheme { AutomationScreen(c, {}, {}) } } }
-            awaitText("Automation"); SystemClock.sleep(700); screenshot("schedule-automations")
+            awaitText(c.appContext.getString(R.string.ui_scheduled)); SystemClock.sleep(700); screenshot("schedule-automations")
             scrollTo("Pause"); tap("Pause")
             withTimeout(15000) { while (c.automation.repository.task(task.id)?.enabled != false) delay(50) }
             awaitText("Resume")

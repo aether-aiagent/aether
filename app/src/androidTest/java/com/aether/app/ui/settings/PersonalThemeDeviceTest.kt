@@ -62,7 +62,8 @@ class PersonalThemeDeviceTest {
                                     CustomPaletteSection(current.customPalettes, current.activeCustomPaletteId.takeUnless { current.dynamicColor },
                                         { scope.launch { repository.saveCustomPalette(it) } },
                                         { scope.launch { repository.selectCustomPalette(it) } },
-                                        { scope.launch { repository.removeCustomPalette(it) } })
+                                        { scope.launch { repository.removeCustomPalette(it) } },
+                                        onImport = repository::saveCustomPalette)
                                 }
                             }
                         }

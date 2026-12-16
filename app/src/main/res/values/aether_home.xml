@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="aether_home_welcome">Good to see you again</string>
+    <string name="aether_home_question">Where did we leave off?</string>
+    <string name="aether_home_examples">Prompt ideas</string>
+</resources>

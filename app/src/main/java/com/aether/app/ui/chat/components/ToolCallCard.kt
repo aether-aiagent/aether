@@ -329,8 +329,8 @@ internal fun ToolGroupCard(
 
 /**
  * Finished-turn receipt. Collapsed it is a single summary with an outcome strip
- * (one segment per tool, colored by result); tapping opens the full history of
- * reasoning, notes and tool calls for the turn.
+ * (one segment per tool, colored by result); tapping opens the history of
+ * notes and tool calls for the turn.
  */
 @Composable
 internal fun TurnActivityCard(
@@ -351,8 +351,6 @@ internal fun TurnActivityCard(
         buildList {
             activity.forEachIndexed { index, message ->
                 val messageKey = message.id ?: index.toString()
-                if (message.id !in plan.foldedThinking && (message.thinking.isNotBlank() || (message.generation.reasoningTokens ?: 0) > 0))
-                    add(ActivityRow.Thinking("$messageKey-thinking", message))
                 if (message.text.isNotBlank()) add(ActivityRow.Text("$messageKey-text", message.text))
                 val slots = message.id?.let { plan.slots[it] }
                 if (slots == null) message.toolCalls.forEach { add(ActivityRow.Tool("$messageKey-tool-${it.id}", it)) }
@@ -399,8 +397,6 @@ internal fun TurnActivityCard(
             Box(Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp)) {
                 CardHistory(rows, key = { it.key }) { row ->
                     when (row) {
-                        is ActivityRow.Thinking -> ThinkingBlock(row.message.thinking,
-                            thinkingMs = row.message.thinkingMs, reasoningTokens = row.message.generation.reasoningTokens)
                         is ActivityRow.Text -> Box(Modifier.padding(horizontal = 8.dp)) { AssistantText(row.text) }
                         is ActivityRow.Explore -> ExploreGroupCard(row.group, results, emptySet(), live = false, onOpenFile = onOpenFile,
                             onWatchBrowser = onWatchBrowser, browserTargets = browserTargets)
@@ -490,7 +486,6 @@ internal fun ToolResultImage(ref: ImageRef, previewHeight: androidx.compose.ui.u
 
 private sealed interface ActivityRow {
     val key: String
-    data class Thinking(override val key: String, val message: ChatMessage) : ActivityRow
     data class Text(override val key: String, val text: String) : ActivityRow
     data class Tool(override val key: String, val call: ToolCallData) : ActivityRow
     data class Explore(override val key: String, val group: com.aether.app.agent.CodeActivityGroups.Group) : ActivityRow

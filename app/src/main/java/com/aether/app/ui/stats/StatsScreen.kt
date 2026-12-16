@@ -3,6 +3,10 @@ package com.aether.app.ui.stats
 import com.aether.app.ui.theme.motionBlur
 import com.aether.app.ui.common.localizedOption
 import com.aether.app.R
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.widget.Toast
+import java.text.NumberFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -38,7 +42,7 @@ import kotlinx.coroutines.flow.combine
 import com.aether.app.ui.common.TextButton
 
 private enum class StatsSort(val label: String) { TOKENS("Tokens"), PRICE("Price"), REQUESTS("Requests") }
-private data class UsageView(val stats: StatsSnapshot = StatsSnapshot(), val code: CodeActivityTotals = CodeActivityTotals())
+private data class UsageView(val stats: StatsSnapshot = StatsSnapshot(), val code: CodeActivityTotals = CodeActivityTotals(), val loaded: Boolean = false)
 
 @Composable
 fun StatsScreen(container: AppContainer, onBack: () -> Unit) = StatsScreen(container.sessions, onBack)
@@ -57,9 +61,10 @@ internal fun StatsScreen(repository: SessionRepository, onBack: () -> Unit) {
         }
     }
     val window = range.window(now)
+    val rangeLabel = localizedOption(range.label)
     val flow = remember(repository, window, range) {
         combine(repository.sessions, repository.statsUsageBetween(window.since, window.until), repository.codeActivityBetween(window.since, window.until)) { sessions, usage, code ->
-            UsageView(statsSnapshot(usage, sessions.takeIf { range == StatsRange.LIFETIME }), code)
+            UsageView(statsSnapshot(usage, sessions.takeIf { range == StatsRange.LIFETIME }), code, loaded = true)
         }
     }
     val view = key(window, range) { flow.collectAsStateWithLifecycle(initialValue = UsageView()).value }
@@ -106,8 +111,8 @@ internal fun StatsScreen(repository: SessionRepository, onBack: () -> Unit) {
                         style = MaterialTheme.typography.bodySmall, color = scheme.onPrimaryContainer)
                     HorizontalDivider(color = scheme.onPrimaryContainer.copy(alpha = .18f))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        UsageMetric("Estimated cost", cost?.let { "$${"%.2f".format(it)}" } ?: "Unavailable", Modifier.weight(1f))
-                        UsageMetric("Cache hit rate", if (bundle.input > 0) "${"%.1f".format(bundle.cached.toDouble() / bundle.input * 100)}%" else "—", Modifier.weight(1f))
+                        UsageMetric(uiContext.getString(R.string.ui_estimated_cost), cost?.let { "$${"%.2f".format(it)}" } ?: uiContext.getString(R.string.ui_unavailable), Modifier.weight(1f))
+                        UsageMetric(uiContext.getString(R.string.ui_overall_cache_hit_rate), if (bundle.input > 0) "${"%.1f".format(bundle.cached.toDouble() / bundle.input * 100)}%" else "—", Modifier.weight(1f))
                     }
                     if (knownPrices.size < models.size) Text(uiContext.getString(R.string.ui_cost_includes_models_with_known_list_prices), style = MaterialTheme.typography.labelSmall)
                 }
@@ -117,7 +122,7 @@ internal fun StatsScreen(repository: SessionRepository, onBack: () -> Unit) {
                     Icon(Icons.Outlined.Code, null, tint = scheme.primary)
                     Column {
                         Text(uiContext.getString(R.string.ui_ai_code_changes), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        Text(uiContext.getString(R.string.ui_tracked_edits, (range.label).toString(), (code.edits).toString()), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                        Text(uiContext.getString(R.string.ui_tracked_edits, rangeLabel, (code.edits).toString()), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -143,6 +148,25 @@ internal fun StatsScreen(repository: SessionRepository, onBack: () -> Unit) {
                 Text(uiContext.getString(R.string.ui_net_change_lines, (if (net >= 0) "+" else "−").toString(), (lineCount(kotlin.math.abs(net))).toString()), style = MaterialTheme.typography.bodyMedium)
                 if (code.edits == 0L) Text(uiContext.getString(R.string.ui_no_tracked_code_changes_in_this_period), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                 Text(uiContext.getString(R.string.ui_source_code_and_configuration_totals_stay_after), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                TextButton(
+                    enabled = view.loaded,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    onClick = {
+                        val summary = uiContext.getString(
+                            R.string.studio_stats_summary, usagePeriod(window, rangeLabel),
+                            bundle.requests.toString(), bundle.sessionCount.toString(),
+                            bundle.input.toString(), bundle.output.toString(), code.edits.toString(),
+                            code.added.toString(), code.removed.toString(),
+                        )
+                        val clipboard = uiContext.getSystemService(ClipboardManager::class.java)
+                        val ok = runCatching {
+                            checkNotNull(clipboard).setPrimaryClip(ClipData.newPlainText("Aether", summary))
+                        }.isSuccess
+                        if (!ok || android.os.Build.VERSION.SDK_INT < 33) {
+                            Toast.makeText(uiContext, if (ok) R.string.studio_stats_copied else R.string.studio_stats_copy_error, Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                ) { Text(uiContext.getString(R.string.studio_stats_copy), textAlign = TextAlign.Center) }
             }
             UsageCard {
                 Text(uiContext.getString(R.string.ui_token_breakdown), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -169,7 +193,22 @@ internal fun StatsScreen(repository: SessionRepository, onBack: () -> Unit) {
                     StatsSort.REQUESTS -> models.sortedByDescending { it.first.requests }
                 }
                 if (sorted.isEmpty()) Text(uiContext.getString(R.string.ui_no_dated_model_activity_in_this_period), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-                val max = sorted.maxOfOrNull { it.first.totalTokens }?.coerceAtLeast(1) ?: 1
+                val shares = usageShares(sorted.map { (model, price) ->
+                    when (sort) {
+                        StatsSort.TOKENS -> model.totalTokens.toDouble()
+                        StatsSort.PRICE -> price
+                        StatsSort.REQUESTS -> model.requests.toDouble()
+                    }
+                })
+                val shareLabel = uiContext.getString(when (sort) {
+                    StatsSort.TOKENS -> R.string.studio_stats_token_share
+                    StatsSort.PRICE -> R.string.studio_stats_cost_share
+                    StatsSort.REQUESTS -> R.string.studio_stats_request_share
+                })
+                if (sorted.isNotEmpty() && range == StatsRange.LIFETIME) {
+                    Text(uiContext.getString(R.string.studio_stats_dated_only), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                }
+                val formatter = NumberFormat.getPercentInstance().apply { maximumFractionDigits = 1 }
                 sorted.forEachIndexed { index, (model, price) ->
                     if (index > 0) HorizontalDivider(color = scheme.outlineVariant.copy(alpha = .45f))
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -179,7 +218,12 @@ internal fun StatsScreen(repository: SessionRepository, onBack: () -> Unit) {
                             Text(uiContext.getString(R.string.settings_agent_context_value, (formatTokenCount(model.totalTokens)).toString()), fontFamily = AetherMono, style = MaterialTheme.typography.bodySmall)
                             Text(price?.let { "≈ $${"%.2f".format(it)}" } ?: uiContext.getString(R.string.ui_price_unavailable), style = MaterialTheme.typography.bodySmall)
                         }
-                        LinearProgressIndicator(progress = { model.totalTokens.toFloat() / max }, modifier = Modifier.fillMaxWidth().height(4.dp))
+                        val share = shares[index]
+                        Text(uiContext.getString(R.string.studio_stats_fraction, shareLabel, share?.let { formatter.format(it) } ?: "—"),
+                            style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+                        if (share != null) {
+                            LinearProgressIndicator(progress = { share.toFloat() }, modifier = Modifier.fillMaxWidth().height(6.dp))
+                        }
                     }
                 }
             }

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="forge_selection_preview">Предпросмотр. В черновик попадёт всё выделение (%1$d симв.).</string>
+    <string name="forge_selection_review">Ревью без правок</string>
+    <string name="forge_selection_review_prompt">Проверь корректность и читаемость выделенного кода. Перечисли конкретные замечания со ссылками на строки фрагмента, приоритетами и предложениями. Укажи, что не удалось проверить. Не редактируй файлы и не запускай команды.</string>
+    <string name="forge_selection_test_plan">План регрессионных тестов</string>
+    <string name="forge_selection_test_plan_prompt">Составь план регрессионных тестов для выделенного кода: ожидаемое поведение, пограничные случаи и проверки. Не редактируй файлы и не запускай команды.</string>
+</resources>

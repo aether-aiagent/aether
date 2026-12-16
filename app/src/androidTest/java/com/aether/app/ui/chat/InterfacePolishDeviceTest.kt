@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Density
@@ -86,6 +87,35 @@ class InterfacePolishDeviceTest {
                 assertEquals("Voice must not trigger Stop", 0, stops.get())
                 screenshot("queue-voice-$mode-${if (voiceEngine == AppSettings.VOICE_ENGINE_GROQ) "groq" else "inbuilt"}")
             }
+        }
+    }
+
+    @Test fun phoneComposerOnlyGrowsForMoreTextLines() {
+        val draft = mutableStateOf(TextFieldValue(""))
+        val measuredHeight = AtomicInteger()
+        ActivityScenario.launch(ChatListTestActivity::class.java).use { scenario ->
+            scenario.onActivity { activity -> activity.setContent {
+                CompositionLocalProvider(LocalDesktopLayout provides false, LocalDesktopInput provides false) {
+                    AetherTheme(ThemeMode.DARK, dynamicColor = false) {
+                        Surface(Modifier.fillMaxSize()) {
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                                MessageComposer(false, draft.value, null, { draft.value = it },
+                                    onClearSkill = {}, onSend = {}, onStop = {}, onAttachImage = {}, onAttachFile = {},
+                                    modifier = Modifier.onSizeChanged { measuredHeight.set(it.height) })
+                            }
+                        }
+                    }
+                }
+            } }
+            waitFor { measuredHeight.get() > 0 }
+            val emptyHeight = measuredHeight.get()
+            scenario.onActivity { draft.value = TextFieldValue("А") }
+            await("А")
+            assertEquals("One character must not add an action row", emptyHeight, measuredHeight.get())
+            scenario.onActivity { draft.value = TextFieldValue("А\nБ") }
+            waitFor { measuredHeight.get() > emptyHeight }
+            scenario.onActivity { draft.value = TextFieldValue("А") }
+            waitFor { measuredHeight.get() == emptyHeight }
         }
     }
 

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="forge_selection_preview">Preview only. The draft will contain the full selection (%1$d characters).</string>
+    <string name="forge_selection_review">Review without edits</string>
+    <string name="forge_selection_review_prompt">Review the selected code for correctness and maintainability. List concrete findings with relative line references, priority, and suggested changes. State what you cannot verify. Do not edit files or run commands.</string>
+    <string name="forge_selection_test_plan">Plan regression tests</string>
+    <string name="forge_selection_test_plan_prompt">Draft a regression test plan for the selected code. Identify expected behavior, edge cases, and assertions. Do not edit files or run commands.</string>
+</resources>

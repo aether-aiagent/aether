@@ -37,6 +37,20 @@ class ChatActivityPresentationTest {
         assertEquals(pending, (entries[2] as ChatActivityPresentation.Entry.Tool).call)
     }
 
+    @Test fun cleanTimelineSkipsSavedAndStreamingReasoningButKeepsToolsAndCommentary() {
+        val search = call("search", "web_search")
+        val rows = listOf(
+            ChatMessage(Role.ASSISTANT, text = "Searching the docs", thinking = "Private reasoning", toolCalls = listOf(search)),
+            result("search", "Docs"),
+            ChatMessage(Role.ASSISTANT, text = "Answer", thinkingMs = 500),
+        )
+        val entries = ChatActivityPresentation.timeline(rows, streamingThinking = "Private stream", includeReasoning = false)
+        assertEquals(2, entries.size)
+        assertEquals("Searching the docs", (entries.first() as ChatActivityPresentation.Entry.Commentary).text)
+        assertEquals(search, (entries.last() as ChatActivityPresentation.Entry.Tool).call)
+        assertTrue(ChatActivityPresentation.timeline(rows.takeLast(1), includeReasoning = false).isEmpty())
+    }
+
     @Test fun sourcesComeOnlyFromSuccessfulMatchingParentCallsAndDeduplicateReadPages() {
         val search = call("s", "web_search")
         val read = call("r", "web_fetch", """{"url":"https://example.com/report#section"}""")

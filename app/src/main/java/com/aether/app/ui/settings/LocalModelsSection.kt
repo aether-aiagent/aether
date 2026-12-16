@@ -97,6 +97,14 @@ private fun ColumnScope.LocalModelsContent(container: AppContainer, scrollConten
     var editing by remember { mutableStateOf<LocalModelSpec?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf<String?>(null) }
+    // Unknown is deliberately not ready: restoration must not expose an action before the probe.
+    val runtime by produceState<Boolean?>(null, manager, running, busy) {
+        value = manager.runtimeAvailable()
+    }
+    val canRun = runtime == true
+    LaunchedEffect(runtime) {
+        if (runtime == false && format == LocalModelFormat.SAFETENSORS) format = LocalModelFormat.GGUF
+    }
     var unloading by remember { mutableStateOf<String?>(null) }
     var importJob by remember { mutableStateOf<Job?>(null) }
     var importProgress by remember { mutableStateOf<String?>(null) }
@@ -109,6 +117,10 @@ private fun ColumnScope.LocalModelsContent(container: AppContainer, scrollConten
     var storage by remember { mutableStateOf<LocalStorageReport?>(null) }
     var capability by remember { mutableStateOf<LocalDeviceCapability?>(null) }
     fun importFiles(uri: android.net.Uri, kind: LocalModelFormat) {
+        if (kind == LocalModelFormat.SAFETENSORS && !canRun) {
+            message = context.getString(R.string.local_engine_unavailable_title)
+            return
+        }
         importJob = scope.launch {
             importProgress = uiContext.getString(R.string.ui_checking_model_files)
             try {
@@ -145,8 +157,8 @@ private fun ColumnScope.LocalModelsContent(container: AppContainer, scrollConten
             delay(3000)
         }
     }
-    LaunchedEffect(panel == 1) {
-        if (panel == 1 && capability == null) capability = withContext(Dispatchers.IO) { readDeviceCapability(context, manager.device()) }
+    LaunchedEffect(panel == 1, canRun) {
+        if (panel == 1 && canRun && capability == null) capability = withContext(Dispatchers.IO) { readDeviceCapability(context, manager.device()) }
     }
     fun activeWork(model: LocalModelSpec) = work.firstOrNull { !it.state.isFinished && "model:${model.id}" in it.tags }
     fun removeNow(model: LocalModelSpec) {
@@ -172,6 +184,21 @@ private fun ColumnScope.LocalModelsContent(container: AppContainer, scrollConten
     val tabScroll = rememberScrollState()
     LaunchedEffect(panel) { tabScroll.scrollTo(0) }
     Column(Modifier.then(if (scrollContent) Modifier.weight(1f).verticalScroll(tabScroll) else Modifier), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    if (runtime == false) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ) {
+            Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(Icons.Rounded.Info, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(stringResource(R.string.local_engine_unavailable_title), style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.local_engine_unavailable_body), style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
     if (panel != 2) {
     Surface(shape = RoundedCornerShape(32.dp), color = MaterialTheme.colorScheme.primaryContainer) {
         Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically,
@@ -190,12 +217,12 @@ private fun ColumnScope.LocalModelsContent(container: AppContainer, scrollConten
         }
     }
     }
-    if (performance && savedModels.isNotEmpty()) LocalBenchmarkScreen(savedModels.first(), manager,
+    if (performance && canRun && savedModels.isNotEmpty()) LocalBenchmarkScreen(savedModels.first(), manager,
         onDismiss = { performance = false }, onApplied = {}, models = savedModels)
     AnimatedVisibility(panel == 2, enter = fadeIn(expressiveEffectsSpec()) + expandVertically(expressiveSpatialSpec()),
         exit = fadeOut(expressiveEffectsSpec()) + shrinkVertically(expressiveSpatialSpec())) {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            LocalPerformanceSection(manager, canBenchmark = savedModels.isNotEmpty() && busy == null,
+            LocalPerformanceSection(manager, canBenchmark = canRun && savedModels.isNotEmpty() && busy == null,
                 onBenchmark = { performance = true }, onOptions = { options = true }, cache = dashboard)
         }
     }
@@ -213,7 +240,7 @@ private fun ColumnScope.LocalModelsContent(container: AppContainer, scrollConten
             TextButton(onClick = { options = false; deviceDialog = true }) {
                 Icon(Icons.Rounded.Info, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.settings_local_models_about))
             }
-            if (experimental) LocalGpuInformation(manager)
+            if (canRun && experimental) LocalGpuInformation(manager)
         }
     }
     message?.let { text ->
@@ -229,7 +256,7 @@ private fun ColumnScope.LocalModelsContent(container: AppContainer, scrollConten
         SettingsPanel(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(stringResource(R.string.settings_local_models_empty_title), style = MaterialTheme.typography.titleSmall)
-                Text(stringResource(R.string.settings_local_models_empty_hint),
+                if (canRun) Text(stringResource(R.string.settings_local_models_empty_hint),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FilledTonalButton(onClick = { panel = 1 }) { Text(stringResource(R.string.local_browse)) }
             }
@@ -241,17 +268,17 @@ private fun ColumnScope.LocalModelsContent(container: AppContainer, scrollConten
             status = statuses[model.id]?.takeUnless { it == "Ready" || it == "Installed" },
             working = running == model.id || loaded == model.id || unloading == model.id,
             loaded = loaded == model.id, unloading = unloading == model.id, enabled = busy == null && unloading == null,
+            primaryEnabled = canRun,
             stopEnabled = unloading == null && (busy == null || running == model.id),
             onPrimary = {
                 scope.launch {
                     busy = model.id
                     try {
-                        manager.confirmResources(model)
-                        if (!selected) {
-                            container.settings.setActiveModel(null)
-                            container.settings.setActiveProvider(LocalModelCatalog.PROVIDER_PREFIX + model.id)
-                        }
+                        // load() checks resources and runtime. Commit the choice only after a successful load.
                         manager.load(model.id)
+                        if (!selected) {
+                            container.settings.setActiveSelection(LocalModelCatalog.PROVIDER_PREFIX + model.id, null)
+                        }
                         message = context.getString(R.string.settings_local_models_selected_for_chat, model.title)
                     } catch (e: CancellationException) { throw e }
                     catch (e: Exception) { if (!e.message.orEmpty().contains("stopped", ignoreCase = true)) message = e.message }
@@ -284,6 +311,7 @@ private fun ColumnScope.LocalModelsContent(container: AppContainer, scrollConten
             val failure = latest?.takeIf { it.state == WorkInfo.State.FAILED }?.outputData?.getString("error")
             LocalModelCard(model, contexts[model.id] ?: model.defaultContext, device,
                 paused = true, pausedBytes = resumable[model.id] ?: 0L, status = statuses[model.id] ?: failure, enabled = busy == null,
+                primaryEnabled = model.format == LocalModelFormat.GGUF || canRun,
                 onPrimary = { manager.download(model.id) }, onDiscard = { removeNow(model) }, onDetails = { details = model })
         }
     }
@@ -308,8 +336,8 @@ private fun ColumnScope.LocalModelsContent(container: AppContainer, scrollConten
                 }
             })
     }
-    LocalExperimentalSwitch(container)
-    if (experimental) LocalGpuSupportCard(manager)
+    if (canRun) LocalExperimentalSwitch(container)
+    if (canRun && experimental) LocalGpuSupportCard(manager)
     }
     }
     importProgress?.let { text ->
@@ -326,11 +354,14 @@ private fun ColumnScope.LocalModelsContent(container: AppContainer, scrollConten
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
     SecondaryTabRow(selectedTabIndex = format.ordinal, divider = {}) {
         LocalModelFormat.entries.forEach { option ->
-            Tab(selected = format == option, onClick = { format = option }, text = {
+            Tab(selected = format == option, enabled = option == LocalModelFormat.GGUF || canRun,
+                onClick = { format = option }, text = {
                 Text(when (option) { LocalModelFormat.GGUF -> "GGUF"; LocalModelFormat.SAFETENSORS -> "Safetensors" })
             })
         }
     }
+    // A restored Safetensors tab must not allow a conversion when this APK lacks JNI.
+    if (format == LocalModelFormat.GGUF || canRun) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(onClick = { customDialog = true }, enabled = importJob == null, modifier = Modifier.weight(1f)) {
             Icon(Icons.Rounded.Link, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.settings_local_models_from_link))
@@ -351,7 +382,7 @@ private fun ColumnScope.LocalModelsContent(container: AppContainer, scrollConten
     }
     if (!hubSource) {
         val suggestions = capability?.let { LocalModelSuggestions.suggest(it, catalog, installed, format) }.orEmpty()
-        if (search.isBlank() && !onlyAbliterated) {
+        if (canRun && search.isBlank() && !onlyAbliterated) {
             SuggestionsHeader(capability, suggestions.isNotEmpty())
             suggestions.forEach { pick ->
                 val model = pick.model
@@ -400,6 +431,7 @@ private fun ColumnScope.LocalModelsContent(container: AppContainer, scrollConten
     }
     }
     }
+    }
     if (deviceDialog) LocalDeviceDialog(device) { deviceDialog = false }
     details?.let { model -> LocalModelDetailsDialog(model, contexts[model.id] ?: model.defaultContext) { details = null } }
     projectorModel?.let { model -> ProjectorDialog(model, manager) { projectorModel = null } }
@@ -420,7 +452,8 @@ private fun ColumnScope.LocalModelsContent(container: AppContainer, scrollConten
                 )
                 if (model.format == LocalModelFormat.SAFETENSORS) Text(stringResource(R.string.settings_local_models_convert_note))
                 warnings.forEach { Text(it, color = MaterialTheme.colorScheme.error) }
-            } }, confirmButton = { TextButton(enabled = busy == null, onClick = {
+                if (!canRun) Text(stringResource(R.string.local_engine_unavailable_body), style = MaterialTheme.typography.bodySmall)
+            } }, confirmButton = { TextButton(enabled = busy == null && (model.format == LocalModelFormat.GGUF || canRun), onClick = {
                 busy = model.id
                 scope.launch {
                     try {
@@ -456,7 +489,7 @@ internal fun LocalModelCard(model: LocalModelSpec, context: Int, device: LocalDe
     selected: Boolean = false, installed: Boolean = false, working: Boolean = false,
     loaded: Boolean = false, unloading: Boolean = false, stopEnabled: Boolean = true,
     transfer: WorkInfo? = null, paused: Boolean = false, pausedBytes: Long = 0, badge: String? = null,
-    status: String? = null, enabled: Boolean,
+    status: String? = null, enabled: Boolean, primaryEnabled: Boolean = true,
     onPrimary: () -> Unit, onDetails: () -> Unit, onSettings: (() -> Unit)? = null, onDiscard: (() -> Unit)? = null,
     onImageSupport: (() -> Unit)? = null, onRemove: (() -> Unit)? = null, onStop: (() -> Unit)? = null) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
@@ -521,7 +554,7 @@ internal fun LocalModelCard(model: LocalModelSpec, context: Int, device: LocalDe
                 Text(stringResource(R.string.local_paused_status, size(pausedBytes), size(model.downloadBytes)), style = MaterialTheme.typography.bodySmall)
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (!selected || !installed || !working) Button(onClick = onPrimary, enabled = enabled, shapes = ButtonDefaults.shapes()) {
+                if (!selected || !installed || !working) Button(onClick = onPrimary, enabled = enabled && primaryEnabled, shapes = ButtonDefaults.shapes()) {
                     Text(if (transfer != null) uiContext.getString(R.string.local_pause) else if (paused) uiContext.getString(R.string.local_resume) else if (installed && selected) uiContext.getString(R.string.local_load_model) else if (installed) uiContext.getString(R.string.ui_use_in_chat) else uiContext.getString(R.string.ui_download))
                 }
                 onSettings?.let { action -> OutlinedButton(onClick = action, enabled = enabled) {

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_voice_speaking">Speaking</string>
+    <string name="live_voice_paused">Paused</string>
+    <string name="live_voice_stop_short">Stop</string>
+    <string name="live_voice_end_short">End</string>
+    <string name="live_voice_mic_short">Mic</string>
+</resources>

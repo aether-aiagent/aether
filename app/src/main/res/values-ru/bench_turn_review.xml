@@ -1,0 +1,8 @@
+<resources>
+    <string name="bench_turn_review_filter">Фильтр по пути</string>
+    <string name="bench_turn_review_sort_original">Исходный порядок</string>
+    <string name="bench_turn_review_sort_largest">Сначала больше всего правок</string>
+    <string name="bench_turn_review_matches">Показано %1$d из %2$d совпавших файлов</string>
+    <string name="bench_turn_review_no_matches">Среди записанных путей нет совпадений</string>
+    <string name="bench_turn_review_more">Показать ещё файлы</string>
+</resources>

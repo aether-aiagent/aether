@@ -1,0 +1,8 @@
+<resources>
+    <string name="review_changes_only">Changes only</string>
+    <string name="review_previous">Previous change</string>
+    <string name="review_next">Next change</string>
+    <string name="review_block_count">Edits: %1$d</string>
+    <string name="review_position">%1$d / %2$d</string>
+    <string name="review_all">Show all</string>
+</resources>

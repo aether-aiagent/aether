@@ -25,7 +25,7 @@ class TurnActivityTest {
     }
 
     @Test
-    fun `activity keeps narration reasoning and calls in order but excludes final answer`() {
+    fun `activity keeps narration and calls but excludes final answer and reasoning-only rows`() {
         val first = ChatMessage(Role.ASSISTANT, text = "I will inspect", thinking = "Plan",
             turnId = "a", toolCalls = listOf(ToolCallData("one", "grep", "{}")))
         val progress = ChatMessage(Role.ASSISTANT, text = "Found the problem", turnId = "a")
@@ -37,14 +37,15 @@ class TurnActivityTest {
             final,
             ChatMessage(Role.ASSISTANT, text = "Other turn", turnId = "b"),
         ))
-        assertEquals(listOf(first, progress, final.copy(text = "")), activity["a"])
+        assertEquals(listOf(first, progress), activity["a"])
         assertTrue(activity["b"].orEmpty().isEmpty())
     }
 
     @Test
     fun `final answer without activity needs no disclosure`() {
         assertTrue(completedTurnActivities(listOf(
-            ChatMessage(Role.ASSISTANT, text = "Hello", turnId = "a"),
+            ChatMessage(Role.ASSISTANT, thinking = "Internal reasoning", turnId = "a"),
+            ChatMessage(Role.ASSISTANT, text = "Hello", thinking = "More reasoning", turnId = "a"),
         ))["a"].orEmpty().isEmpty())
     }
 }

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="forge_recipes_title">Шаблоны для кода</string>
+    <string name="forge_recipes_detail">Заполняют черновик без отправки</string>
+    <string name="forge_recipe_plan">План и критерии</string>
+    <string name="forge_recipe_build">Разобрать сборку</string>
+    <string name="forge_recipe_test">Тест на регрессию</string>
+    <string name="forge_recipe_review">Ревью изменений</string>
+    <string name="forge_prompt_plan">"Составь план задачи. Перечисли критерии приёмки, допущения, риски и шаги проверки. Файлы не меняй. Задача: "</string>
+    <string name="forge_prompt_build">"Помоги разобрать эту ошибку сборки. Найди первую ошибку, требующую действий, отдели её от предупреждений и предложи минимальную правку и способ проверки. Пока не меняй файлы. Лог сборки: "</string>
+    <string name="forge_prompt_test">"Предложи тест на регрессию для описанного поведения. Укажи входные данные и ожидаемые результаты, включая граничный случай. Ограничься этим поведением. Поведение: "</string>
+    <string name="forge_prompt_review">"Проверь текущий diff, не меняя файлы. Укажи конкретные регрессии или недостающие тесты со ссылками на файлы и строки. Отдели подтверждённые проблемы от вопросов. Фокус: "</string>
+</resources>

@@ -1,0 +1,8 @@
+<resources>
+    <string name="review_changes_only">Только правки</string>
+    <string name="review_previous">Предыдущая правка</string>
+    <string name="review_next">Следующая правка</string>
+    <string name="review_block_count">Правок: %1$d</string>
+    <string name="review_position">%1$d / %2$d</string>
+    <string name="review_all">Показать все</string>
+</resources>

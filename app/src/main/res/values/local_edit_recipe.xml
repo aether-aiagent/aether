@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recipe_title">Code patch</string>
+    <string name="recipe_intro">Change one file in your current folder with a JSON recipe. Review the exact replacement before saving. No code runs.</string>
+    <string name="recipe_local_only">Select a local, directly accessible workspace first. Remote and document-only folders are not supported.</string>
+    <string name="recipe_open">Create or import a patch</string>
+    <string name="recipe_folder">Workspace folder</string>
+    <string name="recipe_target">File</string>
+    <string name="recipe_help">Choose a local JSON file or paste a recipe (UTF-8, up to 32 KiB). Use an existing source file, such as Python or Kotlin, and one unique match.</string>
+    <string name="recipe_pick">Choose JSON</string>
+    <string name="recipe_example">Insert example</string>
+    <string name="recipe_clear">Clear</string>
+    <string name="recipe_edit">Edit JSON</string>
+    <string name="recipe_review">Preview</string>
+    <string name="recipe_line">File · line %1$d</string>
+    <string name="recipe_before">−  Original text</string>
+    <string name="recipe_after">+  Replacement</string>
+    <string name="recipe_effect">Text is shown as quoted JSON strings. Applying saves one change to disk now. Review the code before running it.</string>
+    <string name="recipe_commit">Apply to file</string>
+    <string name="recipe_saved">Change saved</string>
+    <string name="recipe_limit">The recipe is too large. Enter up to 32 KiB of UTF-8 text.</string>
+    <string name="recipe_format">Use version 1 with only path, find and replace. Enter nonblank search text and a different replacement.</string>
+    <string name="recipe_path">Use a relative path to a supported source file. Hidden or sensitive paths are not allowed.</string>
+    <string name="recipe_file">Check the file and its size. Use a regular file, not a link. The file must fit within 256 KiB before and after the edit.</string>
+    <string name="recipe_text">Check text encoding, invisible controls and line endings. Use UTF-8 or UTF-16 with BOM and consistent line endings.</string>
+    <string name="recipe_match">Search text must occur exactly once. Include more context or check the file.</string>
+    <string name="recipe_stale">The file or workspace changed. Review the patch again.</string>
+    <string name="recipe_write">Could not save. Check file permissions and free space.</string>
+    <string name="recipe_busy">Wait until the agent finishes work in this folder, then preview again.</string>
+    <string name="recipe_draft">Save or discard all unsaved editor drafts, including those in other chats, before applying a patch.</string>
+    <string name="recipe_failed">Could not read the patch or workspace. Check access and choose a UTF-8 JSON file up to 32 KiB.</string>
+</resources>

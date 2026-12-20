@@ -211,6 +211,12 @@ Register a [GitHub OAuth app](https://github.com/settings/developers), turn on *
 - [Developer repo wiki](https://github.com/aether-aiagent/aether/tree/main/repowiki): architecture of the agent engine, tools, providers, MCP and workspaces
 - [CHANGELOG.md](CHANGELOG.md), [PRIVACY.md](PRIVACY.md) and [SECURITY.md](SECURITY.md)
 
+## Found a bug?
+
+Please [report it on GitHub Issues](https://github.com/aether-aiagent/aether/issues), even if it seems small. Search for a matching issue first; if one exists, add any new reproduction details there. Otherwise, open a bug report with your Aether version and build source, Android version and device model, the shortest steps to reproduce, and what you expected versus what happened.
+
+Remove API keys, tokens, private chat content and credentials from logs or screenshots. For a security issue, follow [SECURITY.md](SECURITY.md) instead of posting it publicly.
+
 ## Contributing
 
 Bug reports, fixes, tests and documentation are all welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md) and use the issue forms for bugs and feature requests. Please follow the [Code of Conduct](CODE_OF_CONDUCT.md). Translations are handled on [POEditor](https://poeditor.com/join/project/ZPbHNa9WWc).

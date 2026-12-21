@@ -1,9 +1,18 @@
 package com.aether.app.ui.chat.components
 
+import android.animation.ValueAnimator
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -16,7 +25,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,9 +61,13 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -69,6 +82,19 @@ import com.aether.app.ui.theme.LocalLiteEffects
 private val HubTileFill = Color(0xFF2F2F2F)
 private val HubAccent = Color(0xFF00A4EE)
 private val HubBorder = BorderStroke(0.5.dp, Color(0xFF424242))
+
+private val HubTileSide = 18.dp
+private val HubTileTop = 20.dp
+private val HubTileBottom = 17.dp
+private val HubTileGap = 6.dp
+private val HubTileIcon = 26.dp
+
+/** A lazy grid aligns the start of each row, but does not stretch shorter siblings. */
+internal fun hubRowHeights(
+    labelHeightsPx: List<Int>, columns: Int, baseHeightPx: Int, chromeHeightPx: Int,
+): List<Int> = labelHeightsPx.chunked(columns).map { row ->
+    maxOf(baseHeightPx, chromeHeightPx + row.maxOrNull()!!)
+}
 
 private data class HubTile(
     val key: String,
@@ -98,7 +124,12 @@ internal fun AetherFeatureHub(
     val hubTitle = stringResource(R.string.ui_more)
     val routes = LocalSidebarShortcuts.current
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val tiles = listOfNotNull(
+        HubTile("antigravity", stringResource(R.string.aether_antigravity_browser), Icons.Outlined.Language,
+            Color(0xFF80A6FF), "Google Antigravity") {
+            com.aether.app.ui.common.openAntigravityInBrowser(context)
+        },
         HubTile("workspace", stringResource(R.string.aether_hub_space), Icons.Outlined.Dashboard,
             Color(0xFFF7D64F), stringResource(SettingsPage.WORKSPACE.title)) { onPage(SettingsPage.WORKSPACE) },
         if (routes != null) HubTile("projects", stringResource(R.string.ui_projects), Icons.Filled.Folder,
@@ -120,7 +151,6 @@ internal fun AetherFeatureHub(
         if (routes != null) HubTile("providers", stringResource(R.string.settings_providers_title), Icons.Outlined.Cloud,
             Color(0xFF80A6FF)) { routes.providers() } else null,
     )
-    val context = LocalContext.current
     val preferences = remember(context) {
         context.applicationContext.getSharedPreferences("aether_mobile_hub", android.content.Context.MODE_PRIVATE)
     }
@@ -163,7 +193,7 @@ internal fun AetherFeatureHub(
         focus.clearFocus()
         action()
     }
-    val lite = LocalLiteEffects.current
+    val animateChanges = !LocalLiteEffects.current && ValueAnimator.areAnimatorsEnabled()
     BackHandler(enabled = lifecycleState == Lifecycle.State.RESUMED && !imeVisible && routes?.drawerShowing?.invoke() != true) {
         when {
             query.isNotEmpty() -> {
@@ -190,12 +220,36 @@ internal fun AetherFeatureHub(
                     val columns = if (maxWidth >= 124.dp * fontScale * 2 + gutter * 2 + spacing) 2 else 1
                     val cardWidth = (maxWidth - gutter * 2 - spacing * (columns - 1)) / columns
                     val cardHeight = (cardWidth * .71f).coerceIn(106.dp, 168.dp).coerceAtLeast(60.dp + 48.dp * fontScale)
+                    // Measure the narrower grid cell: integer division may give its peer one more pixel.
+                    // Use the same type, inner padding and icon dimensions as the actual card.
+                    val labelStyle = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
+                    val textMeasurer = rememberTextMeasurer(cacheSize = 24)
+                    val gridWidthPx = constraints.maxWidth
+                    val labelWidthPx = with(density) {
+                        ((gridWidthPx - gutter.roundToPx() * 2 - spacing.roundToPx() * (columns - 1)) / columns
+                            - HubTileSide.roundToPx() * 2).coerceAtLeast(1)
+                    }
+                    val labelBounds = Constraints(maxWidth = labelWidthPx)
+                    val heights = hubRowHeights(
+                        matches.map { textMeasurer.measure(it.label, style = labelStyle, constraints = labelBounds).size.height },
+                        columns, with(density) { cardHeight.roundToPx() },
+                        with(density) {
+                            HubTileTop.roundToPx() + HubTileBottom.roundToPx() + HubTileGap.roundToPx() + HubTileIcon.roundToPx()
+                        },
+                    )
                     val headerSpace = 69.dp
-                    if (matches.isEmpty()) {
+                    HubAnimatedVisibility(
+                        visible = matches.isEmpty(),
+                        modifier = Modifier.align(Alignment.Center),
+                        enter = if (animateChanges) fadeIn(tween(135)) else androidx.compose.animation.EnterTransition.None,
+                        // Hide old "no results" immediately when new content is selectable.
+                        exit = ExitTransition.None,
+                    ) {
                         Text(stringResource(if (pinnedOnly && pinned.isEmpty()) R.string.aether_hub_no_pins else R.string.settings_search_empty_title),
-                            Modifier.align(Alignment.Center).padding(start = 18.dp, end = 18.dp, bottom = 60.dp),
+                            Modifier.padding(start = 18.dp, end = 18.dp, bottom = 60.dp),
                             textAlign = TextAlign.Center, color = Color.LightGray)
-                    } else {
+                    }
+                    if (matches.isNotEmpty()) {
                         LazyVerticalGrid(
                             state = grid,
                             columns = GridCells.Fixed(columns),
@@ -204,12 +258,14 @@ internal fun AetherFeatureHub(
                             horizontalArrangement = Arrangement.spacedBy(spacing),
                             contentPadding = PaddingValues(start = gutter, end = gutter, top = headerSpace, bottom = 78.dp),
                         ) {
-                            items(matches, key = { it.key }, contentType = { "feature" }) { tile ->
+                            itemsIndexed(matches, key = { _, tile -> tile.key }, contentType = { _, _ -> "feature" }) { index, tile ->
                                 HubTileCard(tile.copy(action = { leaveFor(tile.action) }),
-                                    tile.key in pinned, { togglePin(tile.key) }, cardHeight,
-                                    modifier = if (lite) Modifier else Modifier.animateItem(
-                                        fadeInSpec = null,
+                                    tile.key in pinned, { togglePin(tile.key) }, with(density) { heights[index / columns].toDp() }, labelStyle,
+                                    animateChanges = animateChanges,
+                                    modifier = if (!animateChanges) Modifier else Modifier.animateItem(
+                                        fadeInSpec = tween(140),
                                         placementSpec = spring(dampingRatio = .90f, stiffness = 610f),
+                                        // Removed search results should not look actionable.
                                         fadeOutSpec = null,
                                     ))
                             }
@@ -231,11 +287,17 @@ internal fun AetherFeatureHub(
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                         HubRoundButton(Icons.Outlined.Menu, stringResource(R.string.ui_open_navigation)) { leaveFor(onMenu) }
                         if (pinned.isNotEmpty() || pinnedOnly) {
+                            val filterFill = if (pinnedOnly) HubAccent.copy(alpha = .16f) else Color.Transparent
+                            val filterInk = if (pinnedOnly) HubAccent else Color.LightGray
+                            val fill = if (animateChanges) animateColorAsState(filterFill, tween(150), label = "pin filter fill").value else filterFill
+                            val ink = if (animateChanges) animateColorAsState(filterInk, tween(125), label = "pin filter ink").value else filterInk
                             IconToggleButton(checked = pinnedOnly, onCheckedChange = ::setPinnedOnly) {
-                                Icon(if (pinnedOnly) Icons.Filled.PushPin else Icons.Outlined.PushPin,
-                                    if (pinnedOnly) stringResource(R.string.aether_hub_all_tools)
-                                    else stringResource(R.string.aether_hub_pinned_tools, pinned.size),
-                                    modifier = Modifier.size(20.dp), tint = if (pinnedOnly) HubAccent else Color.LightGray)
+                                Box(Modifier.size(36.dp).background(fill, CircleShape), contentAlignment = Alignment.Center) {
+                                    Icon(if (pinnedOnly) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                                        if (pinnedOnly) stringResource(R.string.aether_hub_all_tools)
+                                        else stringResource(R.string.aether_hub_pinned_tools, pinned.size),
+                                        modifier = Modifier.size(20.dp), tint = ink)
+                                }
                             }
                         }
                         HubRoundButton(Icons.Outlined.Settings, stringResource(R.string.settings_page_title)) { leaveFor(onSettings) }
@@ -288,34 +350,41 @@ internal fun AetherFeatureHub(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun HubTileCard(tile: HubTile, pinned: Boolean, onPin: () -> Unit, height: Dp, modifier: Modifier = Modifier) {
+private fun HubTileCard(
+    tile: HubTile, pinned: Boolean, onPin: () -> Unit, height: Dp, labelStyle: TextStyle,
+    animateChanges: Boolean, modifier: Modifier = Modifier,
+) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val lite = LocalLiteEffects.current
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (pressed && !lite) .97f else 1f,
-        if (pressed) tween(105) else spring(dampingRatio = .9f, stiffness = 610f), label = "tile press")
+    val pressMotion = if (animateChanges) animateFloatAsState(if (pressed) .97f else 1f,
+        if (pressed) tween(105) else spring(dampingRatio = .9f, stiffness = 610f), label = "tile press") else null
     val shape = RoundedCornerShape(24.dp)
+    val pinDescription = if (pinned) stringResource(R.string.ui_pinned) else null
     Surface(
-        modifier.fillMaxWidth().graphicsLayer { scaleX = scale; scaleY = scale },
+        modifier.fillMaxWidth().then(if (pressMotion == null) Modifier else Modifier.graphicsLayer {
+            scaleX = pressMotion.value
+            scaleY = pressMotion.value
+        }),
         shape = shape, border = hubRim(focused),
         color = HubTileFill, contentColor = Color.White,
     ) {
         Column(
             Modifier.fillMaxWidth().heightIn(min = height).clip(shape)
                 .onFocusChanged { focused = it.isFocused }
+                .semantics { pinDescription?.let { stateDescription = it } }
                 .combinedClickable(
                     interactionSource = interaction, indication = ripple(), role = Role.Button,
                     onLongClickLabel = stringResource(if (pinned) R.string.aether_hub_unpin else R.string.aether_hub_pin, tile.label),
                     onLongClick = onPin, onClick = tile.action,
-                ).padding(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 17.dp),
+                ).padding(start = HubTileSide, end = HubTileSide, top = HubTileTop, bottom = HubTileBottom),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(tile.label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.height(6.dp))
+            Text(tile.label, style = labelStyle)
+            Spacer(Modifier.height(HubTileGap))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 when (tile.key) {
-                    "workspace" -> Box(Modifier.size(26.dp), contentAlignment = Alignment.Center) {
+                    "workspace" -> Box(Modifier.size(HubTileIcon), contentAlignment = Alignment.Center) {
                         Box(Modifier.offset(x = 3.dp, y = (-2).dp).size(18.dp, 21.dp)
                             .graphicsLayer { rotationZ = 17f }.background(Color(0xFFFF993E), RoundedCornerShape(4.dp)))
                         Box(Modifier.offset(x = (-2).dp, y = 2.dp).size(17.dp, 20.dp)
@@ -324,11 +393,11 @@ private fun HubTileCard(tile: HubTile, pinned: Boolean, onPin: () -> Unit, heigh
                     "code", "scheduled" -> Box(Modifier.size(25.dp).background(tile.tint, CircleShape), contentAlignment = Alignment.Center) {
                         Icon(tile.icon, null, Modifier.size(18.dp), tint = Color.White)
                     }
-                    "plugins" -> Box(Modifier.size(26.dp).background(Color(0xFF175C53), CircleShape),
+                    "plugins" -> Box(Modifier.size(HubTileIcon).background(Color(0xFF175C53), CircleShape),
                         contentAlignment = Alignment.Center) {
                         Icon(Icons.Filled.Extension, null, Modifier.size(19.dp), tint = tile.tint)
                     }
-                    "appearance" -> Canvas(Modifier.size(26.dp)) {
+                    "appearance" -> Canvas(Modifier.size(HubTileIcon)) {
                         val start = Offset(size.width * .09f, size.height * .34f)
                         val end = Offset(size.width * .91f, start.y)
                         val stroke = 2.4.dp.toPx()
@@ -338,12 +407,36 @@ private fun HubTileCard(tile: HubTile, pinned: Boolean, onPin: () -> Unit, heigh
                         drawCircle(tile.tint, 4.4.dp.toPx(), Offset(size.width * .65f, start.y))
                         drawCircle(tile.tint, 4.4.dp.toPx(), Offset(size.width * .31f, size.height * .69f))
                     }
-                    else -> Icon(tile.icon, null, Modifier.size(26.dp), tint = tile.tint)
+                    else -> Icon(tile.icon, null, Modifier.size(HubTileIcon), tint = tile.tint)
                 }
-                if (pinned) Icon(Icons.Filled.PushPin, stringResource(R.string.ui_pinned),
-                    Modifier.size(16.dp), tint = Color.LightGray)
+                // Pin feedback never changes measured content or exposes a fading stale status to TalkBack.
+                Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+                    if (animateChanges) {
+                        HubAnimatedVisibility(
+                            visible = pinned,
+                            enter = fadeIn(tween(135)) + scaleIn(tween(160), initialScale = .75f),
+                            exit = fadeOut(tween(100)) + scaleOut(tween(100), targetScale = .85f),
+                        ) { Icon(Icons.Filled.PushPin, null, Modifier.size(16.dp), tint = Color.LightGray) }
+                    } else if (pinned) {
+                        Icon(Icons.Filled.PushPin, null, Modifier.size(16.dp), tint = Color.LightGray)
+                    }
+                }
             }
         }
+    }
+}
+
+// Resolve the standalone overload outside nested Compose layout receivers.
+@Composable
+private fun HubAnimatedVisibility(
+    visible: Boolean,
+    enter: EnterTransition,
+    exit: ExitTransition,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    AnimatedVisibility(visible = visible, modifier = modifier, enter = enter, exit = exit) {
+        content()
     }
 }
 

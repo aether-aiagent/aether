@@ -228,7 +228,7 @@ private fun DocTile(name: String, detail: String, onRemove: () -> Unit) {
         detail = detail,
         error = false,
         leading = {
-            Icon(Icons.Outlined.Description, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+            AetherFileBadge(name)
         },
         onRemove = onRemove,
     )

@@ -108,7 +108,7 @@ internal fun ArtifactCard(
     }
     val header: @Composable (Boolean) -> Unit = { fullscreen ->
         Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(R.drawable.ic_chat_sparkles), null, Modifier.size(18.dp), tint = scheme.primary)
+            AetherFileBadge("artifact.html", foreground = scheme.onSurface)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(selected.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)

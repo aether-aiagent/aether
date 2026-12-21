@@ -177,6 +177,16 @@ class ChatWorkspacesTest {
             registry.schemas(context = ToolContext(documents)).map { it.name }.toSet())
         blocked { WorkspaceToolRouting.route(shell, args(), documents) }
         blocked { WorkspaceToolRouting.route(git, args(), documents) }
+        val mixed = ChatWorkspaceFs("docs", listOf(ChatWorkspaceBinding("docs", "Docs", true, documents),
+            ChatWorkspaceBinding("disk", "Disk", true, disk)))
+        val shellSchema = registry.schemas(context = ToolContext(mixed)).single { it.name == "shell" }.parametersJson
+        assertEquals(listOf("disk"), shellSchema["properties"]!!.jsonObject["workspace_id"]!!.jsonObject["enum"]!!
+            .jsonArray.map { it.jsonPrimitive.content })
+        assertTrue(shellSchema["required"]!!.jsonArray.any { it.jsonPrimitive.content == "workspace_id" })
+        assertFalse(registry.schemas(readOnlyOnly = true, context = ToolContext(mixed)).any { it.name == "shell" })
+        blocked { WorkspaceToolRouting.route(shell, args(), mixed) }
+        assertSame(disk, WorkspaceToolRouting.route(shell, args("workspace_id" to "disk"), mixed).workspace)
+
         val selection = ChatWorkspaceFs("docs", listOf(ChatWorkspaceBinding("docs", "Docs", false, documents)))
         assertTrue(WorkspaceToolRouting.available(skill, ToolContext(selection)))
         assertFalse(WorkspaceToolRouting.available(shell, ToolContext(selection)))

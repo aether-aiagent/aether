@@ -17,24 +17,37 @@ import com.jcraft.jsch.ChannelSftp
 import kotlinx.coroutines.*
 
 @Composable
-fun SshWorkspaceDialog(container: AppContainer, existing: SshFs? = null, onSelected: (String) -> Unit = {}, activateWorkspace: Boolean = true, onDismiss: () -> Unit) {
+fun SshWorkspaceDialog(container: AppContainer, existing: SshFs? = null, onSelected: (String) -> Unit = {}, activateWorkspace: Boolean = true, selectScopeOnly: Boolean = false, remoteByDefault: Boolean = false, onDismiss: () -> Unit) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     SecureScreenEffect(container)
     val initial = remember { existing?.let { runCatching { container.sshConnections.load(it.location.connectionId) }.getOrNull() }
-        ?: SshConnection(id = existing?.location?.connectionId ?: java.util.UUID.randomUUID().toString()) }
+        ?: SshConnection(
+            id = existing?.location?.connectionId ?: java.util.UUID.randomUUID().toString(),
+            termux = !remoteByDefault, host = if (remoteByDefault) "" else "127.0.0.1", port = if (remoteByDefault) 22 else 8022,
+        )
+    }
+    val choosingScope = existing == null || selectScopeOnly
     var config by remember { mutableStateOf(initial) }
     var keyMode by remember { mutableStateOf(initial.privateKey.isNotBlank()) }
     var showSetup by remember { mutableStateOf(false) }
     var observed by remember { mutableStateOf<String?>(null) }
     var verified by remember { mutableStateOf(false) }
     var folder by remember { mutableStateOf(existing?.root ?: "") }
+    var enteredPath by remember { mutableStateOf(existing?.root.orEmpty()) }
+    var firstPath by remember { mutableStateOf("") }
+    var rootConfirmed by remember { mutableStateOf(false) }
     var folders by remember { mutableStateOf<List<String>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     fun edit(next: SshConnection) { config = next; observed = null; verified = false; error = null }
+    fun initialPath(): String? = firstPath.trim().takeIf { it.isNotEmpty() } ?: existing?.root
+    val initialPathValid = firstPath.isBlank() || validSshScopeInput(firstPath)
     fun browse(path: String?): Job {
         val candidate = config
+        rootConfirmed = false
+        error = null
+        path?.let { enteredPath = it }
         busy = true
         return scope.launch {
             try {
@@ -47,7 +60,8 @@ fun SshWorkspaceDialog(container: AppContainer, existing: SshFs? = null, onSelec
                             .map { it.filename }.sorted()
                     }
                 }
-                folder = result.first; folders = result.second; verified = true; observed = null
+                folder = result.first; enteredPath = result.first; folders = result.second
+                verified = true; observed = null; error = null
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { error = e.message }
             finally { busy = false }
@@ -55,16 +69,21 @@ fun SshWorkspaceDialog(container: AppContainer, existing: SshFs? = null, onSelec
     }
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text(if (existing == null) uiContext.getString(R.string.ui_connect_through_ssh) else uiContext.getString(R.string.ui_connection_settings)) },
+        title = { Text(if (selectScopeOnly) uiContext.getString(R.string.ssh_scope_title) else if (existing == null) uiContext.getString(R.string.ui_connect_through_ssh) else uiContext.getString(R.string.ui_connection_settings)) },
         text = {
             SecureDialogEffect()
             Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (!verified) {
+                if (!verified && selectScopeOnly) {
+                    Text(uiContext.getString(R.string.ssh_scope_reuse))
+                    OutlinedTextField(firstPath, { firstPath = it },
+                        modifier = Modifier.fillMaxWidth(), enabled = !busy, singleLine = true,
+                        label = { Text(uiContext.getString(R.string.ssh_scope_initial_path)) })
+                } else if (!verified) {
                     Row {
-                        FilterChip(selected = config.termux, onClick = { edit(config.copy(termux = true, host = "127.0.0.1", port = 8022)) },
+                        FilterChip(selected = config.termux, onClick = { if (!config.termux) edit(config.copy(termux = true, host = "127.0.0.1", port = 8022)) },
                             enabled = !busy, label = { Text("Termux") })
                         Spacer(Modifier.width(8.dp))
-                        FilterChip(selected = !config.termux, onClick = { edit(config.copy(termux = false, host = "", port = 22)) },
+                        FilterChip(selected = !config.termux, onClick = { if (config.termux) edit(config.copy(termux = false, host = "", port = 22)) },
                             enabled = !busy, label = { Text(uiContext.getString(R.string.ui_another_computer)) })
                     }
                     if (config.termux) {
@@ -87,35 +106,70 @@ fun SshWorkspaceDialog(container: AppContainer, existing: SshFs? = null, onSelec
                             visualTransformation = PasswordVisualTransformation(), enabled = !busy, singleLine = true)
                     } else OutlinedTextField(config.password, { edit(config.copy(password = it)) }, label = { Text(uiContext.getString(R.string.settings_backup_password)) },
                         visualTransformation = PasswordVisualTransformation(), enabled = !busy, singleLine = true)
+                    if (choosingScope) OutlinedTextField(firstPath, { firstPath = it },
+                        modifier = Modifier.fillMaxWidth(), enabled = !busy, singleLine = true,
+                        label = { Text(uiContext.getString(R.string.ssh_scope_initial_path)) },
+                        placeholder = { Text("/root/kaminet") })
                     observed?.let { pin ->
                         Text(if (initial.fingerprint.isNotBlank() && pin != initial.fingerprint) uiContext.getString(R.string.ui_host_key_changed_verify_the_new_fingerprint) else uiContext.getString(R.string.ui_verify_this_fingerprint_matches_your_server_before))
                         SelectionContainer { Text(pin) }
-                        Button(enabled = !busy, onClick = { config = config.copy(fingerprint = pin); browse(existing?.root) }) { Text(uiContext.getString(R.string.ui_trust_continue)) }
+                        Button(enabled = !busy && initialPathValid, onClick = { config = config.copy(fingerprint = pin); browse(initialPath()) }) { Text(uiContext.getString(R.string.ui_trust_continue)) }
                     }
                 } else {
                     Text(uiContext.getString(R.string.ui_choose_a_project_folder))
                     SelectionContainer { Text(folder) }
-                    if (existing == null && folder != "/") TextButton(enabled = !busy, onClick = { browse(folder.substringBeforeLast('/').ifEmpty { "/" }) }) { Text(uiContext.getString(R.string.ui_parent_folder)) }
-                    if (existing == null) folders.forEach { name -> TextButton(enabled = !busy, onClick = { browse(folder.trimEnd('/') + "/" + name) }, modifier = Modifier.fillMaxWidth()) { Text(name) } }
-                    if (folders.isEmpty()) Text(uiContext.getString(R.string.ui_no_subfolders_you_can_use_this_folder))
-                    TextButton(enabled = !busy, onClick = { verified = false }) { Text(uiContext.getString(R.string.ui_edit_connection)) }
+                    if (choosingScope) {
+                        Text(uiContext.getString(R.string.ssh_scope_recursive), style = MaterialTheme.typography.bodySmall)
+                        OutlinedTextField(enteredPath, { enteredPath = it; rootConfirmed = false },
+                            modifier = Modifier.fillMaxWidth(), enabled = !busy, singleLine = true,
+                            label = { Text(uiContext.getString(R.string.ssh_scope_path)) },
+                            placeholder = { Text("/root/kaminet") })
+                        TextButton(enabled = !busy && validSshScopeInput(enteredPath),
+                            onClick = { browse(enteredPath.trim()) }) {
+                            Text(uiContext.getString(R.string.ssh_scope_open))
+                        }
+                        if (folder != "/") {
+                            TextButton(enabled = !busy, onClick = { browse("/") }) {
+                                Text(uiContext.getString(R.string.ssh_scope_server))
+                            }
+                            TextButton(enabled = !busy, onClick = { browse(folder.substringBeforeLast('/').ifEmpty { "/" }) }) {
+                                Text(uiContext.getString(R.string.ui_parent_folder))
+                            }
+                        } else {
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Checkbox(checked = rootConfirmed, enabled = !busy,
+                                    onCheckedChange = { rootConfirmed = it })
+                                Text(uiContext.getString(R.string.ssh_scope_confirm_root))
+                            }
+                        }
+                        folders.forEach { name ->
+                            TextButton(enabled = !busy, onClick = { browse(folder.trimEnd('/') + "/" + name) },
+                                modifier = Modifier.fillMaxWidth()) { Text(name) }
+                        }
+                        if (folders.isEmpty()) Text(uiContext.getString(R.string.ui_no_subfolders_you_can_use_this_folder))
+                    }
+                    if (!selectScopeOnly) TextButton(enabled = !busy, onClick = { verified = false }) {
+                        Text(uiContext.getString(R.string.ui_edit_connection))
+                    }
                 }
                 if (busy) AppLinearProgressIndicator(Modifier.fillMaxWidth())
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
-            Button(enabled = !busy && observed == null, onClick = {
+            Button(enabled = !busy && observed == null &&
+                (if (!verified) initialPathValid else !choosingScope || canSaveSshScope(folder, enteredPath, rootConfirmed)), onClick = {
                 error = null
                 if (verified) {
                     busy = true
                     scope.launch {
                         try {
-                            check(existing == null || (container.runManager.runningSessionIds.value.isEmpty() && !container.terminal.state.value.busy)) { uiContext.getString(R.string.ui_finish_running_commands_before_changing_the_connection) }
+                            check(existing == null || selectScopeOnly || (container.runManager.runningSessionIds.value.isEmpty() && !container.terminal.state.value.busy)) { uiContext.getString(R.string.ui_finish_running_commands_before_changing_the_connection) }
                             val selectedId = withContext(Dispatchers.IO) {
-                                val id = if (existing == null) container.workspace.addSshProject(config, folder, activateWorkspace).id
-                                else { container.sshConnections.save(config); null }
-                                container.sshConnections.reconnect(config.id)
+                                val id = if (choosingScope) {
+                                    container.workspace.addSshProject(config, folder, activateWorkspace, reuseConnection = selectScopeOnly).id
+                                } else { container.sshConnections.save(config); null }
+                                if (!selectScopeOnly) container.sshConnections.reconnect(config.id)
                                 id
                             }
                             selectedId?.let(onSelected)
@@ -128,16 +182,21 @@ fun SshWorkspaceDialog(container: AppContainer, existing: SshFs? = null, onSelec
                     busy = true
                     scope.launch {
                         try {
+                            if (selectScopeOnly) {
+                                // Never change the pinned host key when just choosing another folder.
+                                browse(initialPath()).join()
+                                return@launch
+                            }
                             val pin = withContext(Dispatchers.IO) { container.sshConnections.probe(config) }
                             if (pin == initial.fingerprint && pin.isNotBlank()) {
-                                config = config.copy(fingerprint = pin); browse(existing?.root).join()
+                                config = config.copy(fingerprint = pin); browse(initialPath()).join()
                             } else observed = pin
                         } catch (e: CancellationException) { throw e }
                         catch (e: Exception) { error = e.message }
                         finally { busy = false }
                     }
                 }
-            }) { Text(if (verified) if (existing == null) uiContext.getString(R.string.ui_use_this_workspace) else uiContext.getString(R.string.ui_save_connection) else uiContext.getString(R.string.ui_connect)) }
+            }) { Text(if (verified) if (choosingScope) uiContext.getString(R.string.ui_use_this_workspace) else uiContext.getString(R.string.ui_save_connection) else if (selectScopeOnly) uiContext.getString(R.string.ssh_scope_open) else uiContext.getString(R.string.ui_connect)) }
         },
         dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text(uiContext.getString(R.string.settings_action_cancel)) } },
     )

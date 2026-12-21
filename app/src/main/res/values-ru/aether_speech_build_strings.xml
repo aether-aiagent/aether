@@ -1,0 +1,7 @@
+<resources>
+    <string name="aether_speech_engine_required">Движок офлайн-речи недоступен в этой сборке или на этом устройстве.</string>
+    <string name="aether_speech_whisper_offline">Whisper офлайн</string>
+    <string name="aether_speech_language_auto">Авто</string>
+    <string name="aether_speech_language_ru">Русский</string>
+    <string name="aether_speech_language_en">Английский</string>
+</resources>

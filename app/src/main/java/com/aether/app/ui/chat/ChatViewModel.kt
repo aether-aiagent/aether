@@ -151,6 +151,7 @@ data class ChatUiState(
     val usage: UsageStats = UsageStats(),
     val todos: List<TodoItem> = emptyList(),
     val turnsWithCheckpoints: Set<String> = emptySet(),
+    val undoOfferTurnId: String? = null,
     val snippets: List<SnippetEntity> = emptyList(),
     val skills: List<com.aether.app.skills.SkillMeta> = emptyList(),
     val showSkillsSheet: Boolean = false,
@@ -635,7 +636,7 @@ class ChatViewModel(
 
         // Live run state from the app-scoped RunManager.
         viewModelScope.launch {
-            var wasRunning = false
+            var runningTurn: Pair<String, String>? = null
             sessionIdFlow.flatMapLatest { sid ->
                 if (sid == null) flowOf(null) else c.runManager.live(sid)
             }.collect { live ->
@@ -644,19 +645,22 @@ class ChatViewModel(
                         // Switched sessions while holding, drop the stale hold.
                         heldStream = null
                     }
+                    val completedTurn = runningTurn?.takeIf { (sid, _) -> sid == live.sessionId && !live.running }
+                    runningTurn = if (live.running) live.turnId?.let { live.sessionId to it } else null
                     mirrorLive(live)
-                    if (wasRunning && !live.running) {
-                        val sid = sessionId
-                        if (sid != null) {
-                            _state.update {
-                                it.copy(turnsWithCheckpoints = refreshCheckpoints(sid))
-                            }
-                        }
-                        if (_state.value.dualPlanning && _state.value.mode == AgentMode.ACT) {
-                            _state.update { it.copy(dualPlanning = false) }
+                    if (completedTurn != null) {
+                        val (sid, turnId) = completedTurn
+                        val checkpointed = refreshCheckpoints(sid)
+                        _state.update { current ->
+                            if (current.sessionId != sid) current else current.copy(
+                                turnsWithCheckpoints = checkpointed,
+                                undoOfferTurnId = turnId.takeIf { it in checkpointed },
+                                dualPlanning = current.dualPlanning && current.mode != AgentMode.ACT,
+                            )
                         }
                     }
-                    wasRunning = live.running
+                } else {
+                    runningTurn = null
                 }
             }
         }
@@ -706,6 +710,13 @@ class ChatViewModel(
         lastInput = lastInputTokens,
     )
 
+    fun consumeUndoOffer(session: String?, turnId: String) {
+        _state.update { current ->
+            if (current.sessionId == session && current.undoOfferTurnId == turnId)
+                current.copy(undoOfferTurnId = null) else current
+        }
+    }
+
     /**
      * Mirrors a [RunManager.LiveRunState] into [ChatUiState]. When the stream
      * stops (iteration boundary or run end) but the committed row has not yet
@@ -749,6 +760,7 @@ class ChatViewModel(
             }
             st.copy(
                 busy = live.running || compactionJob?.isActive == true,
+                undoOfferTurnId = st.undoOfferTurnId.takeIf { !live.running && st.sessionId == live.sessionId },
                 streamingText = streamingText,
                 streamingThinking = streamingThinking,
                 streamingMessageId = streamingMessageId,

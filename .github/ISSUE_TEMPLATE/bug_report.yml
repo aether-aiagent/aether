@@ -5,31 +5,39 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting this. Please remove API keys, tokens, and personal data from screenshots or logs before posting.
-  - type: textarea
-    id: what-happened
-    attributes:
-      label: What happened?
-      description: Tell us what went wrong and what you expected instead.
-      placeholder: I tried to... I expected... Instead...
-    validations:
-      required: true
+        Search [existing issues](https://github.com/aether-aiagent/aether/issues) before opening a new one. Reports in English or Russian are welcome.
+
+        Issues are public. Remove API keys, passwords, tokens, private keys, private chat contents, and other personal data. Do not post security vulnerability details here; ask for a private reporting channel instead.
   - type: textarea
     id: steps
     attributes:
       label: How can we reproduce it?
-      description: List the steps, starting from a fresh screen if possible.
+      description: Give the shortest steps starting on a named screen. Include a minimal example with dummy data if needed.
       placeholder: |
         1. Open...
         2. Tap...
         3. See...
     validations:
       required: true
+  - type: textarea
+    id: expected-behavior
+    attributes:
+      label: What did you expect to happen?
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What actually happened?
+      description: Include the exact error message if it contains no private data. Say whether this happens every time or only sometimes.
+    validations:
+      required: true
   - type: input
     id: app-version
     attributes:
-      label: Aether version
-      placeholder: e.g. 1.2
+      label: Aether version and build source
+      description: Include the version shown in the app and where the APK came from. For a nightly or source build, add the commit if known.
+      placeholder: e.g. 3.3, GitHub release; or 3.3, built in Termux
     validations:
       required: true
   - type: input
@@ -39,6 +47,19 @@ body:
       placeholder: e.g. Android 15
     validations:
       required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device model
+      placeholder: e.g. Google Pixel 8
+    validations:
+      required: true
+  - type: input
+    id: device-abi
+    attributes:
+      label: Device ABI (if known)
+      description: Helpful for local models, offline voice, and native library errors.
+      placeholder: e.g. arm64-v8a
   - type: input
     id: model
     attributes:
@@ -50,7 +71,7 @@ body:
   - type: textarea
     id: extra
     attributes:
-      label: Anything else?
-      description: Screenshots, logs, device details, or anything else that might help. Please redact private information.
+      label: Sanitized screenshots, logs, or additional context (optional)
+      description: Share only the relevant excerpt. Redact credentials, private content, and identifying information before uploading.
     validations:
       required: false

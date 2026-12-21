@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_relay_title">Модели и субагенты</string>
+    <string name="live_relay_open">Спросить другую модель</string>
+    <string name="live_relay_search">Найти модель или провайдера</string>
+    <string name="live_relay_no_models">Нет настроенных моделей для передачи задачи.</string>
+    <string name="live_relay_network_notice">Провайдер получит только текст ниже. История звонка и файлы не отправляются, инструменты не доступны.</string>
+    <string name="live_relay_effort">Уровень усилия</string>
+    <string name="live_relay_brief">Какой текст отправить</string>
+    <string name="live_relay_send">Отправить эту задачу</string>
+    <string name="live_relay_working">В работе</string>
+    <string name="live_relay_send_failed">Субагент не ответил. Проверь модель и подключение провайдера.</string>
+    <string name="live_relay_done">Ответ готов</string>
+    <string name="live_relay_stopped">Остановлено</string>
+    <string name="live_relay_read">Озвучить ответ</string>
+    <string name="live_relay_auth_required">Добавь ключ этого провайдера в настройках.</string>
+    <string name="live_relay_effort_invalid">Модель больше не поддерживает это усилие. Выбери другой уровень.</string>
+    <string name="live_relay_stop">Остановить субагента</string>
+    <string name="live_relay_open_setup">Настройки звонка</string>
+</resources>

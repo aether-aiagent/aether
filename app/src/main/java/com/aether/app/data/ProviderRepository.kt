@@ -340,7 +340,7 @@ class ProviderRepository(
             if (chatGpt.state.value.accounts.any { it.providerId == providerId && it.connected }) "managed-oauth" else null
         com.aether.app.local.LocalModelCatalog.isLocal(providerId) -> "local"
         providerId == AetherProvider.ID -> AetherProvider.KEYLESS
-        providerId == KaminetProvider.ID -> keys.getKey(providerId)?.takeIf { it.isNotBlank() } ?: KaminetProvider.API_KEY
+        providerId == KaminetProvider.ID -> keys.getKey(providerId)?.takeIf { it.isNotBlank() }
         else -> keys.getKey(providerId)
     }
 

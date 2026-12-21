@@ -42,3 +42,6 @@
 # detects their availability before using the optional implementations.
 -dontwarn com.github.luben.zstd.**
 -dontwarn org.brotli.dec.**
+
+# The sherpa AAR uses native methods and reflectively marshals Kotlin config objects.
+-keep class com.k2fsa.sherpa.onnx.** { *; }

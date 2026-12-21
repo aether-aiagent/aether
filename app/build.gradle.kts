@@ -40,7 +40,33 @@ val hasNdk: Boolean = run {
     sdk.resolve("ndk/$pinnedNdk").isDirectory
 }
 
+// A native test/release check must never quietly succeed with the fallback APK.
+if (providers.gradleProperty("requireAetherNative").isPresent) {
+    require(hasNdk) { "Native Aether build requires Android NDK $pinnedNdk in the SDK and cannot use -PphoneNoNative." }
+}
+
+val nativeAbis = if (providers.gradleProperty("aetherArm64Only").orNull == "true") {
+    listOf("arm64-v8a")
+} else {
+    listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+}
+
+val verifiedArm64Jni = providers.gradleProperty("aetherVerifiedArm64Jni").orNull?.let { file(it) }
+if (verifiedArm64Jni != null) {
+    require(!hasNdk && distributionChannel == "github") {
+        "The verified ARM64 pack is a CPU-only GitHub-profile input; do not combine it with the NDK or Play delivery."
+    }
+    require(verifiedArm64Jni.resolve("arm64-v8a/libaether_local.so").isFile) {
+        "Staged ARM64 pack is missing the local-engine library."
+    }
+}
+
+val offlineSpeechAar = providers.gradleProperty("aetherOfflineSpeechAar").orNull?.let { file(it) }
 android {
+    verifiedArm64Jni?.let { sourceSets.getByName("main").jniLibs.srcDir(it) }
+    sourceSets.getByName("main").java.srcDir(
+        if (offlineSpeechAar == null) "src/withoutOfflineSpeech/java" else "src/withOfflineSpeech/java"
+    )
     if (distributionChannel == "play") dynamicFeatures += setOf(":local_gpu")
     sourceSets.getByName("main").java.srcDir("src/${distributionChannel}Delivery/java")
     namespace = "com.aether.app"
@@ -55,7 +81,7 @@ android {
                 version = "3.22.1"
             }
         }
-    } else {
+    } else if (verifiedArm64Jni == null) {
         logger.warn("app: NDK $pinnedNdk not found, configuring without native code (libaether_local.so)")
     }
 
@@ -63,12 +89,13 @@ android {
         applicationId = "com.aether.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 45
-        versionName = "3.3"
+        versionCode = 46
+        versionName = "3.3.1"
         buildConfigField("String", "GITHUB_CLIENT_ID", "\"$githubClientId\"")
         buildConfigField("boolean", "PLAY_DISTRIBUTION", (distributionChannel == "play").toString())
+        if (verifiedArm64Jni != null) ndk { abiFilters += listOf("arm64-v8a") }
         if (hasNdk) {
-            ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64") }
+            ndk { abiFilters += nativeAbis }
             externalNativeBuild {
                 cmake { arguments += listOf("-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON", "-DAETHER_GPU_OUTPUT=${layout.buildDirectory.dir("generated/gpuNative").get().asFile}") }
             }
@@ -214,6 +241,10 @@ configurations.configureEach {
 }
 
 dependencies {
+    offlineSpeechAar?.let {
+        require(it.isFile) { "Offline speech AAR not found. Run scripts/fetch-offline-speech.sh." }
+        implementation(files(it))
+    }
     implementation(libs.backdrop)
     if (distributionChannel == "play") implementation("com.google.android.play:feature-delivery:2.1.0")
     constraints {
@@ -291,6 +322,7 @@ dependencies {
 // The hash is bundled in the base app, so neither a changed release manifest nor
 // a replaced download can authorize different executable code.
 abstract class PrepareGpuRuntime @Inject constructor(private val execOps: ExecOperations) : DefaultTask() {
+    @get:Input abstract val targetAbis: ListProperty<String>
     @get:InputDirectory abstract val nativeDirectory: DirectoryProperty
     @get:Optional @get:InputDirectory abstract val externalPackages: DirectoryProperty
     @get:InputFile abstract val stripTool: RegularFileProperty
@@ -300,13 +332,13 @@ abstract class PrepareGpuRuntime @Inject constructor(private val execOps: ExecOp
 
     @TaskAction fun prepare() {
         listOf(assetDirectory, packageDirectory, featureDirectory).forEach { it.get().asFile.deleteRecursively(); it.get().asFile.mkdirs() }
-        for (abi in listOf("armeabi-v7a", "x86")) {
+        for (abi in targetAbis.get().filter { it == "armeabi-v7a" || it == "x86" }) {
             val stub = featureDirectory.file("$abi/libaether_gpu_unavailable.so").get().asFile
             stub.parentFile.mkdirs()
             nativeDirectory.file("$abi/libaether_gpu_unavailable.so").get().asFile.copyTo(stub, overwrite = true)
             execOps.exec { commandLine(stripTool.get().asFile, "--strip-unneeded", stub) }.assertNormalExitValue()
         }
-        for (abi in listOf("arm64-v8a", "x86_64")) {
+        for (abi in targetAbis.get().filter { it == "arm64-v8a" || it == "x86_64" }) {
             val source = nativeDirectory.file("$abi/libggml-vulkan.so").get().asFile
             val library = featureDirectory.file("$abi/libggml-vulkan.so").get().asFile
             library.parentFile.mkdirs()
@@ -344,6 +376,7 @@ if (hasNdk) androidComponents.onVariants { variant ->
         dependsOn(tasks.matching { it.name == "externalNativeBuild$capital" })
         nativeDirectory.set(layout.buildDirectory.dir("generated/gpuNative/${if (variant.buildType == "debug") "Debug" else "RelWithDebInfo"}"))
         providers.gradleProperty("gpuRuntimePackages").orNull?.let { externalPackages.set(file(it)) }
+        targetAbis.set(nativeAbis)
         stripTool.set(strip)
         assetDirectory.set(layout.buildDirectory.dir("generated/gpuDelivery/${variant.name}/assets"))
         packageDirectory.set(layout.buildDirectory.dir("outputs/gpuRuntime/${variant.name}"))

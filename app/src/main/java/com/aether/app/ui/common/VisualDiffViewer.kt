@@ -134,6 +134,7 @@ fun VisualDiffViewer(
                     filePath = displayPath,
                     added = parsed.totalAdded.toLong(),
                     removed = parsed.totalRemoved.toLong(),
+                    showStats = !parsed.isTruncated,
                     onCopy = copyDiff,
                     toggle = toggle,
                     onOpenFile = onOpenFile?.let { cb -> { cb(displayPath) } },
@@ -301,6 +302,7 @@ private fun DiffHeaderBar(
     filePath: String,
     added: Long,
     removed: Long,
+    showStats: Boolean,
     onCopy: () -> Unit,
     toggle: @Composable () -> Unit,
     onOpenFile: (() -> Unit)? = null,
@@ -344,7 +346,7 @@ private fun DiffHeaderBar(
                 )
             }
         }
-        DiffStatText(added, removed)
+        if (showStats) DiffStatText(added, removed)
         IconButton(
             onClick = onCopy,
             modifier = Modifier.size(48.dp),

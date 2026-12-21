@@ -74,7 +74,7 @@ class ToolRegistry(private val tools: List<Tool>) {
         .filter { (!readOnlyOnly || it.isReadOnly) && (context == null || WorkspaceToolRouting.available(it, context)) }
         .sortedBy { it.name }
         .map {
-            com.aether.app.llm.ToolSchema(it.name, it.description, WorkspaceToolRouting.schema(it, context?.workspace))
+            com.aether.app.llm.ToolSchema(it.name, it.description, WorkspaceToolRouting.schema(it, context?.workspace, context))
         }
 
     companion object {

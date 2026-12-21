@@ -3,17 +3,24 @@ package com.aether.app.ui.chat
 import androidx.compose.runtime.Immutable
 import com.aether.app.AppContainer
 import com.aether.app.R
+import com.aether.app.agent.LiveDelegateError
+import com.aether.app.agent.LiveDelegateStart
+import com.aether.app.agent.LiveDelegateTarget
 import com.aether.app.agent.LiveExchange
 import com.aether.app.agent.LiveMode
 import com.aether.app.agent.LiveTranscript
 import com.aether.app.agent.SideContext
 import com.aether.app.agent.SideEvent
+import com.aether.app.agent.SubagentStatus
 import com.aether.app.core.ChatMessage
 import com.aether.app.core.Role
 import com.aether.app.core.ToolCallData
 import com.aether.app.core.response.RichResponse
 import com.aether.app.data.AppSettings
 import com.aether.app.data.LiveModeAccess
+import com.aether.app.data.audio.OfflineSpeechModels
+import com.aether.app.data.audio.OfflineSpeechRuntime
+import com.aether.app.data.audio.OfflineTtsModels
 import com.aether.app.data.audio.SpeechText
 import com.aether.app.data.audio.TtsPhase
 import com.aether.app.llm.ProviderConfig
@@ -50,6 +57,8 @@ data class LiveUi(
     val access: LiveModeAccess = LiveModeAccess.READ,
     val error: String? = null,
     val notice: String? = null,
+    val localConversation: Boolean = false,
+    val relaySuggestion: String? = null,
 )
 
 /**
@@ -71,6 +80,10 @@ class LiveModeSession(
     private val liveId = UUID.randomUUID().toString()
     private val _state = MutableStateFlow(LiveUi())
     val state: StateFlow<LiveUi> = _state.asStateFlow()
+    internal val relayRuns = c.runManager.liveDelegates(sessionId)
+    internal val relayProviders = c.providers.providers
+    internal val relayCatalogs = c.providers.catalogs
+    internal val relaySettings = c.settings.settings
 
     val listener = LiveListener(
         c.appContext,
@@ -80,6 +93,7 @@ class LiveModeSession(
         groqKey = { c.keys.voiceApiKey(com.aether.app.data.audio.VoicePresets.GROQ) ?: c.keys.groqApiKey() },
     )
 
+    private val bargeIn = LiveBargeIn(c.appContext, scope)
     private var settings = AppSettings()
     private var context: SideContext? = null
     private var transcript: String? = null
@@ -100,7 +114,10 @@ class LiveModeSession(
             try {
                 val snapshot = c.settings.settings.first()
                 val live = snapshot.liveMode
-                val provider = resolveProvider(live.providerId, live.model)
+                val local = live.localConversation
+                _state.update { it.copy(localConversation = local) }
+                val access = if (local) LiveModeAccess.TALK else live.access
+                val provider = if (local) requireLocalConversationProvider(c, live.speakReplies) else resolveProvider(live.providerId, live.model)
                 val key = withContext(Dispatchers.IO) {
                     if (provider.id == com.aether.app.llm.AetherProvider.ID) c.providers.aetherApiKey()
                     else provider.effectiveApiKey(c.providers.apiKey(provider.id))
@@ -108,12 +125,19 @@ class LiveModeSession(
                 check(key.isNotBlank() || com.aether.app.local.LocalModelCatalog.isLocal(provider.id)) {
                     c.appContext.getString(R.string.btw_error_no_key)
                 }
-                val (ctx, chat) = c.runManager.liveContext(sessionId, provider, key, maxContextTokens, live.access, profile)
+                val (ctx, chat) = c.runManager.liveContext(
+                    sessionId, provider, key, if (local) 2048 else maxContextTokens, access, profile.takeUnless { local },
+                )
                 if (!isActive || startup !== owner || closed || _state.value.phase != LivePhase.STARTING) return@launch
                 settings = snapshot
-                context = ctx
-                transcript = chat
-                _state.update { it.copy(model = ctx.config.model, access = live.access) }
+                context = if (local) ctx.copy(
+                    options = ctx.options.copy(maxOutputTokens = LOCAL_CONVERSATION_MAX_OUTPUT),
+                    systemPrompt = ctx.systemPrompt + "\nReply in the language of the latest user message. " +
+                        "You are a local voice model. Do not claim to launch workers or send messages. " +
+                        "The app can send a reviewed brief when the user chooses that action.",
+                ) else ctx
+                transcript = if (local) null else chat
+                _state.update { it.copy(model = if (local) provider.name else ctx.config.model, access = access) }
                 listen()
             } catch (e: CancellationException) {
                 throw e
@@ -148,10 +172,11 @@ class LiveModeSession(
         if (closed || context == null || _state.value.phase != LivePhase.STARTING) return
         _state.update { it.copy(phase = LivePhase.LISTENING) }
         listener.start(
-            useGroq = settings.voiceEngine != AppSettings.VOICE_ENGINE_INBUILT,
+            useGroq = !settings.liveMode.localConversation && settings.voiceEngine != AppSettings.VOICE_ENGINE_INBUILT,
             model = settings.groqWhisperModel,
             silence = settings.liveMode.silenceMs,
             onUtterance = ::answer,
+            useOffline = settings.liveMode.localConversation || settings.liveMode.offlineRecognition,
         )
     }
 
@@ -159,6 +184,7 @@ class LiveModeSession(
     fun resume() {
         if (closed) return
         if (context == null) { _state.update { it.copy(error = null, phase = LivePhase.STARTING) }; start(); return }
+        bargeIn.stop()
         turn?.cancel()
         c.tts.stop()
         _state.update { it.copy(phase = LivePhase.LISTENING, asking = null, streaming = "", tool = null, error = null) }
@@ -167,6 +193,7 @@ class LiveModeSession(
 
     fun pause() {
         cancelStartup()
+        bargeIn.stop()
         turn?.cancel()
         c.tts.stop()
         listener.pause()
@@ -185,17 +212,36 @@ class LiveModeSession(
     private fun answer(text: String) {
         if (closed || _state.value.phase != LivePhase.LISTENING) return
         val ctx = context ?: return
+        if (settings.liveMode.localConversation) pruneLocalHistory()
         // An interrupted turn left no reply; join the words so the request keeps alternating roles.
         val last = conversation.lastOrNull()
         if (last?.role == Role.USER) conversation[conversation.lastIndex] = last.copy(text = last.text + "\n\n" + text)
         else conversation += ChatMessage(role = Role.USER, text = text)
         val base = conversation.size
-        _state.update { it.copy(phase = LivePhase.THINKING, asking = text, streaming = "", tool = null, error = null, notice = null) }
+        _state.update {
+            it.copy(phase = LivePhase.THINKING, asking = text, streaming = "", tool = null, error = null, notice = null,
+                relaySuggestion = if (settings.liveMode.localConversation) LiveVoiceNotes.suggestedBrief(text) ?: it.relaySuggestion else null)
+        }
         turn = scope.launch {
             var reply = ""
             var failure: String? = null
             try {
-                c.runManager.askLive(ctx, LiveMode.requestMessages(transcript, conversation), ::intercept).collect { event ->
+                val request = if (settings.liveMode.localConversation) {
+                    val notes = LiveVoiceNotes.outputAsData(
+                        relayRuns.first().filter { it.status == SubagentStatus.COMPLETED }.takeLast(2).map { it.output },
+                    )
+                    conversation.mapIndexed { index, message ->
+                        val said = message.text.takeLast(LOCAL_CONVERSATION_MESSAGE_CHARS)
+                        message.copy(text = if (index == conversation.lastIndex) {
+                            // The normal small-model path intentionally omits the system role.
+                            // Keep this compact hint in the local request even when agent context is off.
+                            "Reply to the user's speech in one or two short sentences in its language. " +
+                                "You cannot send tasks or run tools yourself.\n\n" +
+                                (if (notes.isNotEmpty()) "$notes\n\n" else "") + "User's speech:\n$said"
+                        } else said)
+                    }
+                } else LiveMode.requestMessages(transcript, conversation)
+                c.runManager.askLive(ctx, request, ::intercept).collect { event ->
                     when (event) {
                         is SideEvent.Text -> _state.update { it.copy(streaming = it.streaming + event.text) }
                         is SideEvent.AssistantCommitted -> {
@@ -232,6 +278,13 @@ class LiveModeSession(
         }
     }
 
+    /** Keep complete recent turns only; the 0.5B model has a small prompt budget. */
+    private fun pruneLocalHistory() {
+        while (conversation.size > 2 && conversation[0].role == Role.USER && conversation[1].role == Role.ASSISTANT) {
+            conversation.subList(0, 2).clear()
+        }
+    }
+
     /** Drops a half-finished tool round, which a later request could not replay. */
     private fun rollBack(size: Int) {
         while (conversation.size > size) conversation.removeAt(conversation.lastIndex)
@@ -246,28 +299,55 @@ class LiveModeSession(
         c.runManager.saveLiveTranscript(sessionId, liveId, exchanges)
     }
 
-    private suspend fun speakThenListen(reply: String) {
-        val speakable = settings.liveMode.speakReplies &&
+    private suspend fun speakThenListen(
+        reply: String, explicitlyRequested: Boolean = false, resumeMic: Boolean = true,
+    ) {
+        val speakable = (settings.liveMode.speakReplies || explicitlyRequested) &&
             SpeechText.isSpeakable(SpeechText.forSpeech(RichResponse.plainText(reply)))
         if (speakable) {
             val id = "live-$liveId-${replyCount++}"
             _state.update { it.copy(phase = LivePhase.SPEAKING) }
-            c.tts.enqueueAuto(id, reply)
+            val offlineSpeech = settings.liveMode.localConversation || settings.liveMode.offlineSynthesis
+            c.tts.enqueueAuto(id, reply, offline = offlineSpeech)
             // Groq needs a moment to synthesize before playback starts.
-            val started = withTimeoutOrNull(SPEECH_START_TIMEOUT_MS) {
-                c.tts.state.first { it.messageId == id && it.phase != TtsPhase.IDLE }
+            try {
+                val timeout = if (offlineSpeech) 60_000L else SPEECH_START_TIMEOUT_MS
+                val started = withTimeoutOrNull(timeout) {
+                    c.tts.state.first { it.messageId == id && it.phase != TtsPhase.IDLE }
+                }
+                if (started != null) {
+                    val playing = if (started.phase == TtsPhase.SPEAKING) started else
+                        c.tts.state.first { it.messageId != id || it.phase != TtsPhase.PREPARING }
+                    if (resumeMic && playing.messageId == id && playing.phase == TtsPhase.SPEAKING && settings.liveMode.voiceInterruptions) {
+                        val spoken = SpeechText.forSpeech(RichResponse.plainText(reply))
+                        bargeIn.start(id, spoken) { heard ->
+                            val current = c.tts.state.value
+                            if (!closed && _state.value.phase == LivePhase.SPEAKING &&
+                                current.messageId == id && current.phase == TtsPhase.SPEAKING) {
+                                turn?.cancel()
+                                c.tts.stop()
+                                _state.update { it.copy(phase = LivePhase.LISTENING) }
+                                listener.resume(initialPhrase = heard)
+                            }
+                        }
+                    }
+                    c.tts.state.first { it.messageId != id || it.phase == TtsPhase.IDLE }
+                } else if (c.tts.state.value.messageId == id) {
+                    c.tts.stop()
+                }
+            } finally {
+                bargeIn.stop(id)
             }
-            if (started != null) c.tts.state.first { it.messageId != id || it.phase == TtsPhase.IDLE }
         }
         if (!closed && _state.value.phase != LivePhase.PAUSED) {
-            _state.update { it.copy(phase = LivePhase.LISTENING) }
-            listener.resume()
+            _state.update { it.copy(phase = if (resumeMic) LivePhase.LISTENING else LivePhase.PAUSED) }
+            if (resumeMic) listener.resume()
         }
     }
 
     private suspend fun intercept(call: ToolCallData): ToolResult? {
         if (call.name != LiveMode.START_TASK_TOOL) return null
-        if (settings.liveMode.access != LiveModeAccess.START_TASKS) return ToolResult(false,
+        if (settings.liveMode.localConversation || settings.liveMode.access != LiveModeAccess.START_TASKS) return ToolResult(false,
             "Starting tasks is turned off in Live Mode settings. Tell the user to send the plan from the chat.")
         val brief = LiveMode.briefFrom(call.argumentsJson)
             ?: return ToolResult(false, "brief is required: describe the task for the main agent.")
@@ -275,8 +355,41 @@ class LiveModeSession(
         else ToolResult(false, "The chat could not take the task right now. Tell the user to send it from the chat.")
     }
 
+    internal val relayReady: Boolean get() = !closed && settings.liveMode.localConversation && context != null
+
+    internal suspend fun submitRelay(target: LiveDelegateTarget, brief: String): LiveDelegateStart {
+        if (!relayReady || !c.settings.settings.first().liveMode.localConversation)
+            return LiveDelegateStart.Rejected(LiveDelegateError.UNAVAILABLE)
+        val result = c.runManager.startLiveDelegate(sessionId, target, brief)
+        if (result is LiveDelegateStart.Started) _state.update { it.copy(relaySuggestion = null) }
+        return result
+    }
+
+    internal suspend fun stopRelay(id: String) {
+        if (relayReady) c.runManager.stopLiveDelegate(sessionId, id)
+    }
+
+    /** The only spoken path for a result: the user taps its playback control. */
+    internal fun readRelayAloud(text: String) {
+        val phase = _state.value.phase
+        if (!relayReady || (phase != LivePhase.LISTENING && phase != LivePhase.PAUSED) || text.isBlank()) return
+        val wasListening = phase == LivePhase.LISTENING
+        if (wasListening) listener.pause()
+        _state.update { it.copy(phase = LivePhase.THINKING) }
+        turn = scope.launch {
+            val available = withContext(Dispatchers.IO) { OfflineTtsModels.ready(c.appContext) }
+            if (available) speakThenListen(text.take(1600), explicitlyRequested = true, resumeMic = wasListening)
+            else {
+                _state.update { it.copy(phase = phase,
+                    notice = c.appContext.getString(R.string.aether_live_local_synthesis_required)) }
+                if (wasListening) listener.resume()
+            }
+        }
+    }
+
     /** Sends the plan from the overlay button, phrased for the main agent. */
     fun sendPlan() {
+        if (_state.value.localConversation) return
         scope.launch {
             val ok = handOff(c.appContext.getString(R.string.live_handoff_default_brief))
             _state.update { it.copy(notice = c.appContext.getString(if (ok) R.string.live_handoff_sent else R.string.live_handoff_failed)) }
@@ -301,11 +414,29 @@ class LiveModeSession(
         closed = true
         cancelStartup()
         turn?.cancel()
+        bargeIn.stop()
         listener.release()
         c.tts.stop()
     }
 
     companion object {
+        internal const val LOCAL_VOICE_MODEL = "qwen-05b"
+        private const val LOCAL_CONVERSATION_MAX_OUTPUT = 128
+        private const val LOCAL_CONVERSATION_MESSAGE_CHARS = 440
         private const val SPEECH_START_TIMEOUT_MS = 20_000L
     }
 }
+
+/** Shared with the microphone permission entry point: missing weights fail closed. */
+internal suspend fun requireLocalConversationProvider(c: AppContainer, speakReplies: Boolean): ProviderConfig = withContext(Dispatchers.IO) {
+    val app = c.appContext
+    check(com.aether.app.local.nativeOrNull != null) { app.getString(R.string.aether_live_local_engine_required) }
+    val provider = c.localModels.configs().firstOrNull { it.id == com.aether.app.local.LocalModelCatalog.PROVIDER_PREFIX + LiveModeSession.LOCAL_VOICE_MODEL }
+        ?: error(app.getString(R.string.aether_live_local_weights_required))
+    check(OfflineSpeechRuntime.available && OfflineSpeechModels.ready(app)) {
+        app.getString(R.string.aether_live_local_recognition_required)
+    }
+    check(!speakReplies || OfflineTtsModels.ready(app)) { app.getString(R.string.aether_live_local_synthesis_required) }
+    provider
+}
+

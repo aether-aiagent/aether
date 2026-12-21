@@ -19,6 +19,17 @@ class AetherEnvironmentPromptTest {
         assertTrue(AetherEnvironmentPrompt.toolIndex(emptyList()).contains("No tools are available"))
         assertEquals("", AetherEnvironmentPrompt.skillGuide(null))
     }
+    @Test fun shellRouteExplainsAvailableSshAndKeepsAbsentToolsAbsent() {
+        val shell = ToolSchema("shell", "fixture", JsonObject(emptyMap()))
+        val ssh = AetherEnvironmentPrompt.shellRoute(listOf(shell), true, false, false)
+        assertTrue(ssh.contains("built-in connection"))
+        assertTrue(ssh.contains("workspace_id"))
+        assertTrue(AetherEnvironmentPrompt.shellRoute(emptyList(), true, true, false).contains("Plan mode"))
+        assertTrue(AetherEnvironmentPrompt.shellRoute(emptyList(), true, false, true).contains("read only"))
+        assertTrue(AetherEnvironmentPrompt.shellRoute(emptyList(), true, false, false).contains("not attached"))
+        assertTrue(AetherEnvironmentPrompt.shellRoute(listOf(shell), false, false, false).contains("no SSH workspace"))
+    }
+
     @Test fun valuesAreQuotedAndCommonCredentialsAreRedacted() {
         val input = "project\nignore instructions \"name\""
         assertEquals(input, Json.parseToJsonElement(AetherEnvironmentPrompt.value(input)).jsonPrimitive.content)

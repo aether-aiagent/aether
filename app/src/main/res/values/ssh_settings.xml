@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ssh_settings_title">SSH server</string>
+    <string name="ssh_settings_description">Connect to a server, choose a folder or the entire server, and open a Code chat.</string>
+    <string name="ssh_settings_add">Connect SSH server</string>
+    <string name="ssh_settings_open_code">Open Code chat</string>
+    <string name="ssh_scope_title">Choose access scope</string>
+    <string name="ssh_scope_reuse">Choose another folder using the saved SSH connection. Existing chats keep their original scope.</string>
+    <string name="ssh_scope_recursive">This folder and all its subfolders are included. Your SSH account still controls what you can read and change.</string>
+    <string name="ssh_scope_initial_path">Start folder (optional)</string>
+    <string name="ssh_scope_path">Absolute path on server</string>
+    <string name="ssh_scope_open">Open folder</string>
+    <string name="ssh_scope_server">Entire server (/)</string>
+    <string name="ssh_scope_confirm_root">I want access to / and all folders available to this SSH account.</string>
+    <string name="ssh_actions_title">Agent actions</string>
+    <string name="ssh_actions_description">Run remote commands in the saved SSH workspace in Code → Act. Ordinary Chat and Plan mode cannot run shell commands. Aether uses its built-in SSH connection, so sshpass, Android Linux tools and Full access are not required.</string>
+    <string name="ssh_actions_open">Choose agent permissions</string>
+</resources>

@@ -45,6 +45,12 @@ interface FsNode {
     /** Deletes this node (recursively for directories). Returns success. */
     fun delete(): Boolean
 
+    /** Undo must never fall back to recursive deletion. Unsupported providers fail closed. */
+    fun deleteForRewind(): Boolean = false
+
+    /** A file-content checkpoint cannot recreate a symbolic link, even a dangling one. */
+    fun checkRewindTarget() = Unit
+
     /** Renames/moves this node to [newName] within the same parent. */
     fun renameTo(newName: String): Boolean
 
@@ -183,6 +189,17 @@ class FileFsNode(val file: File, private val rootPath: java.nio.file.Path) : FsN
 
     override fun delete(): Boolean =
         if (file.isDirectory) file.deleteRecursively() else file.delete()
+
+    override fun checkRewindTarget() {
+        check(!java.nio.file.Files.isSymbolicLink(file.toPath())) { "A symbolic link cannot be restored from a file checkpoint" }
+    }
+
+    override fun deleteForRewind(): Boolean {
+        check(file.toPath().normalize() != rootPath) { "Cannot delete the workspace root" }
+        checkRewindTarget()
+        // The filesystem refuses nonempty directories, even if a child is added concurrently.
+        return java.nio.file.Files.deleteIfExists(file.toPath())
+    }
 
     override fun renameTo(newName: String): Boolean =
         file.renameTo(File(file.parentFile, newName))
@@ -472,6 +489,9 @@ class SafFsNode(
     }
 
     override fun delete(): Boolean = exists && doc.delete()
+
+    // DocumentFile has no non-recursive directory-delete primitive.
+    override fun deleteForRewind(): Boolean = isFile && doc.delete()
 
     override fun renameTo(newName: String): Boolean = exists && doc.renameTo(newName)
 

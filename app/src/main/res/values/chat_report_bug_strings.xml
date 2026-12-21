@@ -1,0 +1,4 @@
+<resources>
+    <string name="aether_report_bug">Report a bug on GitHub</string>
+    <string name="aether_report_bug_no_browser">Couldn’t open GitHub. Install a browser and try again.</string>
+</resources>

@@ -22,6 +22,10 @@ class CheckpointStoreTest {
         var deleteResult = true
         var cancelled = false
         var writes = 0
+        var raw = text.toByteArray()
+        var corruptWrite = false
+        var directory = false
+        var reportedLength: Long? = null
     }
 
     private fun checkpoint(path: String, existed: Boolean = true) = CheckpointEntity(
@@ -33,30 +37,97 @@ class CheckpointStoreTest {
         val dao = proxy<AetherDao> { name, args ->
             when (name) {
                 "checkpointsForTurn" -> rows.toList()
+                "insertCheckpoint" -> { rows.add(args[0] as CheckpointEntity); Unit }
                 "deleteCheckpoint" -> { rows.remove(args[0]); Unit }
                 else -> error("Unexpected DAO call: $name")
             }
         }
         val fs = proxy<WorkspaceFs> { name, args ->
             check(name == "resolve")
-            val node = nodes.getValue(args[0] as String)
+            val path = args[0] as String
+            val node = nodes.getValue(path)
             proxy<FsNode> { op, values ->
                 when (op) {
+                    "getRelPath" -> path
                     "getExists" -> node.exists
-                    "getIsDirectory", "isDirectory" -> false
-                    "writeText" -> {
+                    "checkRewindTarget" -> Unit
+                    "getIsDirectory", "isDirectory" -> node.exists && node.directory
+                    "getIsFile", "isFile" -> node.exists && !node.directory
+                    "getLength" -> node.reportedLength ?: node.raw.size.toLong()
+                    "openInputStream" -> node.raw.inputStream()
+                    "writeBytes" -> {
                         if (node.cancelled) throw CancellationException("cancelled")
                         check(!node.fail) { "Access denied" }
-                        node.text = values[0] as String
+                        node.raw = if (node.corruptWrite) byteArrayOf(42) else (values[0] as ByteArray).copyOf()
+                        node.text = String(node.raw, Charsets.UTF_8)
+                        node.exists = true
                         node.writes++
                         Unit
                     }
-                    "delete" -> { if (node.deleteResult) node.exists = false; node.deleteResult }
+                    "deleteForRewind" -> { if (node.deleteResult) node.exists = false; node.deleteResult }
                     else -> error("Unexpected node call: $op")
                 }
             }
         }
         return CheckpointStore(dao) to fs
+    }
+
+    @Test fun `two edits retain first snapshot and rewind original binary bytes including invalid UTF8`() = runBlocking {
+        val original = byteArrayOf(0, -1, -2, 13, 10, 0, 42) + "\uFFFD".toByteArray()
+        val node = Node().apply { raw = original.copyOf() }
+        val rows = mutableListOf<CheckpointEntity>()
+        val (store, fs) = fixture(rows, mapOf("bin" to node))
+        store.snapshot("session", "turn", fs, "bin")
+        node.raw = byteArrayOf(1, 2)
+        store.snapshot("session", "turn", fs, "bin")
+        node.raw = byteArrayOf(3, 4)
+        assertArrayEquals(original, Base64.getDecoder().decode(rows.single().contentB64))
+        assertEquals(1, store.rewind("session", "turn", fs).restored)
+        assertArrayEquals(original, node.raw)
+        assertTrue(rows.isEmpty())
+    }
+
+    @Test fun `a checkpoint whose raw write did not round trip remains available`() = runBlocking {
+        val rows = mutableListOf(checkpoint("bin"))
+        val node = Node().apply { corruptWrite = true }
+        val (store, fs) = fixture(rows, mapOf("bin" to node))
+        val result = store.rewind("session", "turn", fs)
+        assertEquals(setOf("bin"), result.failedPaths)
+        assertEquals(1, rows.size)
+    }
+
+    @Test fun `legacy replacement text and unbacked directory never overwrite or disappear`() = runBlocking {
+        val rows = mutableListOf(checkpoint("old").copy(
+            contentB64 = Base64.getEncoder().encodeToString("old\uFFFD".toByteArray())
+        ), checkpoint("dir").copy(wasDirectory = true, contentB64 = ""))
+        val old = Node()
+        val dir = Node(exists = false)
+        val (store, fs) = fixture(rows, mapOf("old" to old, "dir" to dir))
+        assertEquals(setOf("old", "dir"), store.rewind("session", "turn", fs).failedPaths)
+        assertEquals(2, rows.size)
+        assertEquals(0, old.writes)
+        assertFalse(dir.exists)
+    }
+
+    @Test fun `directory guard applies even to an already checkpointed new path`() = runBlocking {
+        val node = Node(exists = false)
+        val rows = mutableListOf<CheckpointEntity>()
+        val (store, fs) = fixture(rows, mapOf("dir" to node))
+        store.snapshot("session", "turn", fs, "dir")
+        node.exists = true
+        node.directory = true
+        assertTrue(runCatching { store.snapshot("session", "turn", fs, "dir") }.isFailure)
+        assertEquals(1, rows.size)
+    }
+
+    @Test fun `incomplete or oversized reads refuse edits without storing a checkpoint`() = runBlocking {
+        val node = Node().apply { reportedLength = raw.size.toLong() + 2 }
+        val rows = mutableListOf<CheckpointEntity>()
+        val (store, fs) = fixture(rows, mapOf("file" to node))
+        assertTrue(runCatching { store.snapshot("session", "turn", fs, "file") }.isFailure)
+        node.reportedLength = 10_000_000L
+        assertTrue(runCatching { store.snapshot("session", "turn", fs, "file") }.isFailure)
+        assertTrue(rows.isEmpty())
     }
 
     @Test fun `partial failure keeps only failed checkpoints and retry restores them`() = runBlocking {
@@ -115,6 +186,83 @@ class CheckpointStoreTest {
         val (store, fs) = fixture(rows, mapOf("dir" to Node()))
         assertEquals(1, store.rewind("session", "turn", fs).failed)
         assertEquals(1, rows.size)
+    }
+
+    @Test fun `aliases through a bound workspace preserve the bytes before the first edit`() = runBlocking {
+        val root = java.nio.file.Files.createTempDirectory("rewind-alias").toFile()
+        try {
+            val disk = com.aether.app.workspace.FileFs(root)
+            val fs = com.aether.app.workspace.ChatWorkspaceFs("w", listOf(
+                com.aether.app.workspace.ChatWorkspaceBinding("w", "project", true, disk)))
+            val rows = mutableListOf<CheckpointEntity>()
+            val (store, _) = fixture(rows, emptyMap())
+            disk.resolve("a.txt").writeText("original")
+            store.snapshot("session", "turn", fs, "./a.txt")
+            disk.resolve("a.txt").writeText("intermediate")
+            store.snapshot("session", "turn", fs, "a.txt")
+            disk.resolve("a.txt").writeText("final")
+            val canonical = fs.key("w", "a.txt")
+            assertEquals(canonical, rows.single().relPath)
+            assertEquals(setOf(canonical), store.rewind("session", "turn", fs).paths)
+            assertEquals("original", disk.resolve("a.txt").readText())
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun `legacy alias duplicates are retained without overwriting the live file`() = runBlocking {
+        val root = java.nio.file.Files.createTempDirectory("rewind-legacy-alias").toFile()
+        try {
+            val fs = com.aether.app.workspace.FileFs(root)
+            val rows = mutableListOf(checkpoint("./a.txt"), checkpoint("a.txt").copy(
+                contentB64 = Base64.getEncoder().encodeToString("intermediate".toByteArray()),
+            ))
+            val (store, _) = fixture(rows, emptyMap())
+            fs.resolve("a.txt").writeText("current")
+            assertTrue(runCatching { store.snapshot("session", "turn", fs, "a.txt") }.isFailure)
+            val result = store.rewind("session", "turn", fs)
+            assertEquals(0, result.restored)
+            assertEquals(2, result.failed)
+            assertEquals(setOf("./a.txt", "a.txt"), result.failedPaths)
+            assertEquals("current", fs.resolve("a.txt").readText())
+            assertEquals(2, rows.size)
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun `real workspace writes raw bytes and rejects directory and symbolic-link snapshots`() = runBlocking {
+        val root = java.nio.file.Files.createTempDirectory("rewind-raw").toFile()
+        try {
+            val fs = com.aether.app.workspace.FileFs(root)
+            val rows = mutableListOf<CheckpointEntity>()
+            val (store, _) = fixture(rows, emptyMap())
+            val original = byteArrayOf(0, -1, -128, 10, 13, 42)
+            fs.resolve("dir/file.bin").writeBytes(original)
+            store.snapshot("session", "turn", fs, "dir/file.bin")
+            fs.resolve("dir/file.bin").writeBytes(byteArrayOf(7))
+            assertTrue(runCatching { store.snapshot("session", "turn", fs, "dir") }.isFailure)
+            assertEquals(setOf("dir/file.bin"), store.rewind("session", "turn", fs).paths)
+            assertArrayEquals(original, java.io.File(root, "dir/file.bin").readBytes())
+            java.nio.file.Files.createSymbolicLink(root.toPath().resolve("shortcut"), root.toPath().resolve("dir/file.bin"))
+            assertTrue(runCatching { store.snapshot("session", "turn", fs, "shortcut") }.isFailure)
+            assertTrue(rows.isEmpty())
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun `nonrecursive rewind respects read-only chat workspace grant and can retry`() = runBlocking {
+        val root = java.nio.file.Files.createTempDirectory("rewind-grant").toFile()
+        try {
+            val disk = com.aether.app.workspace.FileFs(root)
+            fun scoped(edit: Boolean) = com.aether.app.workspace.ChatWorkspaceFs("w", listOf(
+                com.aether.app.workspace.ChatWorkspaceBinding("w", "project", edit, disk)))
+            val rows = mutableListOf<CheckpointEntity>()
+            val (store, _) = fixture(rows, emptyMap())
+            store.snapshot("session", "turn", scoped(true), "new")
+            disk.resolve("new").writeText("keep me")
+            val key = scoped(true).key("w", "new")
+            assertEquals(setOf(key), store.rewind("session", "turn", scoped(false)).failedPaths)
+            assertEquals("keep me", disk.resolve("new").readText())
+            assertEquals(setOf(key), store.rewind("session", "turn", scoped(true)).paths)
+            assertFalse(disk.resolve("new").exists)
+            assertTrue(rows.isEmpty())
+        } finally { root.deleteRecursively() }
     }
 
     @Test fun `rewinding an agent created directory preserves untracked shell files and saves removed source`() = runBlocking {

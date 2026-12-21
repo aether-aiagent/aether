@@ -381,10 +381,15 @@ class WorkspaceManager(
         }
     }
 
-    suspend fun addSshProject(connection: SshConnection, root: String, activate: Boolean = true): ProjectEntity {
+    suspend fun addSshProject(
+        connection: SshConnection, root: String, activate: Boolean = true, reuseConnection: Boolean = false,
+    ): ProjectEntity {
         val location = SshLocation(connection.id, root.trimEnd('/').ifEmpty { "/" })
         val uri = kotlinx.serialization.json.Json.encodeToString(SshLocation.serializer(), location)
-        requireNotNull(sshConnections).save(connection)
+        val connections = requireNotNull(sshConnections)
+        if (reuseConnection) {
+            check(connections.load(connection.id) == connection) { "SSH connection settings changed. Reopen the scope picker." }
+        } else connections.save(connection)
         val existing = projects.first().firstOrNull { it.kind == KIND_SSH && it.uri == uri }
         if (existing != null) return reactivate(existing, activate)
         val label = root.substringAfterLast('/').ifBlank { connection.host }

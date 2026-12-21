@@ -58,6 +58,7 @@ class AnswerReadabilityDeviceTest {
                 SystemClock.sleep(300)
                 val first = bounds(awaitText("Start small. Build one clear example."))
                 val second = bounds(awaitText("Keep each idea in its own paragraph."))
+                assertTrue("A reader can navigate to Markdown headings", awaitText("Next steps").isHeading)
                 val heading = bounds(awaitText("Next steps"))
                 val item = bounds(awaitText("Check the first result."))
                 awaitText("10.")
@@ -184,6 +185,36 @@ class AnswerReadabilityDeviceTest {
             instrumentation.runOnMainSync {
                 val clip = context.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString()
                 assertEquals("Copy excludes the closing delimiter before the stream commits", code, clip)
+            }
+        }
+    }
+
+    @Test fun copyingDoesNotMoveTheCodeHeaderOrReadLineNumbersAloud() {
+        val copy = context.getString(R.string.settings_telegram_copy_code)
+        val wrap = context.getString(R.string.aether_code_wrap)
+        ActivityScenario.launch(ChatListTestActivity::class.java).use { scenario ->
+            scenario.onActivity { activity -> activity.setContent {
+                AetherTheme(themeMode = ThemeMode.AMOLED, dynamicColor = false) {
+                    Surface(Modifier.fillMaxSize().systemBarsPadding()) {
+                        Column(Modifier.width(300.dp).padding(12.dp)) {
+                            com.aether.app.ui.chat.components.AssistantAnswerBubble(
+                                "Ответ готов.\n\n```kotlin\nval a = 1\nval b = 2\n```")
+                        }
+                    }
+                }
+            } }
+            awaitText("Ответ готов.")
+            val languageBounds = bounds(awaitText("kotlin"))
+            await { find { it.contentDescription?.toString() == wrap } != null }
+            val wrapBounds = bounds(requireNotNull(find { it.contentDescription?.toString() == wrap }))
+            assertNull("The visual gutter is not reply text", find { it.text?.toString() == "1\n2" })
+            clickDescription(copy)
+            await { find { it.contentDescription?.toString() == context.getString(R.string.rich_copied) } != null }
+            assertEquals(languageBounds, bounds(awaitText("kotlin")))
+            assertEquals(wrapBounds, bounds(requireNotNull(find { it.contentDescription?.toString() == wrap })))
+            instrumentation.runOnMainSync {
+                val clip = context.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!
+                assertEquals("val a = 1\nval b = 2", clip.getItemAt(0).text.toString())
             }
         }
     }

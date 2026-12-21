@@ -1,5 +1,7 @@
 package com.aether.app.ui.chat
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.togetherWith
 import com.aether.app.core.WorkspaceFileReference
@@ -34,6 +36,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
@@ -45,6 +48,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -70,11 +75,14 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.CollectionInfo
 import androidx.compose.ui.semantics.CollectionItemInfo
 import androidx.compose.ui.semantics.collectionInfo
 import androidx.compose.ui.semantics.collectionItemInfo
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.platform.testTag
@@ -89,6 +97,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aether.app.ui.chat.components.MathBlock
+import com.aether.app.ui.chat.components.allowResponseMotion
 import com.aether.app.ui.chat.components.MathInlineView
 import com.aether.app.ui.chat.components.MermaidBlock
 import com.aether.app.ui.chat.components.RemoteImageCard
@@ -96,6 +105,7 @@ import com.aether.app.ui.chat.components.RemoteLinkCard
 import com.aether.app.ui.files.CodeTokenColors
 import com.aether.app.ui.files.CodeTokenizer
 import com.aether.app.ui.theme.AetherMono
+import com.aether.app.ui.theme.LocalLiteEffects
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -107,6 +117,17 @@ import com.aether.app.ui.common.TextButton
 
 /** False when this chat is set to "No image"; stray image blocks become links. */
 internal val LocalChatImagesEnabled = compositionLocalOf { true }
+
+/** Keep reader typography local to conversation replies, not settings or release notes. */
+internal val LocalTranscriptProse = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+@Composable
+private fun proseInk(): Color {
+    val scheme = MaterialTheme.colorScheme
+    // Use the foreground role as the signal: glass can have a transparent surface.
+    return if (LocalTranscriptProse.current && !CodeTokenColors.isDarkSurface(scheme.onSurface))
+        Color.White else scheme.onSurface
+}
 
 /**
  * Markdown-style renderer for model output, no external dependency. Supports
@@ -536,8 +557,10 @@ private fun MarkdownBlocks(
                     headingStyle,
                     onOpenUrl = onOpenUrl,
                     inlineContent = styled.inlineContent,
-                    modifier = if (anchors == null || live || block.level > 3) Modifier
+                    modifier = Modifier.semantics { heading() }.then(
+                        if (anchors == null || live || block.level > 3) Modifier
                         else Modifier.onGloballyPositioned { anchors.record(index, styled.text.text, it) },
+                    ),
                 )
             }
             is Block.Quote -> QuoteBlock(block.lines, onOpenUrl = onOpenUrl)
@@ -548,7 +571,7 @@ private fun MarkdownBlocks(
             is Block.Bullets -> ListBlock(block.items, onOpenUrl = onOpenUrl)
             is Block.Table -> TableBlock(block, onOpenUrl = onOpenUrl)
             is Block.Paragraph -> if (plain) {
-                Text(block.text, style = answerBodyStyle())
+                Text(block.text, style = answerBodyStyle(), color = proseInk())
             } else {
                 ParagraphText(block.text, onOpenUrl = onOpenUrl, linkIcons = !live, math = !live)
             }
@@ -610,11 +633,11 @@ private fun QuoteBlock(lines: List<String>, onOpenUrl: ((String) -> Unit)? = nul
         Column(Modifier.weight(1f)) {
             lines.forEach { line ->
                 val styled = styledLine(line, onOpenUrl)
-                Text(
+                LinkedText(
                     styled.text,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = scheme.onSurfaceVariant,
+                    style = answerBodyStyle(),
                     modifier = Modifier.padding(vertical = 1.dp),
+                    onOpenUrl = onOpenUrl,
                     inlineContent = styled.inlineContent,
                 )
             }
@@ -733,7 +756,9 @@ private fun TableBlock(
 
 @Composable
 internal fun answerBodyStyle(): TextStyle = MaterialTheme.typography.bodyLarge.let {
-    it.copy(lineHeight = it.fontSize * com.aether.app.ui.theme.LocalChatLayout.current.lineSpacing)
+    // Both speakers use one readable scale. Keep Android font scaling and the reader’s line-spacing setting.
+    val size = if (LocalTranscriptProse.current) 17.sp else it.fontSize
+    it.copy(fontSize = size, lineHeight = size * com.aether.app.ui.theme.LocalChatLayout.current.lineSpacing)
 }
 
 /** Paragraph text with tap-to-open links (annotations set by [styledText]). */
@@ -770,7 +795,7 @@ private fun LinkedText(
         text = styled,
         style = style,
         textAlign = textAlign,
-        color = MaterialTheme.colorScheme.onSurface,
+        color = proseInk(),
         inlineContent = inlineContent,
         onTextLayout = { layout = it },
         modifier = modifier.streamFade(fade) { layout }.pointerInput(styled) {
@@ -864,15 +889,35 @@ private fun CodeBlock(code: String, language: String, copySource: (() -> String)
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     val scheme = MaterialTheme.colorScheme
     // Match the syntax palette to the actual, opaque code background.
-    val darkCode = CodeTokenColors.isDarkSurface(scheme.surface)
+    val darkCode = !CodeTokenColors.isDarkSurface(scheme.onSurface)
     val tokenSurface = if (darkCode) Color(0xFF242424) else Color(0xFFF4F4F4)
     val codeHeader = if (darkCode) Color(0xFF2F2F2F) else Color(0xFFE9E9E9)
     val codeInk = if (darkCode) Color(0xFFF5F5F5) else Color(0xFF202020)
     val codeMuted = if (darkCode) Color(0xFFB8B8B8) else Color(0xFF535353)
     var copied by remember { mutableStateOf(false) }
+    var copyPress by remember { mutableIntStateOf(0) }
+    var animateCopy by remember { mutableStateOf(false) }
     var expanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    var disclosurePress by remember { mutableIntStateOf(0) }
+    var revealing by remember { mutableStateOf(false) }
+    val reveal = remember { Animatable(1f) }
+    val liteMotion = LocalLiteEffects.current
     val clipboard = LocalClipboardManager.current
+
+    if (copied) LaunchedEffect(copyPress) {
+        // The newest tap owns the checkmark timeout, not an earlier tap.
+        delay(1500)
+        animateCopy = allowResponseMotion(uiContext, liteMotion)
+        copied = false
+    }
+    LaunchedEffect(disclosurePress) {
+        if (disclosurePress != 0 && allowResponseMotion(uiContext, liteMotion)) {
+            reveal.snapTo(0f)
+            revealing = true
+            try { reveal.animateTo(1f, tween(170, easing = FastOutSlowInEasing)) }
+            finally { revealing = false }
+        }
+    }
 
     // Layout cost scales with block size; giant pasted files render collapsed
     // (one Text of 40 lines) until the user asks for the rest.
@@ -885,7 +930,7 @@ private fun CodeBlock(code: String, language: String, copySource: (() -> String)
     var wrap by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val visibleLineCount = if (collapsed) CODE_BLOCK_COLLAPSED_LINES else lineCount
     val gutter = remember(visibleLineCount, wrap) {
-        if (wrap || visibleLineCount > 2_000) "" else (1..visibleLineCount).joinToString("\n")
+        if (wrap || visibleLineCount !in 2..2_000) "" else (1..visibleLineCount).joinToString("\n")
     }
 
     // Bounded background tokenization; plain text is immediately available during streaming.
@@ -929,48 +974,55 @@ private fun CodeBlock(code: String, language: String, copySource: (() -> String)
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                Text(lineCount.toString(), style = MaterialTheme.typography.labelSmall, color = codeMuted)
-                com.aether.app.ui.common.IconButton(onClick = { wrap = !wrap }) {
+                com.aether.app.ui.common.IconButton(onClick = { wrap = !wrap },
+                    modifier = Modifier.semantics {
+                        toggleableState = if (wrap) ToggleableState.On else ToggleableState.Off
+                    }) {
                     Icon(Icons.Outlined.WrapText, stringResource(R.string.aether_code_wrap),
                         tint = if (wrap) scheme.primary else codeMuted, modifier = Modifier.size(18.dp))
                 }
-                androidx.compose.animation.AnimatedVisibility(copied,
-                    enter = androidx.compose.animation.fadeIn(tween(160)) + androidx.compose.animation.expandHorizontally(expandFrom = Alignment.End),
-                    exit = androidx.compose.animation.fadeOut(tween(160)) + androidx.compose.animation.shrinkHorizontally(shrinkTowards = Alignment.End)) {
-                    Text(uiContext.getString(R.string.rich_copied), style = MaterialTheme.typography.labelMedium, color = scheme.primary)
+                val copyIcon: @Composable (Boolean) -> Unit = { done ->
+                    Icon(
+                        if (done) Icons.Filled.Check else Icons.Filled.ContentCopy,
+                        contentDescription = null,
+                        tint = if (done) scheme.primary else codeMuted,
+                        modifier = Modifier.size(16.dp),
+                    )
                 }
-                // Expressive icon button: the shape morphs on press and the copy glyph springs into a check.
-                com.aether.app.ui.common.IconButton(
+                val copyLabel = uiContext.getString(if (copied) R.string.rich_copied else R.string.settings_telegram_copy_code)
+                IconButton(
                     onClick = {
                         clipboard.setText(AnnotatedString(copySource?.invoke() ?: code))
+                        animateCopy = allowResponseMotion(uiContext, liteMotion)
                         copied = true
-                        scope.launch {
-                            delay(1500)
-                            copied = false
-                        }
+                        copyPress++
                     },
+                    // Announce the new state once, not both overlapping animated glyphs.
+                    modifier = Modifier.semantics { contentDescription = copyLabel },
                 ) {
                     androidx.compose.animation.AnimatedContent(copied, transitionSpec = {
-                        (androidx.compose.animation.scaleIn(androidx.compose.animation.core.spring(dampingRatio = 0.45f, stiffness = 600f), initialScale = 0.4f) +
-                            androidx.compose.animation.fadeIn(tween(120))) togetherWith
-                            (androidx.compose.animation.scaleOut(tween(120), targetScale = 0.4f) + androidx.compose.animation.fadeOut(tween(100)))
-                    }, label = "Code copy") { done ->
-                        Icon(
-                            if (done) Icons.Filled.Check else Icons.Filled.ContentCopy,
-                            contentDescription = uiContext.getString(R.string.settings_telegram_copy_code),
-                            tint = if (done) scheme.primary else codeMuted,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
+                        if (animateCopy) {
+                            (androidx.compose.animation.scaleIn(tween(165, easing = FastOutSlowInEasing), initialScale = .76f) +
+                                androidx.compose.animation.fadeIn(tween(145))) togetherWith
+                                (androidx.compose.animation.scaleOut(tween(110), targetScale = .86f) +
+                                    androidx.compose.animation.fadeOut(tween(95)))
+                        } else androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+                    }, label = "Code copy") { done -> copyIcon(done) }
                 }
             }
             HorizontalDivider(color = scheme.outlineVariant.copy(alpha = .5f))
             com.aether.app.ui.common.LeftToRightContent {
                 val codeStyle = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp)
-                Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
-                    if (gutter.isNotEmpty()) Text(gutter, fontFamily = AetherMono, style = codeStyle,
-                        color = codeMuted, textAlign = TextAlign.End,
-                        modifier = Modifier.padding(start = 10.dp, end = 10.dp))
+                // Height changes once on explicit expansion. Stream chunks never animate
+                // the width or the enclosing LazyColumn item.
+                val revealLayer = if (revealing) Modifier.graphicsLayer { alpha = .80f + .20f * reveal.value }
+                    else Modifier
+                Row(Modifier.fillMaxWidth().padding(vertical = 10.dp).then(revealLayer)) {
+                    if (gutter.isNotEmpty()) androidx.compose.foundation.text.selection.DisableSelection {
+                        Text(gutter, fontFamily = AetherMono, style = codeStyle,
+                            color = codeMuted, textAlign = TextAlign.End,
+                            modifier = Modifier.clearAndSetSemantics {}.padding(start = 10.dp, end = 10.dp))
+                    }
                     Text(
                         highlighted?.takeIf { it.text == shown } ?: AnnotatedString(shown),
                         softWrap = wrap,
@@ -979,14 +1031,15 @@ private fun CodeBlock(code: String, language: String, copySource: (() -> String)
                         color = codeInk,
                         onTextLayout = { codeLayout = it },
                         modifier = Modifier.weight(1f)
-                            .then(if (wrap) Modifier.padding(horizontal = 12.dp) else Modifier.horizontalScroll(rememberScrollState()).padding(end = 12.dp))
+                            .then(if (wrap) Modifier.padding(horizontal = 12.dp) else Modifier.horizontalScroll(rememberScrollState())
+                                .padding(start = if (gutter.isEmpty()) 12.dp else 0.dp, end = 12.dp))
                             .streamFade(fade) { codeLayout },
                     )
                 }
             }
             if (lineCount > CODE_BLOCK_COLLAPSED_LINES) {
                 TextButton(
-                    onClick = { expanded = !expanded },
+                    onClick = { expanded = !expanded; disclosurePress++ },
                     modifier = Modifier
                         .align(Alignment.End)
                         .padding(end = 8.dp, bottom = 6.dp),
@@ -1070,7 +1123,9 @@ private fun styled(
     linkIcons: Boolean = true,
     onOpenUrl: ((String) -> Unit)? = null,
 ): StyledResult {
-    val codeColor = MaterialTheme.colorScheme.onSurface
+    val scheme = MaterialTheme.colorScheme
+    val codeColor = proseInk()
+    val inlineCodeFill = if (CodeTokenColors.isDarkSurface(scheme.onSurface)) Color(0xFFEBEDF0) else Color(0xFF282A2D)
     val linkColor = MaterialTheme.colorScheme.primary
     val mathColor = MaterialTheme.colorScheme.onSurface
     val density = LocalDensity.current
@@ -1095,7 +1150,7 @@ private fun styled(
             "[$label](${match.groupValues[2]})"
         }
     }
-    return remember(normalized, codeColor, linkColor, mathColor, density, measuredMath, math, linkIcons, openLinkLabel, fileLinks) {
+    return remember(normalized, codeColor, inlineCodeFill, linkColor, mathColor, density, measuredMath, math, linkIcons, openLinkLabel, fileLinks) {
         val links = linkRegex.findAll(normalized).associateBy { it.range.first }
         val files = if (fileLinks) WorkspaceFileReference.findInText(normalized).associateBy { it.range.first } else emptyMap()
         val inlineContent = LinkedHashMap<String, InlineTextContent>()
@@ -1229,6 +1284,7 @@ private fun styled(
                                     SpanStyle(
                                         fontFamily = AetherMono,
                                         color = codeColor,
+                                        background = inlineCodeFill,
                                     )
                                 )
                                 val code = normalized.substring(i + 1, end)

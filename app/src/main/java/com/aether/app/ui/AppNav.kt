@@ -767,7 +767,8 @@ fun AppNav(container: AppContainer) {
                 Sidebar(desktopNavigation && sidebarVisible) { sidebarVisible = false }
             }
             Column(Modifier.weight(1f).fillMaxHeight()) {
-        if (currentRoute?.startsWith("project") != true) {
+        // Ordinary Chat may inherit a stored project but does not get its command tools.
+        if (currentRoute?.startsWith("project") != true && !(isConversationRoute && activeConversation.isChat)) {
             com.aether.app.ui.common.SshWorkspaceBar(container, activeFs as? com.aether.app.workspace.SshFs)
         }
         NavHost(

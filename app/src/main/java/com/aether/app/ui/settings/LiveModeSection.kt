@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import com.aether.app.ui.common.FilledTonalButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -30,6 +31,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material3.Icon
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -45,6 +47,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -56,6 +59,7 @@ import com.aether.app.R
 import com.aether.app.data.AppSettings
 import com.aether.app.data.LiveModeAccess
 import com.aether.app.data.LiveModeSettings
+import com.aether.app.data.OfflineVoicePreset
 import com.aether.app.llm.ModelCatalog
 import com.aether.app.llm.effectiveApiKey
 import com.aether.app.ui.chat.ExperimentalTag
@@ -80,10 +84,128 @@ internal fun LiveModeSection(container: AppContainer, settings: AppSettings, onO
         Text(stringResource(R.string.live_settings_experimental_note), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp))
 
-        LiveModelPanel(container, settings)
-        LiveAccessPanel(live.access) { access -> update { it.copy(access = access) } }
+        LocalConversationPanel(container, live.localConversation) { value ->
+            update { it.copy(localConversation = value) }
+        }
+        if (!live.localConversation) LiveModelPanel(container, settings)
+        OfflineRecognitionPanel(live.offlineRecognition, forced = live.localConversation) { enabled ->
+            update { it.copy(offlineRecognition = enabled) }
+        }
+        OfflineSynthesisPanel(
+            container,
+            enabled = live.offlineSynthesis,
+            forced = live.localConversation,
+            voice = live.offlineVoice,
+            onSetEnabled = { enabled -> update { it.copy(offlineSynthesis = enabled) } },
+            onVoice = { voice -> update { it.copy(offlineVoice = voice) } },
+        )
+        if (!live.localConversation) LiveAccessPanel(live.access) { access -> update { it.copy(access = access) } }
         LiveVoicePanel(live, settings, onOpenVoice, update = ::update)
+        val context = LocalContext.current
+        val localRecognizer = remember(context) {
+            android.os.Build.VERSION.SDK_INT >= 31 &&
+                runCatching { android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(context) }.getOrDefault(false)
+        }
+        SettingsGroup {
+            item {
+                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(stringResource(R.string.aether_live_barge_in), style = MaterialTheme.typography.titleSmall)
+                        Text(stringResource(if (localRecognizer) R.string.aether_live_barge_in_desc else R.string.aether_live_barge_in_unavailable),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = live.voiceInterruptions && localRecognizer, enabled = localRecognizer,
+                        onCheckedChange = { on -> update { it.copy(voiceInterruptions = on) } },
+                        modifier = Modifier.semantics { contentDescription = context.getString(R.string.aether_live_barge_in) })
+                }
+            }
+        }
     }
+}
+
+@Composable
+private fun LocalConversationPanel(container: AppContainer, enabled: Boolean, onEnabled: (Boolean) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val manager = container.localModels
+    val id = com.aether.app.ui.chat.LiveModeSession.LOCAL_VOICE_MODEL
+    val model = remember(id) { manager.find(id) } ?: return
+    val installed by manager.installed.collectAsStateWithLifecycle()
+    val ready = id in installed
+    var supported by remember { mutableStateOf<Boolean?>(null) }
+    var confirm by remember { mutableStateOf(false) }
+    var starting by remember { mutableStateOf(false) }
+    val work by remember(context, id) {
+        androidx.work.WorkManager.getInstance(context).getWorkInfosByTagFlow("model:$id")
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val active = work.firstOrNull { !it.state.isFinished }
+    val failed = work.any { it.state == androidx.work.WorkInfo.State.FAILED }
+    LaunchedEffect(Unit) {
+        supported = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.aether.app.local.nativeOrNull != null
+        }
+    }
+    SettingsGroup {
+        item {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(stringResource(R.string.aether_live_local_title), style = MaterialTheme.typography.titleSmall)
+                        Text(stringResource(R.string.aether_live_local_desc), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = enabled, onCheckedChange = onEnabled,
+                        modifier = Modifier.semantics { contentDescription = context.getString(R.string.aether_live_local_title) })
+                }
+                if (enabled) {
+                    val reason = when {
+                        supported == null -> R.string.aether_live_local_checking
+                        supported != true -> R.string.aether_live_local_engine_required
+                        ready -> R.string.aether_live_local_ready
+                        else -> R.string.aether_live_local_weights_required
+                    }
+                    Text(stringResource(reason), style = MaterialTheme.typography.bodyMedium)
+                    if (active != null && !ready) {
+                        val total = active.progress.getLong("total", 0L)
+                        if (total > 0L) {
+                            val percent = (100L * active.progress.getLong("received", 0L) / total).toInt().coerceIn(0, 100)
+                            Text(stringResource(R.string.aether_live_offline_progress, percent))
+                        }
+                        TextButton(onClick = { manager.cancelDownload(id) }) {
+                            Text(stringResource(R.string.settings_action_cancel))
+                        }
+                    } else if (!ready && supported == true) {
+                        if (failed) Text(stringResource(R.string.aether_live_offline_failed), color = MaterialTheme.colorScheme.error)
+                        FilledTonalButton(onClick = { confirm = true }, enabled = !starting) {
+                            Text(stringResource(R.string.aether_live_local_download))
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (confirm) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { confirm = false },
+        title = { Text(stringResource(R.string.aether_live_local_download)) },
+        text = { Text(stringResource(R.string.aether_live_local_download_desc)) },
+        confirmButton = {
+            TextButton(onClick = {
+                confirm = false
+                starting = true
+                scope.launch {
+                    try {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            manager.confirmResources(model, downloading = true)
+                            manager.download(id)
+                        }
+                    } finally { starting = false }
+                }
+            }) { Text(stringResource(R.string.settings_action_continue)) }
+        },
+        dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.settings_action_cancel)) } },
+    )
 }
 
 /** The master switch as the hero of the page: it fills with the primary tone and rounds off further while Live mode is on. */
@@ -131,6 +253,9 @@ private fun LiveModelPanel(container: AppContainer, settings: AppSettings) {
     val scope = rememberCoroutineScope()
     var picking by rememberSaveable { mutableStateOf(false) }
     val selected = providers.firstOrNull { it.id == live.providerId }
+    val groq = providers.firstOrNull {
+        it.enabled && it.baseUrl.trimEnd('/') == "https://api.groq.com/openai/v1"
+    }
 
     SettingsAnchor(R.string.live_settings_model) {
         SettingsGroup {
@@ -158,6 +283,28 @@ private fun LiveModelPanel(container: AppContainer, settings: AppSettings) {
                         FilledTonalButton(onClick = { scope.launch { container.settings.updateLiveMode { it.copy(providerId = null, model = null) } } }) {
                             Text(stringResource(R.string.live_settings_model_chat))
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    SettingsGroup {
+        item {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(stringResource(R.string.aether_live_groq_presets), style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(if (groq == null) R.string.aether_live_groq_setup else R.string.aether_live_groq_plan),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (groq != null) {
+                    for ((modelId, label) in listOf(
+                        "openai/gpt-oss-20b" to "GPT-OSS 20B",
+                        "openai/gpt-oss-120b" to "GPT-OSS 120B",
+                    )) {
+                        val applied = live.providerId == groq.id && live.model == modelId
+                        FilledTonalButton(
+                            onClick = { scope.launch { container.settings.updateLiveMode { it.copy(providerId = groq.id, model = modelId) } } },
+                            enabled = !applied, modifier = Modifier.heightIn(min = 48.dp),
+                        ) { Text(label + if (applied) " ✓" else "") }
                     }
                 }
             }
@@ -287,11 +434,251 @@ private fun LiveVoicePanel(
                 title = stringResource(R.string.live_settings_open_voice),
                 subtitle = stringResource(
                     R.string.live_settings_engines,
-                    stringResource(if (settings.voiceEngine != AppSettings.VOICE_ENGINE_INBUILT) R.string.live_engine_groq else R.string.live_engine_system),
+                    stringResource(when {
+                        live.localConversation || live.offlineRecognition -> R.string.aether_speech_whisper_offline
+                        settings.voiceEngine != AppSettings.VOICE_ENGINE_INBUILT -> R.string.live_engine_groq
+                        else -> R.string.live_engine_system
+                    }),
                 ),
                 leading = { SettingsIconBadge(Icons.Rounded.Mic, SettingsTone.SECONDARY) },
                 trailing = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
             )
+        }
+    }
+}
+
+/** Downloading is explicit and does not change the selected chat or TTS provider. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun OfflineRecognitionPanel(enabled: Boolean, forced: Boolean = false, onSetEnabled: (Boolean) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var checking by remember { mutableStateOf(true) }
+    var supported by remember { mutableStateOf(false) }
+    var ready by remember { mutableStateOf(false) }
+    var done by remember { mutableStateOf(0L) }
+    var error by remember { mutableStateOf(false) }
+    var download by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var preview by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var previewText by remember { mutableStateOf("") }
+    var previewLanguage by rememberSaveable { mutableStateOf("") }
+    fun testMicrophone() {
+        if (preview != null || !supported || !ready) return
+        previewText = context.getString(R.string.aether_asr_test_recording)
+        val language = previewLanguage
+        val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            try {
+                val pcm = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    com.aether.app.data.audio.OfflineMic.capture(3_000, null, fixedDurationMs = 5_000) { _, _ -> }
+                }
+                try {
+                    val level = com.aether.app.data.audio.OfflineSpeechSignal.rms(pcm)
+                    if (level < .0008f) {
+                        previewText = context.getString(R.string.aether_asr_test_quiet)
+                    } else {
+                        previewText = context.getString(R.string.aether_asr_test_decoding)
+                        val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                            val runtime = com.aether.app.data.audio.OfflineSpeechRuntime()
+                            try { runtime.decode(com.aether.app.data.audio.OfflineSpeechModels.folder(context), pcm, language) }
+                            finally { runtime.release() }
+                        }
+                        previewText = text.ifBlank { context.getString(R.string.aether_asr_test_empty) }
+                    }
+                } finally { pcm.fill(0f) }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { previewText = context.getString(R.string.aether_live_offline_unavailable) }
+            catch (_: LinkageError) { previewText = context.getString(R.string.aether_live_offline_unavailable) }
+            finally { preview = null }
+        }
+        preview = job
+        job.start()
+    }
+    val requestMic = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) testMicrophone() else previewText = context.getString(R.string.live_error_permission)
+    }
+    LaunchedEffect(context) {
+        val (enginePresent, filesReady) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val engine = com.aether.app.data.audio.OfflineSpeechRuntime.available
+            engine to (engine && com.aether.app.data.audio.OfflineSpeechModels.ready(context))
+        }
+        ready = filesReady
+        supported = enginePresent
+        checking = false
+    }
+    SettingsGroup {
+        item {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.aether_live_offline_title), Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleSmall)
+                    Switch(checked = enabled || forced, enabled = !forced && (enabled || (supported && ready)),
+                        onCheckedChange = onSetEnabled,
+                        modifier = Modifier.semantics { contentDescription = context.getString(R.string.aether_live_offline_title) })
+                }
+                Text(stringResource(when {
+                    checking -> R.string.ui_checking
+                    !supported -> R.string.aether_speech_engine_required
+                    ready -> R.string.aether_live_offline_ready
+                    else -> R.string.aether_live_offline_download_desc
+                }), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (supported && !ready) {
+                    if (download != null) {
+                        val percent = (100L * done / com.aether.app.data.audio.OfflineSpeechModels.totalBytes).toInt()
+                        Text(stringResource(R.string.aether_live_offline_progress, percent))
+                        TextButton(onClick = { download?.cancel() }) { Text(stringResource(R.string.settings_action_cancel)) }
+                    } else FilledTonalButton(onClick = {
+                        error = false
+                        done = 0
+                        val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+                            try {
+                                com.aether.app.data.audio.OfflineSpeechModels.download(context) { bytes ->
+                                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) { done = bytes }
+                                }
+                                ready = true
+                            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                            catch (_: Exception) { error = true }
+                            finally { download = null }
+                        }
+                        download = job
+                        job.start()
+                    }) { Text(stringResource(R.string.aether_live_offline_download)) }
+                }
+                if (supported && ready) {
+                    if (preview == null) FlowRow(
+                        modifier = Modifier.selectableGroup(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        for ((code, title) in listOf(
+                            "" to R.string.aether_speech_language_auto,
+                            "ru" to R.string.aether_speech_language_ru,
+                            "en" to R.string.aether_speech_language_en,
+                        )) {
+                            FilterChip(
+                                selected = previewLanguage == code,
+                                onClick = { previewLanguage = code },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                label = { Text(stringResource(title)) },
+                            )
+                        }
+                    }
+                    TextButton(onClick = {
+                        if (preview != null) { preview?.cancel(); previewText = "" }
+                        else requestMic.launch(android.Manifest.permission.RECORD_AUDIO)
+                    }) {
+                        Text(stringResource(if (preview == null) R.string.aether_live_offline_test else R.string.settings_action_stop))
+                    }
+                    if (previewText.isNotBlank()) Text(previewText, style = MaterialTheme.typography.bodyMedium)
+                }
+                if (error) Text(stringResource(R.string.aether_live_offline_failed), color = MaterialTheme.colorScheme.error)
+            }
+        }
+    }
+}
+
+@Composable
+private fun OfflineSynthesisPanel(
+    container: AppContainer,
+    enabled: Boolean,
+    forced: Boolean = false,
+    voice: OfflineVoicePreset,
+    onSetEnabled: (Boolean) -> Unit,
+    onVoice: (OfflineVoicePreset) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val pack = com.aether.app.data.audio.OfflineTtsModels
+    var checking by remember { mutableStateOf(true) }
+    var supported by remember { mutableStateOf(false) }
+    var ready by remember { mutableStateOf(false) }
+    var done by remember { mutableStateOf(0L) }
+    var failed by remember { mutableStateOf(false) }
+    var download by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    LaunchedEffect(context) {
+        val (enginePresent, filesReady) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val engine = com.aether.app.data.audio.OfflineSpeechRuntime.available
+            engine to (engine && pack.ready(context))
+        }
+        ready = filesReady
+        supported = enginePresent
+        checking = false
+    }
+    SettingsGroup {
+        item {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.aether_local_tts_title), Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleSmall)
+                    Switch(checked = enabled || forced, enabled = !forced && (enabled || (supported && ready)),
+                        onCheckedChange = onSetEnabled,
+                        modifier = Modifier.semantics { contentDescription = context.getString(R.string.aether_local_tts_title) })
+                }
+                Text(stringResource(when {
+                    checking -> R.string.ui_checking
+                    !supported -> R.string.aether_speech_engine_required
+                    ready -> R.string.aether_local_tts_ready
+                    else -> R.string.aether_local_tts_download_desc
+                }), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (supported && !ready) {
+                    if (download != null) {
+                        val percent = (100L * done / pack.totalBytes).toInt()
+                        Text(stringResource(R.string.aether_live_offline_progress, percent))
+                        TextButton(onClick = { download?.cancel() }) { Text(stringResource(R.string.settings_action_cancel)) }
+                    } else {
+                        val opener = androidx.compose.ui.platform.LocalUriHandler.current
+                        TextButton(onClick = {
+                            runCatching { opener.openUri("https://huggingface.co/supertone-oss-archive/supertonic-3") }
+                        }) { Text(stringResource(R.string.aether_local_tts_model_terms)) }
+                        FilledTonalButton(onClick = {
+                            done = 0
+                            failed = false
+                            val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+                                try {
+                                    pack.download(context) { bytes ->
+                                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) { done = bytes }
+                                    }
+                                    ready = true
+                                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                                catch (_: Exception) { failed = true }
+                                finally { download = null }
+                            }
+                            download = job
+                            job.start()
+                        }) { Text(stringResource(R.string.aether_local_tts_download)) }
+                    }
+                }
+                if (supported && ready) {
+                    Text(stringResource(R.string.aether_local_tts_voice_title), style = MaterialTheme.typography.labelLarge)
+                    FlowRow(
+                        modifier = Modifier.selectableGroup(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        for ((preset, label) in listOf(
+                            OfflineVoicePreset.NATURAL to R.string.aether_local_tts_voice_natural,
+                            OfflineVoicePreset.WARM to R.string.aether_local_tts_voice_warm,
+                            OfflineVoicePreset.LOW to R.string.aether_local_tts_voice_low,
+                            OfflineVoicePreset.ORIGINAL to R.string.aether_local_tts_voice_original,
+                        )) {
+                            FilterChip(
+                                selected = voice == preset,
+                                onClick = { onVoice(preset) },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                label = { Text(stringResource(label)) },
+                            )
+                        }
+                    }
+                    val playback by container.tts.state.collectAsStateWithLifecycle()
+                    val playing = playback.phase != com.aether.app.data.audio.TtsPhase.IDLE
+                    TextButton(onClick = {
+                        if (playing) container.tts.stop()
+                        else container.tts.previewOffline(context.getString(R.string.aether_local_tts_sample), voice)
+                    }) { Text(stringResource(if (playing) R.string.settings_action_stop else R.string.aether_local_tts_test)) }
+                }
+                if (failed) Text(stringResource(R.string.aether_live_offline_failed), color = MaterialTheme.colorScheme.error)
+            }
         }
     }
 }

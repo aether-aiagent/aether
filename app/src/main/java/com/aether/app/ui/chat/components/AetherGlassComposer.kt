@@ -33,7 +33,8 @@ internal fun AetherGlassComposerShell(
     val tint = if (dark) Color(0xFF2F2F2F) else scheme.surfaceContainerHigh
     val outline = when {
         cancelling -> scheme.error
-        dark -> Color(0xFF3C3C3C)
+        dark && focused -> Color(0xFF777F83)
+        dark -> Color(0xFF444444)
         focused -> scheme.onSurface.copy(alpha = .12f)
         else -> scheme.onSurface.copy(alpha = .065f)
     }

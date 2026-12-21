@@ -150,7 +150,12 @@ internal fun ChatCodeHandoffSheet(projects: List<ProjectEntity>, initialProjectI
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         RadioButton(selected = checked, onClick = null, modifier = Modifier.size(18.dp),
                             colors = RadioButtonDefaults.colors(selectedColor = colors.blue, unselectedColor = colors.muted))
-                        Text(project.name, style = handoffType(15, 23), modifier = Modifier.weight(1f))
+                        Column(Modifier.weight(1f)) {
+                            Text(project.name, style = handoffType(15, 23))
+                            if (project.kind == com.aether.app.workspace.WorkspaceManager.KIND_SSH) {
+                                Text(stringResource(R.string.ssh_settings_title), style = handoffType(12, 17), color = colors.muted)
+                            }
+                        }
                         Icon(painterResource(R.drawable.ic_handoff_folder), null, Modifier.size(20.dp), tint = colors.muted)
                     }
                 }

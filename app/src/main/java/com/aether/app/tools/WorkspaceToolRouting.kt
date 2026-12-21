@@ -17,22 +17,32 @@ object WorkspaceToolRouting {
         val selected = ctx.workspace as? ChatWorkspaceFs ?: return tool.isAvailable(ctx) &&
             (!requiresCommandPath(tool.name) || ctx.workspace.shellRoot != null || ctx.workspace is com.aether.app.workspace.SshFs)
         if (tool.name in independentTools) return tool.isAvailable(ctx)
-        if (selected.hasReadOnly && tool.name !in fileTools) return false
-        return selected.bindings.any { binding ->
-            (tool.isReadOnly || binding.canEdit) && available(tool, ctx.copy(workspace = binding.fs, sandboxOff = false))
-        }
+        return targets(tool, selected, ctx).isNotEmpty()
     }
 
-    fun schema(tool: Tool, workspace: WorkspaceFs?): JsonObject {
+    private fun targets(tool: Tool, workspace: ChatWorkspaceFs, ctx: ToolContext): List<ChatWorkspaceBinding> =
+        if (workspace.hasReadOnly && tool.name !in fileTools) emptyList()
+        else workspace.bindings.filter { binding ->
+            (tool.isReadOnly || binding.canEdit) && available(tool, ctx.copy(workspace = binding.fs, sandboxOff = false))
+        }
+
+    fun schema(tool: Tool, workspace: WorkspaceFs?, context: ToolContext? = null): JsonObject {
         val selected = workspace as? ChatWorkspaceFs ?: return tool.parametersSchema
         if (tool.name in independentTools) return tool.parametersSchema
-        return JsonObject(tool.parametersSchema + ("properties" to JsonObject(
-            (tool.parametersSchema["properties"] as? JsonObject).orEmpty() + ("workspace_id" to buildJsonObject {
-                put("type", "string")
-                put("description", "Selected workspace id. Omit for the primary workspace. Paths are relative to this workspace.")
-                putJsonArray("enum") { selected.bindings.forEach { add(it.id) } }
-            }),
-        )))
+        // Restrict executable tools to bindings that really support them. In particular, a
+        // document-tree primary must not shadow an explicitly selected SSH workspace.
+        val eligible = if (requiresCommandPath(tool.name) && context != null) targets(tool, selected, context) else selected.bindings
+        val primaryEligible = eligible.any { it.id == selected.primaryId }
+        val properties = (tool.parametersSchema["properties"] as? JsonObject).orEmpty() + ("workspace_id" to buildJsonObject {
+            put("type", "string")
+            put("description", if (primaryEligible)
+                "Selected workspace id. Omit for the primary workspace. Paths are relative to this workspace."
+            else "Required: choose a workspace that supports this tool. The primary workspace cannot run this tool.")
+            putJsonArray("enum") { eligible.forEach { add(it.id) } }
+        })
+        val schema = tool.parametersSchema + ("properties" to JsonObject(properties))
+        val required = (tool.parametersSchema["required"] as? JsonArray).orEmpty()
+        return JsonObject(if (primaryEligible) schema else schema + ("required" to JsonArray(required + JsonPrimitive("workspace_id"))))
     }
 
     data class Route(val workspace: WorkspaceFs, val binding: ChatWorkspaceBinding? = null, val selected: ChatWorkspaceFs? = null) {
@@ -59,7 +69,11 @@ object WorkspaceToolRouting {
         )
         // File tools get grant-preserving nodes; executable tools need their actual SSH/local identity.
         val target = if (tool.name in fileTools) selected.fileAccess(binding) else binding.fs
-        if (!available(tool, context.copy(workspace = binding.fs, sandboxOff = false))) throw ToolFailure("${tool.name} is unavailable in ${binding.name}.")
+        if (!available(tool, context.copy(workspace = binding.fs, sandboxOff = false))) {
+            val alternate = if (id == null && requiresCommandPath(tool.name)) targets(tool, selected, context).map { it.id } else emptyList()
+            if (alternate.isNotEmpty()) throw ToolFailure("${tool.name} is unavailable in the primary workspace. Specify workspace_id: ${alternate.joinToString()}.")
+            throw ToolFailure("${tool.name} is unavailable in ${binding.name}.")
+        }
         return Route(target, binding, selected)
     }
 

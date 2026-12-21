@@ -43,6 +43,9 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -93,6 +96,7 @@ private val LiveColors = darkColorScheme(
 internal fun LiveModeOverlay(session: LiveModeSession, onClose: () -> Unit) {
     val ui by session.state.collectAsStateWithLifecycle()
     val listener = session.listener
+    var relayOpen by remember(session) { mutableStateOf(false) }
     // The microphone may not stay open in the background without a foreground service.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { session.pause() }
 
@@ -123,12 +127,23 @@ internal fun LiveModeOverlay(session: LiveModeSession, onClose: () -> Unit) {
                                 } else Spacer(Modifier.weight(1f))
                             }
                             LiveAccessLine(ui)
+                            if (ui.localConversation && ui.model.isNotBlank()) {
+                                TextButton(onClick = {
+                                    session.pause()
+                                    relayOpen = true
+                                }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                                    Text(stringResource(R.string.live_relay_open))
+                                }
+                            }
                             LiveControls(ui, session, onClose, compact)
                         }
                     }
                 }
             }
         }
+    }
+    if (relayOpen && ui.localConversation) {
+        LiveRelayPanel(session, ui.relaySuggestion ?: ui.exchanges.lastOrNull()?.user) { relayOpen = false }
     }
 }
 

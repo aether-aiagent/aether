@@ -50,7 +50,9 @@ internal fun VerificationCard(
     val failed = checks.count { it.status == CheckStatus.FAILED }
     val count = checks.count { it.status == CheckStatus.PASSED }
     val passed = checks.isNotEmpty() && count == checks.size
-    val stale = checks.any { it.status == CheckStatus.STALE }
+    val staleCount = checks.count { it.status == CheckStatus.STALE }
+    val unknown = checks.count { it.status == CheckStatus.UNKNOWN }
+    val stale = staleCount > 0
     val state = when {
         failed > 0 -> WorkState.Failed
         passed -> WorkState.Done
@@ -84,7 +86,7 @@ internal fun VerificationCard(
                 )
             },
             title = uiContext.getString(when {
-                checks.isEmpty() -> R.string.work_empty
+                checks.isEmpty() -> R.string.aether_verification_no_tests
                 failed > 0 -> R.string.work_failed
                 stale -> R.string.work_stale
                 passed -> R.string.work_verified
@@ -92,8 +94,7 @@ internal fun VerificationCard(
             }),
             subtitle = when {
                 checks.isEmpty() -> null
-                failed > 0 -> uiContext.getString(R.string.work_fail_count, failed, checks.size)
-                else -> uiContext.getString(R.string.work_summary, count, checks.size)
+                else -> uiContext.getString(R.string.aether_verification_breakdown, count, failed, staleCount, unknown)
             },
             trailing = { ExpandChevron(expanded, null) },
         )

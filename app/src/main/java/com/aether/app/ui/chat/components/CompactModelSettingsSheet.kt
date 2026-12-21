@@ -98,13 +98,7 @@ internal fun CompactModelSettingsSheet(
     } else emptyList()
     val showQuickModels = modelProvider != null && onSelectModel != null && quickModels.isNotEmpty()
     val hasAdvancedOptions = onCustomize != null || onAddLevel != null
-    val effort = when {
-        resolved?.customConfig != null -> compactCustomThinkingLabel(resolved.label)
-        resolved?.spec?.style == ThinkingSpecs.Style.AUTOMATIC -> stringResource(R.string.ui_auto)
-        resolved?.spec?.style == ThinkingSpecs.Style.NONE -> compactThinkingLabel(ThinkingLevel.OFF)
-        resolved?.spec?.style == ThinkingSpecs.Style.TOGGLE && current != ThinkingLevel.OFF -> stringResource(R.string.aether_thinking_on)
-        else -> compactThinkingLabel(current)
-    }
+    val effort = appliedThinkingLabel(resolved, level)
     CenteredModelDialog(onDismiss = onDismiss, color = sheet) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 15.dp, top = 22.dp, end = 15.dp, bottom = 18.dp),
@@ -284,5 +278,18 @@ private fun rememberSettingsModelChoices(
                 saved.recent.filter { it.providerId == provider.id }.map { it.modelId })
                 .mapNotNull(available::get)
         }
+    }
+}
+
+/** The composer and settings always describe the actual provider capability, not an invented dial. */
+@Composable
+internal fun appliedThinkingLabel(resolved: ThinkingSpecs.ResolvedThinking?, level: ThinkingLevel): String {
+    val current = resolved?.level ?: level
+    return when {
+        resolved?.customConfig != null -> compactCustomThinkingLabel(resolved.label)
+        resolved?.spec?.style == ThinkingSpecs.Style.AUTOMATIC -> stringResource(R.string.ui_auto)
+        resolved?.spec?.style == ThinkingSpecs.Style.NONE -> compactThinkingLabel(ThinkingLevel.OFF)
+        resolved?.spec?.style == ThinkingSpecs.Style.TOGGLE && current != ThinkingLevel.OFF -> stringResource(R.string.aether_thinking_on)
+        else -> compactThinkingLabel(current)
     }
 }

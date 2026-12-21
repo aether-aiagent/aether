@@ -35,6 +35,7 @@ import kotlinx.coroutines.launch
 /** Pushes the agent's live status for the notification to display. */
 object RuntimeNotifier {
     const val IDLE_STATUS = "Running in background"
+    internal val resultVisibility = RunResultVisibility()
     private val _status = MutableStateFlow(IDLE_STATUS)
     val status: StateFlow<String> = _status
 
@@ -124,20 +125,10 @@ data class PendingPrompt(
     enum class Kind { APPROVAL, QUESTION, ENVIRONMENT }
 }
 
-/** A completed-run notification. */
-data class RunResultNotification(
-    val sessionId: String,
-    val title: String,
-    val ok: Boolean,
-    val summary: String,
-    val notificationTitle: String? = null,
-    val subagentCallId: String? = null,
-)
-
 /** Posts completed-run notifications even when [AgentService] has already stopped. */
 object RunResultNotifications {
     fun post(context: Context, result: RunResultNotification) {
-        if (!AppNotifications.enabled(context)) return
+        if (!AppNotifications.enabled(context) || !RuntimeNotifier.resultVisibility.shouldPost(result)) return
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         createChannels(context, manager)
         AppNotifications.post(context, notificationId(result.subagentCallId?.let { "${result.sessionId}:$it" } ?: result.sessionId), build(context, result))

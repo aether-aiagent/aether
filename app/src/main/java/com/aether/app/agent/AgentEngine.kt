@@ -2852,7 +2852,7 @@ ${if (appSettings.subagentsEnabled) "- For broad exploration whose raw output wo
         tools: List<com.aether.app.llm.ToolSchema>,
         chatOnly: Boolean = false,
     ): String = withContext(Dispatchers.IO) {
-        if (chatOnly) return@withContext "\n## Live Aether environment\nSection: Chat. This request has conversation-only capabilities; device connections do not provide filesystem, shell, root or Shizuku access in Chat.\n" +
+        if (chatOnly) return@withContext "\n## Live Aether environment\nSection: Chat. This request has conversation-only capabilities; device connections do not provide filesystem, shell, root or Shizuku access in Chat. For an explicit request to work over SSH, offer Continue in Code if offer_code_handoff is attached, and ask the user to choose the saved SSH workspace in Code. If none exists, point to Settings → SSH server. Do not request credentials or suggest sshpass.\n" +
             AetherEnvironmentPrompt.toolIndex(tools)
         val selected = workspace as? ChatWorkspaceFs
         val bindings = selected?.bindings ?: listOf(com.aether.app.workspace.ChatWorkspaceBinding("", "Current workspace", true, workspace))
@@ -2875,7 +2875,7 @@ ${if (appSettings.subagentsEnabled) "- For broad exploration whose raw output wo
                 append("; location: ").append(AetherEnvironmentPrompt.value(fs.displayPath)).append('\n')
                 when {
                     fs is com.aether.app.workspace.SshFs -> {
-                        append("SSH workspace: commands, Git, packages and builds run on that host. Local Android root/Shizuku/Linux paths do not apply. Inspect host tools through the workspace's tools; no local fallback is implied.\n")
+                        append("SSH workspace: when command, Git, package or build tools are attached, they run on that host. Local Android root/Shizuku/Linux paths do not apply. No local fallback is implied.\n")
                         if (fs.root == "/") append("The user selected the entire remote filesystem (/). Use file-tool paths relative to / (e.g. root/project, etc/nginx); shell cwd may be an absolute remote path. Respect remote OS permissions and tool approvals. Work on requested paths only; use background jobs for long commands.\n")
                     }
                     fs.shellRoot == null -> append("Document-tree workspace: file tools operate through Android's folder grant. No shell cwd exists; shell, background commands and Git cannot execute in this tree.\n")
@@ -2912,6 +2912,8 @@ ${if (appSettings.subagentsEnabled) "- For broad exploration whose raw output wo
                 if (!linuxEnv.storageAccessGranted) append("Storage access is optional and the user has not granted it. Shared storage (/sdcard, /storage/emulated/0: Download, Documents, DCIM and other device folders) is blocked for file tools and for commands that run as the app user; the app asks the user when a call is blocked. The app workspace and folders the user picked keep working. Do not probe shared storage or route around a block.\n")
                 append("Use the active command's PREFIX, JAVA_HOME and AETHER_SCRATCH; Aether sets PATH and library loading for the execution tier. Never borrow another app/package's prefix or invoke linker/su/sudo workarounds. Use pkg_search/pkg_install instead of apt/pkg directly. Use rg for code search and jq for structured output when available. For SSH prefer keys or a connected SSH workspace. Never request passwords in chat, pass passwords in command arguments or disable host key verification.\n")
             }
+            append(AetherEnvironmentPrompt.shellRoute(tools, bindings.any { it.fs is com.aether.app.workspace.SshFs },
+                planMode = mode == AgentMode.PLAN, readOnlySelection = selected?.hasReadOnly == true))
             append(AetherEnvironmentPrompt.toolIndex(tools))
         }
     }

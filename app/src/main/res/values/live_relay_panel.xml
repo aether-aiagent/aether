@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_relay_title">Models and delegates</string>
+    <string name="live_relay_open">Ask another model</string>
+    <string name="live_relay_search">Find a model or provider</string>
+    <string name="live_relay_no_models">No configured delegate models found.</string>
+    <string name="live_relay_network_notice">Only the task shown here is sent to the chosen provider. No call transcript, files, or tools.</string>
+    <string name="live_relay_effort">Thinking effort</string>
+    <string name="live_relay_brief">Text to send</string>
+    <string name="live_relay_send">Send this task</string>
+    <string name="live_relay_working">Working</string>
+    <string name="live_relay_send_failed">The delegate could not answer. Check the selected model and its provider.</string>
+    <string name="live_relay_done">Answer ready</string>
+    <string name="live_relay_stopped">Stopped</string>
+    <string name="live_relay_read">Read aloud</string>
+    <string name="live_relay_auth_required">Add an API key for this provider in Settings.</string>
+    <string name="live_relay_effort_invalid">This model no longer supports that effort. Pick another level.</string>
+    <string name="live_relay_stop">Stop delegate</string>
+    <string name="live_relay_open_setup">Call settings</string>
+</resources>

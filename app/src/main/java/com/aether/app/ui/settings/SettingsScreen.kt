@@ -617,6 +617,10 @@ private fun SettingsScreenContent(
                         SettingsPage.MCP -> McpSection(container, onOpenPlugins = { openPage(SettingsPage.PLUGINS) },
                             onOpenConfiguration = { openPage(SettingsPage.CONFIGURATION) })
                         SettingsPage.TELEGRAM -> TelegramSection(container)
+                        SettingsPage.SSH_SERVER -> SshServerSettings(
+                            container, projects,
+                            onPermissions = { openPage(SettingsPage.AGENT, R.string.settings_anchor_default_permission) },
+                        )
                         SettingsPage.WORKSPACE -> {
                             RememberedPermissionsSection(container)
                             WorkspaceSection(

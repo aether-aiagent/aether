@@ -1,0 +1,7 @@
+<resources>
+    <string name="aether_speech_engine_required">The offline voice engine is unavailable in this build or on this device.</string>
+    <string name="aether_speech_whisper_offline">Whisper offline</string>
+    <string name="aether_speech_language_auto">Auto</string>
+    <string name="aether_speech_language_ru">Russian</string>
+    <string name="aether_speech_language_en">English</string>
+</resources>

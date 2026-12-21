@@ -135,6 +135,8 @@ class ChatWorkspaceFs(val primaryId: String, val bindings: List<ChatWorkspaceBin
         override fun writeBytes(data: ByteArray) { edit(); node.writeBytes(data) }
         override fun mkdirs() { edit(); node.mkdirs() }
         override fun delete(): Boolean { edit(); return node.delete() }
+        override fun checkRewindTarget() { read(); node.checkRewindTarget() }
+        override fun deleteForRewind(): Boolean { edit(); return node.deleteForRewind() }
         override fun renameTo(newName: String): Boolean { edit(); require('/' !in newName && newName !in listOf(".", "..")); return node.renameTo(newName) }
         override fun createFile(name: String): FsNode { edit(); require('/' !in name && name !in listOf(".", "..")); return BoundNode(binding, node.createFile(name), qualified) }
         override fun createDir(name: String): FsNode { edit(); require('/' !in name && name !in listOf(".", "..")); return BoundNode(binding, node.createDir(name), qualified) }

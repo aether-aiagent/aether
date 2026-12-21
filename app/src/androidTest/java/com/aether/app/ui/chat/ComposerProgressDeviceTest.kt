@@ -13,6 +13,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.luminance
+import com.aether.app.ui.chat.components.ConversationPalette
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.layout.onSizeChanged
@@ -255,7 +257,7 @@ class ComposerProgressDeviceTest {
         }
     }
 
-    @Test fun mobileComposerExpandsOnFocusAndReturnsWithoutLosingTheDraft() {
+    @Test fun mobileComposerKeepsGeometryOnFocusAndRetainsTheDraft() {
         val value = mutableStateOf(TextFieldValue())
         val height = java.util.concurrent.atomic.AtomicInteger()
         val focus = java.util.concurrent.atomic.AtomicReference<androidx.compose.ui.focus.FocusManager>()
@@ -289,11 +291,12 @@ class ComposerProgressDeviceTest {
                     try { assertTrue(instrumentation.uiAutomation.injectInputEvent(event, true)) }
                     finally { event.recycle() }
                 }
-                val density = context.resources.displayMetrics.density
-                await { height.get() >= restHeight + 6 * density && bounds(awaitInput()).width() >= restWidth + 8 * density }
-                SystemClock.sleep(400)
-                assertTrue("Focus growth stays subtle", height.get() <= restHeight + 16 * density)
-                setText("Make this easier to read.")
+                await { awaitInput().isFocused }
+                val shortDraft = "Hey"
+                setText(shortDraft)
+                await { value.value.text == shortDraft }
+                assertEquals("Opening IME and typing one line must not grow the composer", restHeight, height.get())
+                assertEquals("Do not reflow text when focus changes", restWidth, bounds(awaitInput()).width())
                 screenshot("composer-focused-${mode.name.lowercase()}")
                 val draft = value.value
                 instrumentation.runOnMainSync { focus.get().clearFocus() }
@@ -313,7 +316,8 @@ class ComposerProgressDeviceTest {
                     CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale),
                         LocalDesktopLayout provides false, LocalDesktopInput provides false) {
                         AetherTheme {
-                            cursorColor.set(MaterialTheme.colorScheme.primary.toArgb())
+                            cursorColor.set((if (MaterialTheme.colorScheme.onSurface.luminance() > .45f)
+                                ConversationPalette.Accent else ConversationPalette.User).toArgb())
                             Surface(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
                                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Bottom) {
                                     MessageComposer(false, value.value, null, { value.value = it }, {}, {}, {}, {}, {})
@@ -334,6 +338,9 @@ class ComposerProgressDeviceTest {
                 assertEquals(empty.width(), typed.width())
                 // The keyboard may move the entire viewport while its insets settle.
                 assertRenderedCursorCentered(typed, cursorColor.get())
+                val wrapped = "aether ".repeat(30)
+                setText(wrapped)
+                await { value.value.text == wrapped && bounds(awaitInput()).height() > empty.height() }
                 setText("First line\nSecond line\nThird line")
                 await { value.value.text.contains("Third line") }
                 assertTrue(bounds(awaitInput()).height() > empty.height())

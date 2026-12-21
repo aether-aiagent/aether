@@ -1,5 +1,6 @@
 package com.aether.app.ui.chat.components
 
+import android.widget.Toast
 import com.aether.app.ui.theme.*
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -20,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -72,9 +74,12 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -149,6 +154,7 @@ internal fun MainHeader(
     onNewDot: (() -> Unit)? = null,
     onModelShelf: (() -> Unit)? = null,
     showDotIdentity: Boolean = true,
+    onConfigureLive: (() -> Unit)? = null,
 ) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     var menu by remember { mutableStateOf(false) }
@@ -175,7 +181,11 @@ internal fun MainHeader(
     }
 
     val darkMobile = scheme.surface.luminance() < .45f
-    val headerLiveAction = onLive?.takeIf { compactMobileChrome && (conversation.isChat || conversation.isDot) }
+    // Keep setup discoverable without implicitly enabling Live Mode or requesting a microphone.
+    val liveAction = onLive ?: onConfigureLive
+    val liveLabel = if (onLive != null) uiContext.getString(R.string.live_start) else
+        uiContext.getString(R.string.ui_configure) + ": " + uiContext.getString(R.string.live_title)
+    val headerLiveAction = liveAction?.takeIf { compactMobileChrome && (conversation.isChat || conversation.isDot) }
     val showMobileMark = compactMobileChrome && conversation.isDot && showDotIdentity
     val edgeFill = if (darkMobile) Color(0xFF2F2F2F) else scheme.surfaceContainerHigh
     val edgeRim = if (darkMobile) Color(0xFF515151) else scheme.outlineVariant
@@ -190,7 +200,9 @@ internal fun MainHeader(
                 else Modifier.conversationHeaderBacking().statusBarsPadding()),
     ) {
         Column(Modifier.fillMaxWidth()) {
-            Column {
+            BoxWithConstraints {
+                val extraActionWidth = if (headerLiveAction != null) 96.dp else 48.dp
+                val canBalanceMobileMark = showMobileMark && maxWidth >= (48.dp + extraActionWidth) * 2 + 72.dp
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
@@ -212,8 +224,10 @@ internal fun MainHeader(
                                 uiContext.getString(R.string.ui_open_navigation), Modifier.size(18.dp))
                         }
                     }
-                    // Balance the extra voice action only while the empty-state mark is visible.
-                    if (headerLiveAction != null && showMobileMark) Spacer(Modifier.width(48.dp))
+                    // Center the empty-state mark when there is room; leave the actions full-size on narrow phones.
+                    if (canBalanceMobileMark) {
+                        Spacer(Modifier.width(extraActionWidth))
+                    }
                     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                         if (showMobileMark) {
                             Column(
@@ -269,34 +283,34 @@ internal fun MainHeader(
                         Spacer(Modifier.width(2.dp))
                     }
                     Box(if (showMobileMark) Modifier.align(Alignment.Top) else Modifier) {
-                        if (headerLiveAction != null) {
-                            val liveLabel = uiContext.getString(R.string.live_start)
+                        if (compactMobileChrome) {
                             Row(
                                 Modifier.clip(CircleShape).background(edgeFill).border(1.dp, edgeRim, CircleShape),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                androidx.compose.material3.IconButton(
-                                    onClick = headerLiveAction,
-                                    modifier = Modifier.size(48.dp).semantics { contentDescription = liveLabel },
-                                ) { LiveGlyph(edgeInk, size = 23.dp) }
+                                if (headerLiveAction != null) {
+                                    androidx.compose.material3.IconButton(
+                                        onClick = headerLiveAction,
+                                        modifier = Modifier.size(48.dp).semantics { contentDescription = liveLabel },
+                                    ) { LiveGlyph(edgeInk, size = 23.dp) }
+                                }
+                                ReportBugButton(tint = edgeInk)
                                 androidx.compose.material3.IconButton(onClick = { menu = true }, modifier = Modifier.size(48.dp)) {
                                     Icon(painterResource(R.drawable.ic_chat_ellipsis_vertical),
                                         uiContext.getString(R.string.ui_more_options), Modifier.size(20.dp), tint = edgeInk)
                                 }
                             }
-                        } else if (compactMobileChrome) {
-                            androidx.compose.material3.IconButton(onClick = { menu = true }, modifier = edgeShell) {
-                                Icon(painterResource(R.drawable.ic_chat_ellipsis_vertical),
-                                    uiContext.getString(R.string.ui_more_options), Modifier.size(20.dp), tint = edgeInk)
-                            }
                         } else {
-                            ExpressiveIconButton(
-                                glassChrome = conversation.isChat,
-                                glassDecoration = conversation.isChat,
-                                onClick = { menu = true },
-                            ) {
-                                Icon(painterResource(R.drawable.ic_chat_ellipsis_vertical),
-                                    uiContext.getString(R.string.ui_more_options), Modifier.size(18.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                ReportBugButton()
+                                ExpressiveIconButton(
+                                    glassChrome = conversation.isChat,
+                                    glassDecoration = conversation.isChat,
+                                    onClick = { menu = true },
+                                ) {
+                                    Icon(painterResource(R.drawable.ic_chat_ellipsis_vertical),
+                                        uiContext.getString(R.string.ui_more_options), Modifier.size(18.dp))
+                                }
                             }
                         }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -306,10 +320,10 @@ internal fun MainHeader(
                                     leadingIcon = { Icon(painterResource(R.drawable.ic_brain), null, Modifier.size(18.dp)) },
                                     onClick = { menu = false; (onModelShelf ?: onPickModel).invoke() },
                                 )
-                                if (onLive != null && headerLiveAction == null) DropdownMenuItem(
-                                    text = { Text(uiContext.getString(R.string.live_start)) },
+                                if (liveAction != null && headerLiveAction == null) DropdownMenuItem(
+                                    text = { Text(liveLabel) },
                                     leadingIcon = { LiveGlyph(scheme.onSurfaceVariant, size = 18.dp) },
-                                    onClick = { menu = false; onLive() },
+                                    onClick = { menu = false; liveAction() },
                                 )
                                 if (onNewDot != null) DropdownMenuItem(
                                     text = { Text(uiContext.getString(R.string.settings_telegram_new_chat)) },
@@ -463,6 +477,25 @@ internal fun MainHeader(
 }
 
 @Composable
+private fun ReportBugButton(tint: Color = MaterialTheme.colorScheme.onSurface) {
+    val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    androidx.compose.material3.IconButton(
+        modifier = Modifier.size(48.dp),
+        onClick = {
+            try {
+                uriHandler.openUri("https://github.com/aether-aiagent/aether/issues")
+            } catch (_: IllegalArgumentException) {
+                Toast.makeText(context, R.string.aether_report_bug_no_browser, Toast.LENGTH_SHORT).show()
+            }
+        },
+    ) {
+        Icon(painterResource(R.drawable.ic_chat_report_bug), stringResource(R.string.aether_report_bug),
+            modifier = Modifier.size(21.dp), tint = tint)
+    }
+}
+
+@Composable
 private fun DesktopConversationHeader(
     title: String, busy: Boolean, model: String, thinking: ThinkingLevel, levels: List<ThinkingLevel>,
     mode: AgentMode, permission: PermissionMode,
@@ -498,62 +531,68 @@ private fun DesktopConversationHeader(
     Column(if (glass) Modifier else Modifier.conversationHeaderBacking()) {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            ExpressiveIconButton(glassChrome = true, onClick = onOpenDrawer, modifier = Modifier.size(36.dp)) {
-                Icon(painterResource(R.drawable.ic_chat_menu), uiContext.getString(R.string.ui_open_navigation), Modifier.size(18.dp))
-            }
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                ConversationModeLabel(conversation, workspaceName)
-            }
-            if (busy) androidx.compose.material3.CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 1.5.dp)
-            HeaderModelPicker(model, onModel, Modifier.widthIn(max = 180.dp), compact = chatOnly)
-            if (thinkingResolved?.customConfig != null || levels.isNotEmpty() || thinkingResolved?.spec?.style == com.aether.app.agent.ThinkingSpecs.Style.AUTOMATIC)
-                HeaderThinkingControl(thinking, levels, thinkingMenu, { thinkingMenu = it }, onThinking, onModel, thinkingResolved, busy, onCustomizeThinking, onSetCustomThinking, onAddThinkingLevel)
-            if (!chatOnly) TextButton(onClick = { onMode(if (mode == AgentMode.PLAN) AgentMode.ACT else AgentMode.PLAN) }) {
-                Text(if (mode == AgentMode.PLAN) uiContext.getString(R.string.settings_telegram_plan) else uiContext.getString(R.string.settings_telegram_act), style = MaterialTheme.typography.labelMedium)
-            }
-            if (!chatOnly) ExpressiveIconButton(glassChrome = true, onClick = onGitHub, enabled = canGitHub, modifier = Modifier.size(36.dp)) {
-                Icon(painterResource(R.drawable.ic_github), uiContext.getString(R.string.ui_open_github), Modifier.size(18.dp))
-            }
-            if (!chatOnly && workspaceTools != null) {
-                androidx.compose.material3.VerticalDivider(Modifier.size(width = 1.dp, height = 24.dp).padding(horizontal = 4.dp),
-                    color = scheme.outlineVariant.copy(alpha = .6f))
-                workspaceTools()
-            }
-            if (!chatOnly && showPreviewShortcut) ExpressiveIconButton(glassChrome = true, onClick = onPreview, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.Outlined.Language, uiContext.getString(R.string.ui_open_web_browser), Modifier.size(18.dp))
-            }
-            if (chatOnly) {
-                Spacer(Modifier.width(6.dp))
-                SearchDepthControl(searchDepth, onSetSearchDepth)
-            }
-            Box {
-                ExpressiveIconButton(glassChrome = true, onClick = { menu = true }, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Filled.MoreVert, uiContext.getString(R.string.ui_conversation_actions), Modifier.size(18.dp))
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                ExpressiveIconButton(glassChrome = true, onClick = onOpenDrawer, modifier = Modifier.size(36.dp)) {
+                    Icon(painterResource(R.drawable.ic_chat_menu), uiContext.getString(R.string.ui_open_navigation), Modifier.size(18.dp))
                 }
-                DropdownMenu(menu, { menu = false }) {
-                    if (!chatOnly) WorkspaceMenuEntries { menu = false }
-                    if (chatOnly) ChatOrganizationMenuItems(chatPinned, chatArchived, onToggleChatPin, onToggleChatArchive) { menu = false }
-                    if (chatOnly && onShareSession != null) ShareSessionMenuItem { menu = false; onShareSession() }
-                    DropdownMenuItem(
-                        text = { Text(uiContext.getString(R.string.ui_find_in_chat)) },
-                        enabled = onFind != null,
-                        onClick = { menu = false; onFind?.invoke() },
-                    )
-                    DropdownMenuItem(text = { Text(uiContext.getString(R.string.ui_context_limits)) }, onClick = { menu = false; onContext() })
-                    if (chatOnly) DropdownMenuItem(
-                        text = { Text(uiContext.getString(R.string.chat_settings_title)) },
-                        onClick = { menu = false; onOpenChatSettings?.invoke() },
-                    )
-                    if (chatOnly) DropdownMenuItem(
-                        text = { Text(uiContext.getString(R.string.chat_sources_library)) },
-                        onClick = { menu = false; onOpenSources?.invoke() },
-                    )
-                    if (!chatOnly) DropdownMenuItem(text = { Text(uiContext.getString(R.string.ui_web_preview)) }, onClick = { menu = false; onPreview() })
-                    if (!chatOnly) DropdownMenuItem(text = { Text("GitHub") }, enabled = canGitHub, onClick = { menu = false; onGitHub() })
-                    if (!chatOnly) DropdownMenuItem(text = { Text(uiContext.getString(R.string.ui_undo_file_changes_165)) }, enabled = canUndo, onClick = { menu = false; onUndo() })
+                Column(Modifier.weight(1f)) {
+                    Text(title, style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    ConversationModeLabel(conversation, workspaceName)
+                }
+                if (busy) androidx.compose.material3.CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 1.5.dp)
+                HeaderModelPicker(model, onModel, Modifier.widthIn(max = 180.dp), compact = chatOnly)
+                if (thinkingResolved?.customConfig != null || levels.isNotEmpty() || thinkingResolved?.spec?.style == com.aether.app.agent.ThinkingSpecs.Style.AUTOMATIC)
+                    HeaderThinkingControl(thinking, levels, thinkingMenu, { thinkingMenu = it }, onThinking, onModel, thinkingResolved, busy, onCustomizeThinking, onSetCustomThinking, onAddThinkingLevel)
+                if (!chatOnly) TextButton(onClick = { onMode(if (mode == AgentMode.PLAN) AgentMode.ACT else AgentMode.PLAN) }) {
+                    Text(if (mode == AgentMode.PLAN) uiContext.getString(R.string.settings_telegram_plan) else uiContext.getString(R.string.settings_telegram_act), style = MaterialTheme.typography.labelMedium)
+                }
+                if (!chatOnly) ExpressiveIconButton(glassChrome = true, onClick = onGitHub, enabled = canGitHub, modifier = Modifier.size(36.dp)) {
+                    Icon(painterResource(R.drawable.ic_github), uiContext.getString(R.string.ui_open_github), Modifier.size(18.dp))
+                }
+                if (!chatOnly && workspaceTools != null) {
+                    androidx.compose.material3.VerticalDivider(Modifier.size(width = 1.dp, height = 24.dp).padding(horizontal = 4.dp),
+                        color = scheme.outlineVariant.copy(alpha = .6f))
+                    workspaceTools()
+                }
+                if (!chatOnly && showPreviewShortcut) ExpressiveIconButton(glassChrome = true, onClick = onPreview, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Outlined.Language, uiContext.getString(R.string.ui_open_web_browser), Modifier.size(18.dp))
+                }
+                if (chatOnly) {
+                    Spacer(Modifier.width(6.dp))
+                    SearchDepthControl(searchDepth, onSetSearchDepth)
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ReportBugButton()
+                Box {
+                    ExpressiveIconButton(glassChrome = true, onClick = { menu = true }, modifier = Modifier.size(36.dp)) {
+                        Icon(Icons.Filled.MoreVert, uiContext.getString(R.string.ui_conversation_actions), Modifier.size(18.dp))
+                    }
+                    DropdownMenu(menu, { menu = false }) {
+                        if (!chatOnly) WorkspaceMenuEntries { menu = false }
+                        if (chatOnly) ChatOrganizationMenuItems(chatPinned, chatArchived, onToggleChatPin, onToggleChatArchive) { menu = false }
+                        if (chatOnly && onShareSession != null) ShareSessionMenuItem { menu = false; onShareSession() }
+                        DropdownMenuItem(
+                            text = { Text(uiContext.getString(R.string.ui_find_in_chat)) },
+                            enabled = onFind != null,
+                            onClick = { menu = false; onFind?.invoke() },
+                        )
+                        DropdownMenuItem(text = { Text(uiContext.getString(R.string.ui_context_limits)) }, onClick = { menu = false; onContext() })
+                        if (chatOnly) DropdownMenuItem(
+                            text = { Text(uiContext.getString(R.string.chat_settings_title)) },
+                            onClick = { menu = false; onOpenChatSettings?.invoke() },
+                        )
+                        if (chatOnly) DropdownMenuItem(
+                            text = { Text(uiContext.getString(R.string.chat_sources_library)) },
+                            onClick = { menu = false; onOpenSources?.invoke() },
+                        )
+                        if (!chatOnly) DropdownMenuItem(text = { Text(uiContext.getString(R.string.ui_web_preview)) }, onClick = { menu = false; onPreview() })
+                        if (!chatOnly) DropdownMenuItem(text = { Text("GitHub") }, enabled = canGitHub, onClick = { menu = false; onGitHub() })
+                        if (!chatOnly) DropdownMenuItem(text = { Text(uiContext.getString(R.string.ui_undo_file_changes_165)) }, enabled = canUndo, onClick = { menu = false; onUndo() })
 
+                    }
                 }
             }
         }

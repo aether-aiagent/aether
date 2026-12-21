@@ -1,6 +1,9 @@
 package com.aether.app.ui.chat
 
 import android.content.Context
+import com.aether.app.data.audio.OfflineMic
+import com.aether.app.data.audio.OfflineSpeechModels
+import com.aether.app.data.audio.OfflineSpeechRuntime
 import android.content.Intent
 import android.media.MediaRecorder
 import android.os.Build
@@ -23,6 +26,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 
 enum class LiveHearing {
@@ -65,6 +70,10 @@ class LiveListener(
         private set
 
     private var groq = false
+    private var offline = false
+    private val offlineRuntime = OfflineSpeechRuntime()
+    private var offlineListen: Job? = null
+    private val offlineMicLock = Mutex()
     private var whisperModel = ""
     private var silenceMs = 1_200
     private var onUtterance: (String) -> Unit = {}
@@ -76,20 +85,37 @@ class LiveListener(
     private var recordFile: File? = null
     private var loop: Job? = null
     private var networkFailures = 0
+    private var recognizerEpoch = 0
+    private var lastSpeechEnd: Long? = null
+    private var endTurn: Job? = null
+    private val recognizedSegments = StringBuilder()
 
-    fun start(useGroq: Boolean, model: String, silence: Int, onUtterance: (String) -> Unit) {
-        groq = useGroq
+    fun start(useGroq: Boolean, model: String, silence: Int, onUtterance: (String) -> Unit, useOffline: Boolean = false) {
+        offline = useOffline
+        groq = useGroq && !offline
         whisperModel = model
         silenceMs = silence
         this.onUtterance = onUtterance
         resume()
     }
 
-    fun resume() {
+    fun resume(initialPhrase: String? = null) {
         close()
         error = null
         networkFailures = 0
-        if (groq) openRecorder() else openRecognizer()
+        if (initialPhrase != null && !LiveUtteranceFilter.isBackchannel(initialPhrase)) {
+            bufferRecognition(initialPhrase, SystemClock.elapsedRealtime(), generation)
+        }
+        when {
+            offline -> {
+                // Buffer time is owned by OfflineMic once recording starts.
+                endTurn?.cancel()
+                endTurn = null
+                openOfflineMic()
+            }
+            groq -> openRecorder()
+            else -> openRecognizer()
+        }
     }
 
     fun pause() = close()
@@ -98,12 +124,19 @@ class LiveListener(
         close()
         runCatching { recognizer?.destroy() }
         recognizer = null
+        scope.launch(Dispatchers.IO) { offlineRuntime.release() }
     }
 
     private fun close() {
         generation++
+        offlineListen?.cancel()
+        offlineListen = null
         loop?.cancel()
         loop = null
+        endTurn?.cancel()
+        endTurn = null
+        lastSpeechEnd = null
+        recognizedSegments.clear()
         runCatching { recognizer?.cancel() }
         stopRecorder(keepFile = false)
         hearing = LiveHearing.OFF
@@ -112,8 +145,61 @@ class LiveListener(
     }
 
     private fun deliver(text: String) {
+        val prefix = if (groq || offline) recognizedSegments.toString() else ""
+        val fullText = listOf(prefix, text).filter(String::isNotBlank).joinToString(" ")
         close()
-        onUtterance(text)
+        onUtterance(fullText)
+    }
+
+    private fun openOfflineMic() {
+        val session = generation
+        hearing = LiveHearing.WAITING
+        offlineListen = scope.launch {
+            try {
+                check(OfflineSpeechRuntime.available && OfflineSpeechModels.ready(context))
+                while (isActive && session == generation) {
+                    val idleTimeout = silenceMs.takeIf { recognizedSegments.isNotEmpty() }
+                    val pcm = withContext(Dispatchers.IO) {
+                        offlineMicLock.withLock {
+                            OfflineMic.capture(silenceMs, idleTimeout) { amplitude, speaking ->
+                                withContext(Dispatchers.Main.immediate) {
+                                    if (session == generation) {
+                                        level = amplitude
+                                        hearing = if (speaking) LiveHearing.HEARING else LiveHearing.WAITING
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (session != generation) { pcm.fill(0f); break }
+                    if (pcm.isEmpty()) {
+                        if (recognizedSegments.isNotEmpty()) { deliver(""); break }
+                        continue
+                    }
+                    hearing = LiveHearing.TRANSCRIBING
+                    val text = try {
+                        withContext(Dispatchers.Default) { offlineRuntime.decode(OfflineSpeechModels.folder(context), pcm) }
+                    } finally { pcm.fill(0f) }
+                    if (session != generation) break
+                    if (!LiveUtteranceFilter.isBackchannel(text)) {
+                        deliver(text)
+                        break
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (session == generation) {
+                    error = context.getString(R.string.aether_live_offline_unavailable)
+                    close()
+                }
+            } catch (_: LinkageError) {
+                if (session == generation) {
+                    error = context.getString(R.string.aether_live_offline_unavailable)
+                    close()
+                }
+            }
+        }
     }
 
     // ------------------------------------------------------------------
@@ -129,25 +215,38 @@ class LiveListener(
         val sr = recognizer ?: runCatching { com.aether.app.assistant.SpeechRecognizers.create(context) }.getOrNull()
             ?: run { error = context.getString(R.string.live_error_no_recognizer); return }
         recognizer = sr
+        val epoch = ++recognizerEpoch
+        var endOfSpeech: Long? = null
         sr.setRecognitionListener(object : RecognitionListener {
-            private fun current() = session == generation
+            private fun current() = session == generation && epoch == recognizerEpoch
             override fun onReadyForSpeech(params: Bundle?) { if (current()) hearing = LiveHearing.WAITING }
-            override fun onBeginningOfSpeech() { if (current()) hearing = LiveHearing.HEARING }
+            override fun onBeginningOfSpeech() {
+                if (!current()) return
+                hearing = LiveHearing.HEARING
+                endOfSpeech = null
+            }
             override fun onRmsChanged(rmsdB: Float) { if (current()) level = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f) }
             override fun onBufferReceived(buffer: ByteArray?) = Unit
-            override fun onEndOfSpeech() = Unit
+            override fun onEndOfSpeech() {
+                if (current()) endOfSpeech = SystemClock.elapsedRealtime()
+            }
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
             override fun onPartialResults(partialResults: Bundle?) {
                 if (!current()) return
                 partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                    ?.takeIf { it.isNotBlank() }?.let { partial = it }
+                    ?.takeUnless(LiveUtteranceFilter::isBackchannel)?.let {
+                        partial = it
+                        endTurn?.cancel()
+                        endTurn = null
+                    }
             }
             override fun onResults(results: Bundle?) {
                 if (!current()) return
                 networkFailures = 0
                 val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim()
                     ?: partial.trim()
-                if (text.isNotEmpty()) deliver(text) else restartRecognizer(session, 0)
+                bufferRecognition(text, endOfSpeech, session)
+                if (session == generation) restartRecognizer(session, 150)
             }
             override fun onError(code: Int) {
                 if (!current()) return
@@ -162,7 +261,10 @@ class LiveListener(
                         if (networkFailures >= 3) {
                             error = context.getString(R.string.live_error_recognizer_network)
                             close()
-                        } else restartRecognizer(session, 1_000)
+                        } else {
+                            scheduleEndTurn(session)
+                            restartRecognizer(session, 1_000)
+                        }
                     }
                     SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> {
                         runCatching { recognizer?.destroy() }
@@ -172,8 +274,9 @@ class LiveListener(
                     // No match, speech timeout and client errors just mean nobody spoke.
                     else -> {
                         val heard = partial.trim()
-                        if (heard.isNotEmpty() && code == SpeechRecognizer.ERROR_NO_MATCH) deliver(heard)
-                        else restartRecognizer(session, 150)
+                        if (code == SpeechRecognizer.ERROR_NO_MATCH) bufferRecognition(heard, endOfSpeech, session)
+                        else scheduleEndTurn(session)
+                        if (session == generation) restartRecognizer(session, 150)
                     }
                 }
             }
@@ -187,6 +290,38 @@ class LiveListener(
         }
         partial = ""
         runCatching { sr.startListening(intent) }.onFailure { restartRecognizer(session, 500) }
+    }
+
+    /** Some Android recognizers finalize early; keep their short segments until our own pause elapses. */
+    private fun bufferRecognition(text: String, endOfSpeech: Long?, session: Int) {
+        if (session != generation) return
+        if (!LiveUtteranceFilter.isBackchannel(text)) {
+            if (recognizedSegments.isNotEmpty()) recognizedSegments.append(' ')
+            val remaining = MAX_PENDING_CHARS - recognizedSegments.length
+            recognizedSegments.append(text.take(remaining.coerceAtLeast(0)))
+            lastSpeechEnd = endOfSpeech ?: SystemClock.elapsedRealtime()
+            if (recognizedSegments.length >= MAX_PENDING_CHARS) {
+                deliver(recognizedSegments.toString())
+                return
+            }
+        }
+        scheduleEndTurn(session)
+    }
+
+    private fun scheduleEndTurn(session: Int) {
+        val ended = lastSpeechEnd ?: return
+        if (recognizedSegments.isEmpty() || session != generation) return
+        endTurn?.cancel()
+        val waitMs = (silenceMs - (SystemClock.elapsedRealtime() - ended)).coerceAtLeast(0)
+        endTurn = scope.launch {
+            delay(waitMs)
+            if (generation == session && recognizedSegments.isNotEmpty()) {
+                val text = recognizedSegments.toString()
+                recognizedSegments.clear()
+                endTurn = null
+                deliver(text)
+            }
+        }
     }
 
     private fun restartRecognizer(session: Int, delayMs: Long) {
@@ -229,6 +364,8 @@ class LiveListener(
                     lastVoiceAt = now
                     if (voicedMs >= START_SPEECH_MS && !speaking) {
                         speaking = true
+                        endTurn?.cancel()
+                        endTurn = null
                         hearing = LiveHearing.HEARING
                     }
                 } else if (!speaking) {
@@ -259,7 +396,10 @@ class LiveListener(
         level = 0f
         if (!stopped || file == null || voicedMs < MIN_UTTERANCE_MS) {
             file?.delete()
-            if (session == generation) openRecorder()
+            if (session == generation) {
+                scheduleEndTurn(session)
+                openRecorder()
+            }
             return
         }
         val key = groqKey()
@@ -280,7 +420,11 @@ class LiveListener(
         if (session != generation) return
         val text = result.getOrNull()?.trim().orEmpty()
         result.exceptionOrNull()?.let { error = it.message ?: context.getString(R.string.live_error_transcription) }
-        if (text.isNotEmpty() && !isLikelyHallucination(text, voicedMs)) deliver(text) else openRecorder()
+        if (!LiveUtteranceFilter.isBackchannel(text) && !isLikelyHallucination(text, voicedMs)) deliver(text)
+        else {
+            scheduleEndTurn(session)
+            openRecorder()
+        }
     }
 
     private fun startRecorder(): Boolean {
@@ -321,6 +465,7 @@ class LiveListener(
     }
 
     companion object {
+        private const val MAX_PENDING_CHARS = 9_000
         private const val FRAME_MS = 50L
         private const val MIN_SPEECH_AMPLITUDE = 1_500f
         private const val START_SPEECH_MS = 150L

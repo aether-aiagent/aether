@@ -5,6 +5,7 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
+import android.media.PlaybackParams
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
@@ -13,6 +14,7 @@ import com.aether.app.R
 import com.aether.app.core.response.RichResponse
 import com.aether.app.data.AppSettings
 import com.aether.app.data.KeyStoreManager
+import com.aether.app.data.OfflineVoicePreset
 import com.aether.app.data.SettingsRepository
 import java.io.File
 import java.util.Locale
@@ -33,6 +35,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -90,7 +93,8 @@ class TtsController(
 
     /** Auto-speak fires once per message even across rotations and recompositions. */
     private val autoSpoken = LinkedHashSet<String>()
-    private val autoQueue = ArrayDeque<Pair<String, String>>()
+    private data class AutoClip(val id: String, val text: String, val offline: Boolean)
+    private val autoQueue = ArrayDeque<AutoClip>()
 
     fun toggle(messageId: String, text: String) {
         val current = _state.value
@@ -104,10 +108,10 @@ class TtsController(
      * while earlier audio is still playing, so they wait in order instead of
      * interrupting each other.
      */
-    fun enqueueAuto(messageId: String, text: String) {
+    fun enqueueAuto(messageId: String, text: String, offline: Boolean = false) {
         if (text.isBlank() || !autoSpoken.add(messageId)) return
         if (autoSpoken.size > 500) autoSpoken.remove(autoSpoken.first())
-        autoQueue.addLast(messageId to text)
+        autoQueue.addLast(AutoClip(messageId, text, offline))
         if (_state.value.phase == TtsPhase.IDLE) playNextAuto()
     }
 
@@ -116,8 +120,8 @@ class TtsController(
             val next = autoQueue.removeFirstOrNull() ?: return
             // Rich-only blocks can reduce to nothing to say; skip them so the
             // queue keeps moving.
-            if (!SpeechText.isSpeakable(SpeechText.forSpeech(RichResponse.plainText(next.second)))) continue
-            speak(next.first, next.second)
+            if (!SpeechText.isSpeakable(SpeechText.forSpeech(RichResponse.plainText(next.text)))) continue
+            speak(next.id, next.text, offline = next.offline)
             return
         }
     }
@@ -136,6 +140,12 @@ class TtsController(
     fun previewVoice(voiceId: String) {
         autoQueue.clear()
         speak(sampleId(voiceId), context.getString(R.string.settings_tts_test_sentence), voiceOverride = voiceId)
+    }
+
+    /** Local model sample: never falls back to the configured cloud voice. */
+    fun previewOffline(text: String, preset: OfflineVoicePreset? = null) {
+        autoQueue.clear()
+        speak(PREVIEW_ID, text, offline = true, offlineVoiceOverride = preset)
     }
 
     fun stop() {
@@ -237,7 +247,13 @@ class TtsController(
     }
 
     /** [voiceOverride] speaks in that voice instead of the saved one; blank means the engine default. */
-    private fun speak(messageId: String, text: String, voiceOverride: String? = null) {
+    private fun speak(
+        messageId: String,
+        text: String,
+        voiceOverride: String? = null,
+        offline: Boolean = false,
+        offlineVoiceOverride: OfflineVoicePreset? = null,
+    ) {
         val plain = SpeechText.forSpeech(RichResponse.plainText(text))
         if (!SpeechText.isSpeakable(plain)) return
         halt()
@@ -245,6 +261,10 @@ class TtsController(
         job = scope.launch {
             val saved = settings.settings.first()
             try {
+                if (offline) {
+                    speakOffline(messageId, plain, saved.ttsSpeed, offlineVoiceOverride ?: saved.liveMode.offlineVoice)
+                    return@launch
+                }
                 val provider = if (saved.ttsEngine == AppSettings.TTS_ENGINE_SYSTEM) null else voices.byId(saved.ttsEngine)
                 if (saved.ttsEngine != AppSettings.TTS_ENGINE_SYSTEM && provider == null) {
                     report(R.string.tts_error_unavailable)
@@ -258,6 +278,58 @@ class TtsController(
                 throw e
             } catch (e: Exception) {
                 reportError(e)
+            }
+        }
+    }
+
+    private suspend fun speakOffline(messageId: String, text: String, speed: Float, preset: OfflineVoicePreset) {
+        if (!OfflineSpeechRuntime.available || !OfflineTtsModels.ready(context)) {
+            report(R.string.aether_local_tts_missing)
+            return
+        }
+        // Keep ownership outside withContext so dispatch cancellation cannot leak resources.
+        var engine: OfflineCallVoice? = null
+        var scratch: File? = null
+        try {
+            val segments = OfflineVoiceText.segments(text)
+            if (segments.isEmpty()) { finish(); return }
+            withContext(Dispatchers.IO) {
+                scratch = java.nio.file.Files.createTempDirectory(context.cacheDir.toPath(), "offline-voice-").toFile()
+                engine = OfflineCallVoice(OfflineTtsModels.folder(context))
+            }
+            val voice = checkNotNull(engine)
+            val dir = checkNotNull(scratch)
+            val completed = coroutineScope {
+                fun render(index: Int) = async(Dispatchers.IO) {
+                    val (segment, language) = segments[index]
+                    File(dir, "clip-$index.wav").also { clip ->
+                        voice.writeWav(segment, language, speed, preset, clip)
+                    }
+                }
+
+                // Only the next phrase is rendered while this one plays. The
+                // voice keeps its own punctuation/intonation; a new sentence
+                // needn't wait for a CPU-sized silence between phrases.
+                var upcoming = render(0)
+                for (index in segments.indices) {
+                    val clip = upcoming.await()
+                    if (index < segments.lastIndex) upcoming = render(index + 1)
+                    _state.value = TtsState(messageId, TtsPhase.SPEAKING)
+                    val played = try { play(clip, pitch = preset.playbackPitch) } finally { clip.delete() }
+                    if (!played) {
+                        upcoming.cancel()
+                        return@coroutineScope false
+                    }
+                }
+                true
+            }
+            if (completed) finish() else report(R.string.tts_error_playback)
+        } catch (_: LinkageError) {
+            report(R.string.aether_local_tts_missing)
+        } finally {
+            // coroutineScope has joined the renderer before native state is released.
+            withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+                try { engine?.release() } finally { scratch?.deleteRecursively() }
             }
         }
     }
@@ -398,7 +470,7 @@ class TtsController(
         if (autoQueue.isNotEmpty()) scope.launch { playNextAuto() }
     }
 
-    private suspend fun play(file: File): Boolean = suspendCancellableCoroutine { continuation ->
+    private suspend fun play(file: File, pitch: Float = 1f): Boolean = suspendCancellableCoroutine { continuation ->
         val mp = MediaPlayer()
         player = mp
         try {
@@ -409,7 +481,16 @@ class TtsController(
                     .build(),
             )
             mp.setDataSource(file.absolutePath)
-            mp.setOnPreparedListener { it.start() }
+            mp.setOnPreparedListener { ready ->
+                if (pitch != 1f) {
+                    // Preserve the synthesizer’s timing and pitch contour. Older/device
+                    // media engines that reject the effect still play the original timbre.
+                    runCatching {
+                        ready.playbackParams = PlaybackParams().allowDefaults().setSpeed(1f).setPitch(pitch)
+                    }
+                }
+                ready.start()
+            }
             mp.setOnCompletionListener { done ->
                 if (player === done) player = null
                 runCatching { done.release() }

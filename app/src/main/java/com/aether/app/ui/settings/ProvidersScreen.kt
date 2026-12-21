@@ -115,6 +115,11 @@ fun ProvidersScreen(
                     Text(stringResource(R.string.settings_providers_disabled_note),
                         style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                 }
+                if (!selection.selecting && (query.isBlank() || "Google Antigravity".contains(query.trim(), ignoreCase = true))) {
+                    item {
+                        ExternalAntigravityProviderRow()
+                    }
+                }
                 items(visibleProviders, key = { it.id }) { provider ->
                     ProviderListCard(
                         provider = provider,
@@ -283,5 +288,23 @@ fun ProvidersScreen(
             },
             onManageProviders = { /* already here */ },
         )
+    }
+}
+
+
+@Composable
+internal fun ExternalAntigravityProviderRow() {
+    val context = LocalContext.current
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(18.dp),
+        modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Google Antigravity", style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.aether_antigravity_external_desc),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FilledTonalButton(onClick = { com.aether.app.ui.common.openAntigravityInBrowser(context) },
+                modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.aether_antigravity_browser))
+            }
+        }
     }
 }

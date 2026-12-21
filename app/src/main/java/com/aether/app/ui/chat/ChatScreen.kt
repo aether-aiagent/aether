@@ -577,7 +577,7 @@ private fun ChatScreenContent(
     var confirmingEdit by remember { mutableStateOf<Pair<ChatMessage, String>?>(null) }
     var showUndoDialog by remember { mutableStateOf(false) }
     // Chosen checkpoint awaiting confirmation with a per-file preview.
-    var confirmRewindTurn by remember { mutableStateOf<String?>(null) }
+    var confirmRewindTurn by remember(viewModel, state.sessionId) { mutableStateOf<String?>(null) }
     var showChatSettings by rememberSaveable(viewModel) { mutableStateOf(false) }
     var showChatAgents by rememberSaveable(viewModel) { mutableStateOf(false) }
     var showFeatureHub by rememberSaveable(viewModel) { mutableStateOf(false) }
@@ -608,7 +608,7 @@ private fun ChatScreenContent(
                 uiContext.getString(if (wasSaved) R.string.chat_answer_unsaved else R.string.chat_answer_saved),
                 actionLabel = uiContext.getString(R.string.ui_undo), duration = SnackbarDuration.Short,
             )
-            if (result == SnackbarResult.ActionPerformed) {
+            if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) {
                 if (wasSaved) sessions.saveAnswer(sessionId, message) else sessions.unsaveAnswer(messageId)
             }
         }
@@ -1502,22 +1502,20 @@ private fun ChatScreenContent(
         if (showJumpToLatest) unreadWhileAway = true
     }
 
-    // After a run that changed files finishes, offer a one-tap undo.
-    var prevBusy by remember { mutableStateOf(false) }
-    LaunchedEffect(state.busy) {
-        val wasBusy = prevBusy
-        prevBusy = state.busy
-        if (wasBusy && !state.busy && state.turnsWithCheckpoints.isNotEmpty()) {
-            val latestTurn = state.messages.lastOrNull {
-                it.role == Role.ASSISTANT && it.turnId in state.turnsWithCheckpoints
-            }?.turnId
-            if (latestTurn != null) {
-                val res = snackbar.showSnackbar(
-                    uiContext.getString(R.string.ui_files_changed), actionLabel = uiContext.getString(R.string.ui_undo), duration = SnackbarDuration.Short,
-                )
-                if (res == SnackbarResult.ActionPerformed) confirmRewindTurn = latestTurn
-            }
-        }
+    // Use only the exact completed turn after checkpoint refresh, never an older reply.
+    LaunchedEffect(state.sessionId, state.undoOfferTurnId, state.busy) {
+        val turnId = state.undoOfferTurnId ?: return@LaunchedEffect
+        if (state.busy) return@LaunchedEffect
+        val result = snackbar.showSnackbar(
+            uiContext.getString(R.string.ui_files_changed),
+            actionLabel = uiContext.getString(R.string.ui_undo),
+            duration = SnackbarDuration.Short,
+        )
+        val latest = viewModel.state.value
+        if (result == SnackbarResult.ActionPerformed && latest.sessionId == state.sessionId &&
+            !latest.busy && latest.undoOfferTurnId == turnId
+        ) confirmRewindTurn = turnId
+        viewModel.consumeUndoOffer(state.sessionId, turnId)
     }
 
     // The system photo picker: grid of recent photos, albums and multi-select, no storage permission.
@@ -1550,7 +1548,7 @@ private fun ChatScreenContent(
     }
 
     val fileLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.GetMultipleContents()
+        ActivityResultContracts.OpenMultipleDocuments()
     ) { uris: List<Uri> -> uris.forEach { viewModel.attachFile(it) } }
 
     val voiceController = rememberVoiceInputController(viewModel.container)
@@ -1562,11 +1560,34 @@ private fun ChatScreenContent(
         if (granted) openForegroundLive()
         else scope.launch { snackbar.showSnackbar(uiContext.getString(R.string.live_error_permission)) }
     }
-    val startLive: (() -> Unit)? = if (!globalSettings.liveMode.enabled) null else fun() {
+    var checkingLocalCall by remember { mutableStateOf(false) }
+    fun requestLiveMic() {
+        if (!liveLifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) return
         voiceController.releaseAll()
         if (androidx.core.content.ContextCompat.checkSelfPermission(toastContext, android.Manifest.permission.RECORD_AUDIO) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED) openForegroundLive()
         else livePermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+    }
+    val startLive: (() -> Unit)? = if (!globalSettings.liveMode.enabled) null else fun() {
+        if (!globalSettings.liveMode.localConversation) {
+            requestLiveMic()
+            return
+        }
+        if (checkingLocalCall) return
+        checkingLocalCall = true
+        scope.launch {
+            val blocker = try {
+                requireLocalConversationProvider(viewModel.container, globalSettings.liveMode.speakReplies)
+                null
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: IllegalStateException) { e.message ?: uiContext.getString(R.string.live_error_generic) }
+            finally { checkingLocalCall = false }
+            if (blocker == null) requestLiveMic()
+            else if (snackbar.showSnackbar(blocker, actionLabel = uiContext.getString(R.string.live_relay_open_setup)) == androidx.compose.material3.SnackbarResult.ActionPerformed) {
+                viewModel.container.pendingSettingsScroll.value = "live-mode"
+                onOpenSettings()
+            }
+        }
     }
     var pendingLockedRecord by remember { mutableStateOf(false) }
     var autoSendSuppressed by remember { mutableStateOf(false) }
@@ -1687,6 +1708,7 @@ private fun ChatScreenContent(
     val quickModelVisible = composerQuickModel && currentProvider != null && !desktopLayout
     if (quickModelVisible && currentProvider != null) {
         com.aether.app.ui.chat.components.QuickModelPanel(
+            modelLabel = composerModelLabel,
             model = currentModel?.takeIf { it.isNotBlank() } ?: currentProvider.name,
             resolved = thinking,
             level = state.thinkingLevel,
@@ -1816,6 +1838,21 @@ private fun ChatScreenContent(
         }
     }
 
+    val resultTranscriptId = state.sessionId?.takeIf {
+        it.isNotBlank() && state.conversationReady && !state.isLoadingMessages &&
+            !showFeatureHub && liveSession == null
+    }
+    if (resultTranscriptId != null && com.aether.app.ui.LocalWorkspacePaneActive.current) {
+        val windowInfo = androidx.compose.ui.platform.LocalWindowInfo.current
+        androidx.compose.runtime.DisposableEffect(resultTranscriptId, liveLifecycle, windowInfo, shortcuts) {
+            val stopTracking = com.aether.app.RuntimeNotifier.resultVisibility.track(resultTranscriptId) {
+                // Read the current state at posting time, not the app's background-execution grace period.
+                liveLifecycle.currentStateFlow.value == androidx.lifecycle.Lifecycle.State.RESUMED &&
+                    windowInfo.isWindowFocused && shortcuts?.drawerShowing?.invoke() != true
+            }
+            onDispose { stopTracking() }
+        }
+    }
     if (showFeatureHub) com.aether.app.ui.chat.components.AetherFeatureHub(
         onDismiss = { showFeatureHub = false },
         onHome = if (state.conversation.isChat || maySwitch) ::openHomeFromTools else null,
@@ -1844,6 +1881,10 @@ private fun ChatScreenContent(
                 showDotIdentity = state.conversationReady && !state.isLoadingMessages &&
                     state.messages.isEmpty() && state.streamingText.isNullOrEmpty() && !state.busy,
                 onLive = startLive,
+                onConfigureLive = {
+                    viewModel.container.pendingSettingsScroll.value = "live-mode"
+                    onOpenSettings()
+                },
                 onNewDot = if (!desktopLayout && isDot && !state.conversationSaving && !state.busy) {
                     { viewModel.startDotChat(composerValue.text) }
                 } else null,
@@ -1919,7 +1960,7 @@ private fun ChatScreenContent(
                             uiContext.getString(if (wasArchived) R.string.ui_chat_restored else R.string.ui_chat_archived),
                             actionLabel = uiContext.getString(R.string.ui_undo), duration = SnackbarDuration.Short,
                         )
-                        if (result == SnackbarResult.ActionPerformed) viewModel.container.settings.setArchived(sid, wasArchived)
+                        if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) viewModel.container.settings.setArchived(sid, wasArchived)
                     }
                     Unit
                 } },
@@ -3159,6 +3200,9 @@ private fun ChatScreenContent(
                     com.aether.app.ui.chat.components.ComposerModelBar(
                         modelLabel = composerModelLabel,
                         modelId = composerModelId,
+                        effortLabel = thinking?.let {
+                            com.aether.app.ui.chat.components.appliedThinkingLabel(it, state.thinkingLevel)
+                        },
                         enabled = state.modelSelectionReady && !state.modelSelectionBusy,
                         onChooseModel = {
                             composerQuickModel = false
@@ -3263,7 +3307,7 @@ private fun ChatScreenContent(
                     onPasteImages = { uris -> uris.forEach { viewModel.attachImage(it) } },
                     onTakePhoto = takePhoto,
                     onAttachImage = { galleryLauncher.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                    onAttachFile = { fileLauncher.launch("*/*") },
+                    onAttachFile = { fileLauncher.launch(arrayOf("*/*")) },
                     onLiveMode = startLive,
                     voiceEngine = state.voiceEngine,
                     groqRecordState = voiceController.groqRecordState,

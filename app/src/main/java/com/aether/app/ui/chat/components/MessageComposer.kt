@@ -42,6 +42,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -156,6 +158,7 @@ import com.aether.app.data.AppSettings
 import com.aether.app.ui.chat.GroqRecordState
 import com.aether.app.ui.theme.defaultEffectsSpec
 import com.aether.app.ui.theme.fastSpatialSpec
+import com.aether.app.ui.theme.LocalLiteEffects
 import com.aether.app.ui.common.ExpressiveIconButton
 import com.aether.app.ui.theme.expressiveEffectsSpec
 import com.aether.app.ui.theme.expressiveSpatialSpec
@@ -302,6 +305,11 @@ internal fun MessageComposer(
     val canSend = value.text.isNotBlank() || !attachedSkill.isNullOrBlank() || hasAttachments
     val showQueueSend = busy && canSend
     val showStopOnly = busy && !canSend
+    val sendLift by animateFloatAsState(
+        targetValue = if (!desktop && !isGroqActive && canSend && sendAllowed) 1f else 0f,
+        animationSpec = if (LocalLiteEffects.current) snap() else spring(dampingRatio = .70f, stiffness = 540f),
+        label = "send ready glyph",
+    )
 
     val centerIdleHint = !desktop && !focused && !imeOpen && !isGroqActive && !canSend && !busy && !isInbuiltListening
     val phoneDark = !desktop && MaterialTheme.colorScheme.surface.luminance() < .45f
@@ -388,6 +396,34 @@ internal fun MessageComposer(
         }
 
     }
+    val skillChip: @Composable () -> Unit = {
+        if (!attachedSkill.isNullOrBlank()) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                onClick = onClearSkill,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                ) {
+                    Text(
+                        attachedSkill,
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = if (desktop) 110.dp else 180.dp),
+                    )
+                    Icon(
+                        Icons.Filled.Close,
+                        contentDescription = uiContext.getString(R.string.ui_remove_skill),
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+            }
+        }
+    }
     val field: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
         if (isGroqActive) {
             VoiceRecorderCapsule(groqRecordState, recordingDurationMs, levels, cancelArmed, Modifier.weight(1f))
@@ -404,34 +440,10 @@ internal fun MessageComposer(
                         .fillMaxWidth()
                         .padding(horizontal = if (!desktop) 4.dp else if (desktopInput) 8.dp else 16.dp),
                 ) {
-                    if (!attachedSkill.isNullOrBlank()) {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                            onClick = onClearSkill,
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                            ) {
-                                Text(
-                                    attachedSkill,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.widthIn(max = 110.dp),
-                                )
-                                Icon(
-                                    Icons.Filled.Close,
-                                    contentDescription = uiContext.getString(R.string.ui_remove_skill),
-                                    modifier = Modifier.size(14.dp),
-                                )
-                            }
-                        }
+                    if (desktop && !attachedSkill.isNullOrBlank()) {
+                        skillChip()
                         Spacer(Modifier.width(6.dp))
                     }
-
                     if (!chatOnly && desktop) {
                         Text(
                             text = "❯",
@@ -618,7 +630,14 @@ internal fun MessageComposer(
                         if (sendAllowed) buttonColor else colors.surfaceContainerHighest, CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(painterResource(R.drawable.ic_chat_arrow_up), null, Modifier.size(19.dp),
+                        Icon(painterResource(R.drawable.ic_chat_arrow_up), null,
+                            Modifier.size(19.dp).graphicsLayer {
+                                // Only the glyph lifts; the button, hit area, and editor never move.
+                                val lift = if (sendAllowed) sendLift else 1f
+                                translationY = (1f - lift) * 3.dp.toPx()
+                                scaleX = .88f + .12f * lift
+                                scaleY = scaleX
+                            },
                             tint = if (sendAllowed) iconColor else colors.onSurfaceVariant)
                     }
                 }
@@ -681,7 +700,14 @@ internal fun MessageComposer(
             Column(if (isGroqActive) Modifier else Modifier.animateContentSize(
                 animationSpec = expressiveSpatialSpec(), alignment = Alignment.BottomCenter,
             )) {
-                if (!isGroqActive) attachments()
+                if (!isGroqActive) {
+                    attachments()
+                    // An explicit skill is an attachment. On a phone it must not squeeze the text
+                    // field to a few characters while a reply is running or larger type is enabled.
+                    if (!desktop && !attachedSkill.isNullOrBlank()) {
+                        Box(Modifier.padding(start = 12.dp, end = 12.dp, top = 6.dp)) { skillChip() }
+                    }
+                }
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = if (isGroqActive) 64.dp else 0.dp).padding(
                         horizontal = if (desktop || isGroqActive) 4.dp else 0.dp,
@@ -1136,7 +1162,7 @@ private fun ComposerLeadingButton(
                 },
             )
             DropdownMenuItem(
-                text = { Text(uiContext.getString(R.string.ui_any_file)) },
+                text = { Text(uiContext.getString(R.string.aether_attach_files_cloud)) },
                 leadingIcon = { Icon(Icons.Outlined.Description, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp)) },
                 onClick = {
                     expanded = false

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ssh_settings_title">SSH-сервер</string>
+    <string name="ssh_settings_description">Подключите сервер, выберите папку или весь сервер и откройте чат «Код».</string>
+    <string name="ssh_settings_add">Подключить SSH-сервер</string>
+    <string name="ssh_settings_open_code">Открыть чат «Код»</string>
+    <string name="ssh_scope_title">Выбрать область доступа</string>
+    <string name="ssh_scope_reuse">Выберите другую папку через сохранённое SSH-подключение. Область доступа старых чатов не изменится.</string>
+    <string name="ssh_scope_recursive">Будут доступны эта папка и все её подпапки. Права на чтение и изменение определяет SSH-пользователь.</string>
+    <string name="ssh_scope_initial_path">Начальная папка (необязательно)</string>
+    <string name="ssh_scope_path">Абсолютный путь на сервере</string>
+    <string name="ssh_scope_open">Открыть папку</string>
+    <string name="ssh_scope_server">Весь сервер (/)</string>
+    <string name="ssh_scope_confirm_root">Разрешаю доступ к / и всем папкам, доступным этому SSH-пользователю.</string>
+    <string name="ssh_actions_title">Действия агента</string>
+    <string name="ssh_actions_description">Чтобы запускать команды на сервере, откройте его папку в «Коде» и включите «Выполнение». Обычный чат и режим планирования не запускают команды. Aether использует встроенное SSH-подключение: sshpass, Linux на телефоне и «Полный доступ» не нужны.</string>
+    <string name="ssh_actions_open">Выбрать разрешения агента</string>
+</resources>

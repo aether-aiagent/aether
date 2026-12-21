@@ -15,7 +15,9 @@ if [ -n "${TERMUX_VERSION:-}" ] || [[ "${PREFIX:-}" == */com.termux/* ]]; then
   phone=1
   private_home=$(cd "$HOME" && pwd -P)
   [[ "$(pwd -P)" == "$private_home/"* ]] || die "Extract the project in Termux HOME, not shared storage."
-  echo "Termux: -PphoneNoNative. No bundled local LLM engine in the standard phone build."
+  if [[ -z ${AETHER_ARM64_PACK:-} ]]; then
+    echo "Termux: -PphoneNoNative. No bundled local LLM engine in the standard phone build."
+  fi
 fi
 export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/android-sdk}}"
 # Some SDK archives extract into an extra android-sdk directory.
@@ -103,6 +105,23 @@ done
 # Default: quick, non-debuggable release. Opt into R8 shrinking when APK size
 # matters more than build latency. Never run clean or debug/test tasks here.
 args=(:app:assembleRelease "-PaetherPhoneKeyStore=$key" -Pandroid.injected.testOnly=false --build-cache --daemon --stacktrace)
+if [[ ${AETHER_OFFLINE_SPEECH:-1} == 1 ]]; then
+  command -v curl >/dev/null || die "Install curl to fetch the precompiled offline speech library."
+  offline_aar=$(bash scripts/fetch-offline-speech.sh) || die "Offline speech runtime download failed."
+  args+=("-PaetherOfflineSpeechAar=$offline_aar")
+fi
+
+pack_stage=""
+if [[ -n ${AETHER_ARM64_PACK:-} ]]; then
+  (( phone )) || die "AETHER_ARM64_PACK is for the Termux profile; use the NDK for Linux builds."
+  pack_checksum=$(cat scripts/aether-arm64-pack-manifest.sha256)
+  [[ $pack_checksum =~ ^[a-f0-9]{64}$ ]] || die "Missing or invalid pinned ARM64 pack checksum."
+  command -v python3 >/dev/null || die "Install python in Termux to verify the native pack."
+  pack_stage=$(mktemp -d "${TMPDIR:-/tmp}/aether-arm64.XXXXXX")
+  trap 'rm -rf -- "$pack_stage"' EXIT
+  PYTHONDONTWRITEBYTECODE=1 python3 scripts/stage-arm64-pack.py "$AETHER_ARM64_PACK" "$pack_checksum" "$pack_stage/jniLibs"
+  args+=("-PaetherVerifiedArm64Jni=$pack_stage/jniLibs")
+fi
 if [ "${AETHER_COMPACT:-0}" != 1 ]; then args+=(-PfastApk); fi
 # GPU cannot compile JVM bytecode / Android resources. Keep the CPU pipeline
 # incremental, and use the phone's available memory to cap parallel work.
@@ -173,7 +192,7 @@ test -s "$apk"
 mkdir -p dist
 # Verify before promoting the result. Never auto-install or uninstall anything.
 stage=$(mktemp -d dist/.verify.XXXXXX)
-trap 'rm -f "$stage/entries" "$stage/native-libraries.txt" "$stage/signature-verification.log" "$stage/Aether-v3.3.apk" "$stage/SHA256SUMS.txt"; rmdir "$stage" || true' EXIT
+trap 'rm -f "$stage/entries" "$stage/native-libraries.txt" "$stage/signature-verification.log" "$stage/Aether-v3.3.apk" "$stage/SHA256SUMS.txt"; rmdir "$stage" || true; if [[ -n "$pack_stage" ]]; then rm -rf -- "$pack_stage"; fi' EXIT
 cp "$apk" "$stage/Aether-v3.3.apk"
 if command -v unzip >/dev/null; then
   unzip -Z1 "$stage/Aether-v3.3.apk" > "$stage/entries"
@@ -181,6 +200,16 @@ else
   jar tf "$stage/Aether-v3.3.apk" > "$stage/entries"
 fi
 grep -Fxq AndroidManifest.xml "$stage/entries" || die "APK is missing AndroidManifest.xml."
+if [[ -n "$pack_stage" ]]; then
+  verify_args=()
+  if [[ ${AETHER_OFFLINE_SPEECH:-1} == 1 ]]; then verify_args+=(--require-speech); fi
+  PYTHONDONTWRITEBYTECODE=1 python3 scripts/native-apk-verify/verify.py "$stage/Aether-v3.3.apk" "${verify_args[@]}"
+fi
+if [[ ${AETHER_OFFLINE_SPEECH:-1} == 1 ]]; then
+  grep -Fxq 'lib/arm64-v8a/libsherpa-onnx-jni.so' "$stage/entries" ||
+    die "Offline speech was requested but the signed APK lacks the ARM64 speech library."
+  echo "Offline speech engine: ARM64 library packaged. Model weights are not embedded."
+fi
 {
   echo "Aether native libraries (ZIP entries only; not a runtime test):"
   for component in local device pty adb; do

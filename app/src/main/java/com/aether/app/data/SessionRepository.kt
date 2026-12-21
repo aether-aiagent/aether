@@ -12,6 +12,7 @@ import com.aether.app.data.db.MessagePosition
 import com.aether.app.data.db.SavedAnswerEntity
 import com.aether.app.data.db.SavedAnswerRow
 import com.aether.app.data.db.SessionEntity
+import com.aether.app.data.db.SessionFileChangeEntity
 import com.aether.app.data.db.UsageEventEntity
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -24,7 +25,13 @@ import kotlinx.coroutines.flow.map
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.Json
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
 import java.util.UUID
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
 
 /** One message search hit from the drawer, grouped under its session. */
 data class MessageHit(
@@ -48,6 +55,86 @@ internal fun isCodeHandoffGreeting(text: String): Boolean =
 internal fun clampForStorage(s: String, max: Int = MAX_PERSISTED_FIELD_CHARS): String =
     if (s.length <= max) s
     else s.substring(0, max) + "\n[truncated for storage safety]"
+
+internal const val MAX_CUMULATIVE_UNDO_BYTES = 1_000_000
+
+// Old previews decoded leniently; even a legitimate U+FFFD is indistinguishable
+// from discarded source bytes here. Recover those files from raw history.
+private fun safeCumulativeUndoText(text: String): Boolean =
+    '\u0000' !in text && '\uFFFD' !in text
+
+/** Byte-bounded, exact, strict UTF-8 reader for cumulative undo, not the preview. */
+internal fun readCumulativeUndoText(input: InputStream, expectedSize: Long? = null): String {
+    check(expectedSize == null || expectedSize in 0L..MAX_CUMULATIVE_UNDO_BYTES.toLong()) {
+        "File is too large or cannot be read safely for undo"
+    }
+    val out = ByteArrayOutputStream()
+    val buffer = ByteArray(8192)
+    while (true) {
+        val n = input.read(buffer)
+        if (n < 0) break
+        check(n > 0 && n <= MAX_CUMULATIVE_UNDO_BYTES - out.size()) {
+            "File could not be read within the undo limit"
+        }
+        out.write(buffer, 0, n)
+    }
+    check(expectedSize == null || expectedSize == out.size().toLong()) {
+        "File length changed or the read was incomplete"
+    }
+    val text = try {
+        Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(out.toByteArray())).toString()
+    } catch (_: CharacterCodingException) {
+        error("File is not valid UTF-8. Recover it from raw file history instead.")
+    }
+    check(safeCumulativeUndoText(text)) {
+        "File may contain binary or lost bytes. Recover it from raw file history instead."
+    }
+    return text
+}
+
+internal fun cumulativeUndoBaseline(change: SessionFileChangeEntity): String {
+    check(change.hasBase) { "The original file content is unavailable" }
+    if (change.isNew) return ""
+    val bytes = checkNotNull(change.baseGzip) { "The original file content is unavailable" }
+    return GZIPInputStream(bytes.inputStream()).use { readCumulativeUndoText(it) }
+}
+
+internal fun mergeCumulativeFileChange(
+    existing: SessionFileChangeEntity?,
+    sessionId: String,
+    relPath: String,
+    added: Long,
+    removed: Long,
+    existedBefore: Boolean,
+    existsAfter: Boolean,
+    beforeText: String?,
+    now: Long,
+): SessionFileChangeEntity {
+    if (existing != null) {
+        // An unknown first baseline must remain unknown. A later pre-edit value
+        // depicts the already changed file, not the file before this session.
+        return existing.copy(
+            added = existing.added + added, removed = existing.removed + removed,
+            isDeleted = !existsAfter, updatedAt = now,
+        )
+    }
+    val encoded = beforeText
+        ?.takeIf { existedBefore && it.length <= MAX_CUMULATIVE_UNDO_BYTES && safeCumulativeUndoText(it) }
+        ?.takeIf { Charsets.UTF_8.newEncoder().canEncode(it) }
+        ?.toByteArray(Charsets.UTF_8)
+        ?.takeIf { it.size <= MAX_CUMULATIVE_UNDO_BYTES }
+    val gzipped = encoded?.let { bytes ->
+        val out = ByteArrayOutputStream()
+        GZIPOutputStream(out).use { it.write(bytes) }
+        // Leave Room CursorWindow space for the rest of the row, including its path.
+        out.toByteArray().takeIf { it.size <= MAX_CUMULATIVE_UNDO_BYTES }
+    }
+    return SessionFileChangeEntity(
+        sessionId = sessionId, relPath = relPath, added = added, removed = removed,
+        isNew = !existedBefore, isDeleted = !existsAfter,
+        baseGzip = gzipped, hasBase = !existedBefore || gzipped != null, updatedAt = now,
+    )
+}
 
 class SessionRepository(
     private val db: AppDatabase,
@@ -704,6 +791,17 @@ class SessionRepository(
     ): Flow<List<com.aether.app.data.db.SessionFileChangeEntity>> =
         db.dao().sessionFileChangesFlow(sessionId)
 
+    /** Do not write from a stale preview or from a synthesized legacy alias row. */
+    internal suspend fun cumulativeUndoBase(sessionId: String, preview: SessionFileChangeEntity): String {
+        check(preview.sessionId == sessionId) { "The original file belongs to a different chat" }
+        val current = db.dao().sessionFileChange(sessionId, preview.relPath)
+        check(current != null && current.isNew == preview.isNew && current.hasBase == preview.hasBase &&
+            java.util.Arrays.equals(current.baseGzip, preview.baseGzip)) {
+            "The original file baseline changed since this preview. Reopen it before undoing."
+        }
+        return cumulativeUndoBaseline(current)
+    }
+
     /**
      * Records one modification of [relPath] against the session's change set.
      *
@@ -725,46 +823,13 @@ class SessionRepository(
         existedBefore: Boolean,
         existsAfter: Boolean,
         beforeText: String?,
-    ) {
-        val baselineKnown = !existedBefore || beforeText != null
-        if (!baselineKnown && existsAfter && added == 0L && removed == 0L) return
-
-        val existing = db.dao().sessionFileChange(sessionId, relPath)
-        val now = System.currentTimeMillis()
-        val merged = if (existing == null) {
-            com.aether.app.data.db.SessionFileChangeEntity(
-                sessionId = sessionId,
-                relPath = relPath,
-                added = added,
-                removed = removed,
-                isNew = !existedBefore,
-                isDeleted = existedBefore && !existsAfter,
-                baseGzip = if (existedBefore && beforeText != null) gzip(beforeText) else null,
-                hasBase = baselineKnown,
-                updatedAt = now,
-            )
-        } else {
-            existing.copy(
-                added = existing.added + added,
-                removed = existing.removed + removed,
-                // Re-creating a previously deleted path flips it back to modified.
-                isDeleted = if (!existedBefore) false else !existsAfter,
-                baseGzip = existing.baseGzip ?: if (existedBefore && beforeText != null) gzip(beforeText) else null,
-                hasBase = existing.hasBase || baselineKnown,
-                updatedAt = now,
-            )
-        }
-        db.dao().upsertSessionFileChange(merged)
+    ) = db.withTransaction {
+        val dao = db.dao()
+        dao.upsertSessionFileChange(mergeCumulativeFileChange(
+            dao.sessionFileChange(sessionId, relPath), sessionId, relPath,
+            added, removed, existedBefore, existsAfter, beforeText, System.currentTimeMillis(),
+        ))
     }
-
-    private fun gzip(text: String): ByteArray {
-        val bos = java.io.ByteArrayOutputStream(text.length / 2 + 64)
-        java.util.zip.GZIPOutputStream(bos).use { it.write(text.toByteArray(Charsets.UTF_8)) }
-        return bos.toByteArray()
-    }
-
-    private fun gunzip(bytes: ByteArray): String =
-        java.util.zip.GZIPInputStream(bytes.inputStream()).use { it.bufferedReader(Charsets.UTF_8).readText() }
 
     /** Per-turn "+N −M" rows for the undo preview. */
     suspend fun fileEditsForTurns(
@@ -790,13 +855,12 @@ class SessionRepository(
         currentText: String?,
     ) {
         val existing = db.dao().sessionFileChange(sessionId, relPath) ?: return
-        if (!existing.hasBase) return
-        if (existsAfter && currentText == null) {
-            // Content too large to read now, keep counters, fix status only.
-            db.dao().upsertSessionFileChange(existing.copy(isDeleted = false, updatedAt = System.currentTimeMillis()))
+        val base = runCatching { cumulativeUndoBaseline(existing) }.getOrNull()
+        if (base == null || (existsAfter && (currentText == null || !safeCumulativeUndoText(currentText)))) {
+            // Missing or untrusted text: keep existing counts and refresh status only.
+            db.dao().upsertSessionFileChange(existing.copy(isDeleted = !existsAfter, updatedAt = System.currentTimeMillis()))
             return
         }
-        val base = if (existing.isNew || existing.baseGzip == null) "" else gunzip(existing.baseGzip!!)
         val current = if (existsAfter) currentText.orEmpty() else ""
         val (added, removed) = com.aether.app.core.Diff.lineCounts(base, current)
         db.dao().upsertSessionFileChange(

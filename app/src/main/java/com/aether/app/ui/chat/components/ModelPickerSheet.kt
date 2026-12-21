@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.Color
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -40,6 +41,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.text.font.FontWeight
@@ -104,8 +106,10 @@ fun ModelPickerSheet(
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     val scheme = MaterialTheme.colorScheme
     val configuration = LocalConfiguration.current
-    val fontScale = LocalDensity.current.fontScale
-    val compactHeight = configuration.screenHeightDp < 600 * fontScale
+    val density = LocalDensity.current
+    val fontScale = density.fontScale
+    val keyboardShowing = WindowInsets.ime.getBottom(density) > 0
+    val compactHeight = keyboardShowing || configuration.screenHeightDp < 600 * fontScale
     val narrowHeader = compactEntry && configuration.screenWidthDp < 460 * fontScale
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -140,6 +144,7 @@ fun ModelPickerSheet(
     val listedProvider = providers.firstOrNull { it.id == listedId }
     val chosenProviderId = pendingProvider ?: activeProviderId
     val chosenModelId = pendingModel ?: effective
+    val choiceChanged = modelChoiceChanged(activeProviderId, effective, chosenProviderId, chosenModelId)
     val chosenProvider = providers.firstOrNull { it.id == chosenProviderId }
     val chosenEntry = chosenProvider?.let { p -> ProviderModelSearch.models(p, catalogs[p.id].orEmpty()).firstOrNull { it.id == chosenModelId } }
     val searching = query.isNotBlank()
@@ -258,14 +263,21 @@ fun ModelPickerSheet(
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, uiContext.getString(R.string.ui_back_to_models), Modifier.size(20.dp))
                 }
                 Text(if (choosingProvider) uiContext.getString(R.string.ui_switch_provider) else uiContext.getString(R.string.ui_choose_a_model), Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    style = if (compactHeight) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold)
                 if (!narrowHeader) ScopeButton()
                 if (compactHeight && !choosingProvider) IconButton(onClick = { details = true }, enabled = chosenEntry != null) { Icon(Icons.Outlined.Info, uiContext.getString(R.string.ui_selected_model_details), Modifier.size(19.dp)) }
                 IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, uiContext.getString(R.string.settings_action_close), Modifier.size(20.dp)) }
             }
+            if (!compactHeight) Spacer(Modifier.height(6.dp))
+            SearchField()
             if (choosingProvider) {
                 LazyColumn(Modifier.weight(1f)) {
-                    item { SearchField() }
+                    if (providerQuery.isBlank() || "Google Antigravity".contains(providerQuery.trim(), ignoreCase = true)) item {
+                        Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                            com.aether.app.ui.settings.ExternalAntigravityProviderRow()
+                        }
+                    }
                     item { ProviderChoiceRow(uiContext.getString(R.string.settings_provider_all_providers), uiContext.getString(R.string.ui_search_across_your_providers), listedId == null,
                         onClick = { focusManager.clearFocus(); listedId = null; query = ""; collection = "All"; choosingProvider = false }) }
                     val matches = providers.filter { ProviderModelSearch.providerMatches(it, catalogs[it.id].orEmpty(), providerQuery) }
@@ -296,7 +308,6 @@ fun ModelPickerSheet(
             } else {
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     item {
-                        SearchField()
                         if (narrowHeader && sameModelAcrossChats != null) {
                             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.End) { ScopeButton() }
                         }
@@ -310,14 +321,20 @@ fun ModelPickerSheet(
                                 }
                             }
                         } else {
-                            FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
-                                itemVerticalAlignment = Alignment.CenterVertically) {
-                                OutlinedButton(onClick = { focusManager.clearFocus(); choosingProvider = true }, shape = RoundedCornerShape(10.dp)) {
-                                    Icon(Icons.Outlined.SwapHoriz, null, Modifier.size(17.dp)); Spacer(Modifier.width(6.dp)); Text(uiContext.getString(R.string.ui_switch_provider))
+                            FilledTonalButton(
+                                onClick = { focusManager.clearFocus(); choosingProvider = true },
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+                                    .heightIn(min = 48.dp),
+                                shape = RoundedCornerShape(14.dp),
+                            ) {
+                                Icon(Icons.Outlined.SwapHoriz, null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(uiContext.getString(R.string.ui_switch_provider), style = MaterialTheme.typography.labelSmall)
+                                    Text(listedProvider?.name ?: uiContext.getString(R.string.settings_provider_all_providers),
+                                        style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 }
-                                Text(listedProvider?.name ?: uiContext.getString(R.string.settings_provider_all_providers), style = MaterialTheme.typography.labelSmall,
-                                    color = scheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Icon(Icons.Outlined.ExpandMore, null, Modifier.size(18.dp))
                             }
                             FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp).selectableGroup(),
                                 horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -327,10 +344,10 @@ fun ModelPickerSheet(
                                         if (selected) scheme.secondaryContainer else scheme.surface,
                                         animationSpec = expressiveEffectsSpec(), label = "model collection",
                                     )
-                                    Surface(onClick = { collection = key; query = "" }, shape = RoundedCornerShape(9.dp),
+                                    Surface(onClick = { collection = key; query = "" }, shape = RoundedCornerShape(50),
                                         color = collectionColor,
                                         modifier = Modifier.semantics { this.selected = selected; role = Role.Tab }) {
-                                        Box(Modifier.heightIn(min = 44.dp).padding(horizontal = 12.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+                                        Box(Modifier.heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
                                             Text(label, style = MaterialTheme.typography.labelMedium, color = if (selected) scheme.onSecondaryContainer else scheme.onSurfaceVariant)
                                         }
                                     }
@@ -348,6 +365,27 @@ fun ModelPickerSheet(
                         }
                         refreshError?.let { Text(uiContext.getString(R.string.ui_couldn_t_refresh_saved_models_remain_available, (it).toString()), Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                             style = MaterialTheme.typography.bodySmall, color = scheme.error) }
+                    }
+                    if (!condensed) item {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            FilterChip(selected = thinkOnly, onClick = { thinkOnly = !thinkOnly }, label = { Text(uiContext.getString(R.string.ui_thinking_only)) },
+                                leadingIcon = { Icon(painterResource(R.drawable.ic_brain), null, Modifier.size(15.dp)) })
+                            Spacer(Modifier.weight(1f))
+                            Box {
+                                IconButton(onClick = { more = true }) { Icon(Icons.Outlined.MoreHoriz, uiContext.getString(R.string.ui_model_options)) }
+                                DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                                    DropdownMenuItem(text = { Text(if (showAll) uiContext.getString(R.string.ui_use_customized_list) else uiContext.getString(R.string.ui_show_all_213)) }, onClick = { showAll = !showAll; more = false })
+                                    DropdownMenuItem(text = { Text(uiContext.getString(R.string.settings_provider_manage_models)) }, onClick = { more = false; managing = true })
+                                    if (listedProvider != null && !ChatGptProtocol.isProvider(listedId) && !com.aether.app.local.LocalModelCatalog.isLocal(listedProvider.id))
+                                        DropdownMenuItem(text = { Text(uiContext.getString(R.string.ui_custom_model)) }, onClick = { more = false; showAddCustom = true })
+                                    if (collection == "Recent") DropdownMenuItem(text = { Text(uiContext.getString(R.string.ui_clear_recent)) }, onClick = {
+                                        if (listedId != null) shortcuts.clearRecent(listedId!!) else providers.forEach { shortcuts.clearRecent(it.id) }; more = false
+                                    })
+                                    fallbackSummary?.let { summary -> DropdownMenuItem(text = { Column { Text(uiContext.getString(R.string.settings_search_fallbacks_title)); Text(summary, style = MaterialTheme.typography.bodySmall) } },
+                                        enabled = modelScopeEnabled && fallbackEditEnabled, onClick = { more = false; onEditFallbacks() }) }
+                                }
+                            }
+                        }
                     }
                     if (displayRows.isEmpty()) item {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -376,47 +414,60 @@ fun ModelPickerSheet(
                             compact = condensed, onDelete = if (entry.custom) ({ onDeleteCustomModel(owner.id, entry.id) }) else null) }
                     }
                 }
-                if (!condensed) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    FilterChip(selected = thinkOnly, onClick = { thinkOnly = !thinkOnly }, label = { Text(uiContext.getString(R.string.ui_thinking_only)) },
-                        leadingIcon = { Icon(painterResource(R.drawable.ic_brain), null, Modifier.size(15.dp)) })
-                    Spacer(Modifier.weight(1f))
-                    Box {
-                        IconButton(onClick = { more = true }) { Icon(Icons.Outlined.MoreHoriz, uiContext.getString(R.string.ui_model_options)) }
-                        DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
-                            DropdownMenuItem(text = { Text(if (showAll) uiContext.getString(R.string.ui_use_customized_list) else uiContext.getString(R.string.ui_show_all_213)) }, onClick = { showAll = !showAll; more = false })
-                            DropdownMenuItem(text = { Text(uiContext.getString(R.string.settings_provider_manage_models)) }, onClick = { more = false; managing = true })
-                            if (listedProvider != null && !ChatGptProtocol.isProvider(listedId) && !com.aether.app.local.LocalModelCatalog.isLocal(listedProvider.id))
-                                DropdownMenuItem(text = { Text(uiContext.getString(R.string.ui_custom_model)) }, onClick = { more = false; showAddCustom = true })
-                            if (collection == "Recent") DropdownMenuItem(text = { Text(uiContext.getString(R.string.ui_clear_recent)) }, onClick = {
-                                if (listedId != null) shortcuts.clearRecent(listedId!!) else providers.forEach { shortcuts.clearRecent(it.id) }; more = false
-                            })
-                            fallbackSummary?.let { summary -> DropdownMenuItem(text = { Column { Text(uiContext.getString(R.string.settings_search_fallbacks_title)); Text(summary, style = MaterialTheme.typography.bodySmall) } },
-                                enabled = modelScopeEnabled && fallbackEditEnabled, onClick = { more = false; onEditFallbacks() }) }
-                        }
-                    }
-                }
                 if (!compactHeight && ChatGptProtocol.isProvider(chosenProviderId)) com.aether.app.ui.common.ChatGptUsageLimits(compact = true)
                 HorizontalDivider(color = scheme.outlineVariant)
-                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-                    if (!compactHeight) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(when (sameModelAcrossChats) { true -> uiContext.getString(R.string.ui_for_all_chats); false -> uiContext.getString(R.string.ui_for_this_chat); null -> uiContext.getString(R.string.ui_for_this_selection) }, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
-                            Text(chosenEntry?.displayName ?: chosenModelId ?: uiContext.getString(R.string.ui_choose_a_model), style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            chosenProvider?.let { Text(it.name, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant) }
+                val unchanged = !choiceChanged && initialShared == sameModelAcrossChats && chosenEntry != null
+                val showAction = !unchanged && chosenEntry != null
+                val selectionLabel = when {
+                    choiceChanged -> uiContext.getString(R.string.settings_selected)
+                    chosenModelId != null -> uiContext.getString(R.string.ui_current_model)
+                    else -> uiContext.getString(R.string.ui_choose_a_model)
+                }
+                val scopeLabel = when (sameModelAcrossChats) {
+                    true -> uiContext.getString(R.string.ui_for_all_chats)
+                    false -> uiContext.getString(R.string.ui_for_this_chat)
+                    null -> uiContext.getString(R.string.ui_for_this_selection)
+                }
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = if (compactHeight) 6.dp else 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if ((!compactHeight || (!showAction && !keyboardShowing)) && chosenModelId != null) {
+                        Surface(color = scheme.surfaceContainerHigh, shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.dp, scheme.outlineVariant), modifier = Modifier.fillMaxWidth()) {
+                            Row(Modifier.fillMaxWidth().padding(start = 12.dp, top = 5.dp, bottom = 5.dp, end = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(if (compactHeight) selectionLabel else "$selectionLabel · $scopeLabel",
+                                        style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+                                    Text(chosenEntry?.displayName?.takeIf(String::isNotBlank) ?: chosenModelId,
+                                        style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
+                                        maxLines = if (compactHeight) 1 else 2, overflow = TextOverflow.Ellipsis)
+                                    if (!compactHeight) chosenProvider?.let {
+                                        Text(it.name, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                                if (!compactHeight && chosenEntry != null) IconButton(onClick = { details = true }) {
+                                    Icon(Icons.Outlined.Info, uiContext.getString(R.string.ui_selected_model_details), Modifier.size(19.dp))
+                                }
+                            }
                         }
-                        IconButton(onClick = { details = true }, enabled = chosenEntry != null) { Icon(Icons.Outlined.Info, uiContext.getString(R.string.ui_selected_model_details), Modifier.size(19.dp)) }
                     }
-                    val unchanged = pendingModel == null && initialShared == sameModelAcrossChats && chosenEntry != null
-                    Button(onClick = {
+                    if (showAction) Button(onClick = {
                         if (chosenProvider != null && chosenModelId != null) {
                             if (chosenProvider.enabled) commit(chosenProvider.id, chosenModelId)
                             else enableChoice = ModelShortcut(chosenProvider.id, chosenModelId)
                         }
-                    }, enabled = modelScopeEnabled && chosenEntry != null && !unchanged,
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp), shape = RoundedCornerShape(12.dp)) {
-                        Text(when { unchanged -> uiContext.getString(R.string.ui_current_model); chosenProvider?.enabled == false -> uiContext.getString(R.string.ui_enable_and_use); sameModelAcrossChats == true -> uiContext.getString(R.string.ui_use_in_all_chats); else -> uiContext.getString(R.string.ui_use_model) })
-                        Spacer(Modifier.width(8.dp)); Icon(if (unchanged) Icons.Filled.Check else Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.size(18.dp))
+                    }, enabled = modelScopeEnabled,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(16.dp)) {
+                        Text(when {
+                            chosenProvider?.enabled == false -> uiContext.getString(R.string.ui_enable_and_use)
+                            sameModelAcrossChats == true -> uiContext.getString(R.string.ui_use_in_all_chats)
+                            else -> uiContext.getString(R.string.ui_use_model)
+                        }, modifier = Modifier.weight(1f, fill = false))
+                        Spacer(Modifier.width(8.dp))
+                        Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.size(18.dp))
                     }
                 }
             }
@@ -462,6 +513,10 @@ fun ModelPickerSheet(
         })
 }
 
+internal fun modelChoiceChanged(
+    activeProviderId: String?, activeModelId: String?, selectedProviderId: String?, selectedModelId: String?,
+): Boolean = activeProviderId != selectedProviderId || activeModelId != selectedModelId
+
 @Composable
 private fun ProviderChoiceRow(name: String, detail: String, selected: Boolean, onClick: () -> Unit) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
@@ -490,8 +545,11 @@ private fun ModelRow(
 ) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     val scheme = MaterialTheme.colorScheme
+    val secondaryInk = if (selected) scheme.onSecondaryContainer else scheme.onSurfaceVariant
+    val currentLabel = uiContext.getString(R.string.ui_current_model)
+    val title = entry.displayName?.takeIf(String::isNotBlank) ?: entry.id
     val containerColor by animateColorAsState(
-        if (selected) scheme.secondaryContainer else if (compact) scheme.surfaceContainerHigh else scheme.surface,
+        if (selected) scheme.secondaryContainer else if (compact) scheme.surfaceContainerHigh else scheme.surfaceContainerLow,
         animationSpec = expressiveEffectsSpec(), label = "model selection",
     )
     Surface(color = containerColor,
@@ -500,19 +558,31 @@ private fun ModelRow(
         modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f).heightIn(min = if (compact) 54.dp else 72.dp).selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
-                .semantics { contentDescription = uiContext.getString(R.string.ui_choose_from, (entry.displayName ?: entry.id).toString(), (provider.name).toString()) }.padding(vertical = 10.dp),
+                .semantics {
+                    if (current) stateDescription = currentLabel
+                }.padding(start = 4.dp, top = 10.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                 if (!compact) ModelProviderMark(provider.name, 28.dp)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(entry.displayName ?: entry.id, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(listOfNotNull(provider.name, if (current) uiContext.getString(R.string.ui_current) else null, if (hidden) uiContext.getString(R.string.ui_hidden) else null, if (entry.custom) uiContext.getString(R.string.ui_custom) else null, context).joinToString(" · "),
-                        style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
-                    if (!provider.enabled) Text(uiContext.getString(R.string.ui_disabled_enable_and_use), style = MaterialTheme.typography.labelSmall, color = scheme.primary)
-                    if (!compact) ModelCapabilityLabels(capabilities)
-                    note?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant) }
+                    Text(title, style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(listOfNotNull(provider.name, if (hidden) uiContext.getString(R.string.ui_hidden) else null,
+                        if (entry.custom) uiContext.getString(R.string.ui_custom) else null, context).joinToString(" · "),
+                        style = MaterialTheme.typography.labelSmall, color = secondaryInk)
+                    if (current) {
+                        Text(uiContext.getString(R.string.ui_current),
+                            modifier = Modifier.background(scheme.primaryContainer, RoundedCornerShape(8.dp))
+                                .padding(horizontal = 7.dp, vertical = 3.dp),
+                            style = MaterialTheme.typography.labelSmall, color = scheme.onPrimaryContainer)
+                    }
+                    if (!provider.enabled) Text(uiContext.getString(R.string.ui_disabled_enable_and_use),
+                        style = MaterialTheme.typography.labelSmall, color = secondaryInk, fontWeight = FontWeight.Medium)
+                    if (!compact) ModelCapabilityLabels(capabilities, secondaryInk)
+                    note?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = secondaryInk) }
                 }
                 Box(Modifier.size(17.dp), contentAlignment = Alignment.Center) {
-                    if (selected) Icon(Icons.Outlined.CheckCircle, uiContext.getString(R.string.settings_selected), Modifier.size(17.dp), tint = scheme.onSecondaryContainer)
+                    if (selected) Icon(Icons.Outlined.CheckCircle, null, Modifier.size(17.dp), tint = scheme.onSecondaryContainer)
                 }
             }
             ExpressiveIconButton(onClick = onFavourite) { Icon(if (favourite) Icons.Filled.Star else Icons.Outlined.StarBorder,
@@ -525,14 +595,14 @@ private fun ModelRow(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ModelCapabilityLabels(capabilities: ModelCapabilities) {
+private fun ModelCapabilityLabels(capabilities: ModelCapabilities, ink: Color) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         @Composable fun Label(text: String, icon: Painter, value: ModelCapabilities.Capability) {
             if (value.supported == true) Row(Modifier.semantics { contentDescription = "$text: ${value.description}" },
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                Icon(icon, null, Modifier.size(13.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(text, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(icon, null, Modifier.size(13.dp), tint = ink)
+                Text(text, style = MaterialTheme.typography.labelSmall, color = ink)
             }
         }
         val inferred = capabilities.thinking.source == ModelCapabilities.Source.FAMILY

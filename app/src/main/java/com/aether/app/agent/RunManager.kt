@@ -10,7 +10,9 @@ import com.aether.app.core.ImageRef
 import com.aether.app.core.Role
 import com.aether.app.core.ToolCallData
 import com.aether.app.data.CheckpointStore
+import com.aether.app.data.MAX_CUMULATIVE_UNDO_BYTES
 import com.aether.app.data.SessionRepository
+import com.aether.app.data.readCumulativeUndoText
 import com.aether.app.data.env.LinuxEnvironmentManager
 import com.aether.app.llm.ProviderConfig
 import com.aether.app.llm.RequestOptions
@@ -125,6 +127,8 @@ class RunManager(
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val lock = Any()
     private val workspaceGuard = Mutex()
+    private data class LiveDelegateJob(val id: String, val job: Job)
+    private val liveDelegateJobs = java.util.concurrent.ConcurrentHashMap<String, LiveDelegateJob>()
 
     /** Keep publication and run starts mutually exclusive for the captured workspace. */
     suspend fun <T> withIdleWorkspace(fs: com.aether.app.workspace.WorkspaceFs,
@@ -311,7 +315,12 @@ class RunManager(
         // Turning subagents off also stops any that are running, so the switch means what it says.
         appScope.launch {
             settings.settings.map { it.subagentsEnabled }.distinctUntilChanged().drop(1).filter { !it }
-                .collect { subagents.stopAllAndJoin() }
+                .collect {
+                    val voices = liveDelegateJobs.values.map { it.job }
+                    voices.forEach { it.cancel() }
+                    subagents.stopAllAndJoin()
+                    voices.forEach { it.join() }
+                }
         }
         appScope.launch {
             combine(mainRunningSessionIds, subagents.activeSessionIds) { main, delegates -> main + delegates }
@@ -1271,6 +1280,7 @@ class RunManager(
     fun stop(sessionId: String) {
         stoppedSubagentSessions += sessionId
         subagentFollowUps.remove(sessionId)?.cancel()
+        liveDelegateJobs[sessionId]?.job?.cancel()
         subagents.stopSession(sessionId)
         followUps.stop(sessionId)
         synchronized(lock) { followUpJobs[sessionId]?.cancel() }
@@ -1291,7 +1301,10 @@ class RunManager(
         successors.forEach { it.cancel() }
         val active = synchronized(lock) { jobs.values.toList() }
         active.forEach { it.cancel() }
+        val voiceDelegates = liveDelegateJobs.values.map { it.job }
+        voiceDelegates.forEach { it.cancel() }
         subagents.stopAllAndJoin()
+        voiceDelegates.forEach { it.join() }
         active.forEach { runCatching { it.join() } }
         successors.forEach { runCatching { it.join() } }
     }
@@ -1307,6 +1320,7 @@ class RunManager(
         synchronized(lock) { followUpJobs[sessionId] }?.cancelAndJoin()
         val job = synchronized(lock) { jobs[sessionId] }
         job?.cancel()
+        liveDelegateJobs[sessionId]?.job?.cancelAndJoin()
         subagents.stopSessionAndJoin(sessionId)
         job?.join()
     }
@@ -1563,26 +1577,42 @@ class RunManager(
         check(!workspaceBusy(fs)) {
             "Pause tasks in this workspace before undoing changes"
         }
-        check(change.hasBase) { "The original file content is unavailable" }
-        val node = fs.resolve(change.relPath)
-        check(!node.exists || (node.isFile && !node.isBinary() && node.length <= 1000000)) { "File cannot be safely restored" }
-        val current = if (node.exists) node.readText() else ""
-        check(node.exists == expectedExists && current == expected) { "File changed since this preview. Reopen it before undoing." }
-        val base = if (change.isNew) "" else change.baseGzip?.let {
-            java.util.zip.GZIPInputStream(it.inputStream()).bufferedReader(Charsets.UTF_8).use { reader -> reader.readText() }
-        } ?: error("The original file content is unavailable")
+        val base = sessions.cumulativeUndoBase(sessionId, change)
+        fun readCurrent(node: com.aether.app.workspace.FsNode): Pair<Boolean, String> {
+            node.checkRewindTarget()
+            if (!node.exists) return false to ""
+            val length = node.length
+            check(node.isFile && length in 0L..MAX_CUMULATIVE_UNDO_BYTES.toLong()) {
+                "File cannot be safely restored"
+            }
+            val text = checkNotNull(node.openInputStream()) { "Could not read file for undo" }
+                .use { readCumulativeUndoText(it, length) }
+            return true to text
+        }
+        val (exists, current) = readCurrent(fs.resolve(change.relPath))
+        check(exists == expectedExists && current == expected) { "File changed since this preview. Reopen it before undoing." }
         val restored = if (section == null) base else {
             check(section in com.aether.app.core.Diff.undoSections(base, current)) { "Section no longer matches" }
             com.aether.app.core.Diff.undoSection(current, expected, section)
         }
+        val deleteNewFile = section == null && change.isNew
+        val bytes = restored.toByteArray(Charsets.UTF_8)
+        check(bytes.size <= MAX_CUMULATIVE_UNDO_BYTES) { "Restored file would exceed the undo limit" }
         // Retain a checkpoint of the undo itself so this action is recoverable too.
         checkpoints.snapshot(sessionId, "undo-${UUID.randomUUID()}", fs, change.relPath)
-        if (section == null && change.isNew) {
-            check(!node.exists || node.delete()) { "Could not remove the new file" }
-        } else node.writeText(restored)
+        val node = fs.resolve(change.relPath)
+        check(readCurrent(node) == (exists to current)) { "File changed while preparing undo. Reopen it before retrying." }
+        if (deleteNewFile) {
+            check(!exists || node.deleteForRewind()) { "Could not safely remove the new file" }
+        } else node.writeBytes(bytes)
+        // SAF and SSH can return a cached node; verify what actually ended up on disk.
+        val (present, onDisk) = readCurrent(fs.resolve(change.relPath))
+        check(if (deleteNewFile) !present else present && onDisk == restored) {
+            "Undo could not be verified. The recovery checkpoint was kept."
+        }
         checkpoints.saveVersion(sessionId, fs, change.relPath, "after undo", recordMissing = true)
         repoMap?.invalidate(change.relPath)
-        sessions.refreshFileChangeAfterRewind(sessionId, change.relPath, node.exists, if (node.exists) restored else null)
+        sessions.refreshFileChangeAfterRewind(sessionId, change.relPath, present, onDisk.takeIf { present })
         sessions.addMessage(sessionId, ChatMessage(role = Role.USER,
             text = "I undid ${if (section == null) "all changes in" else "one changed section of"} ${change.relPath}. Inspect the current file before editing it again."))
     } }
@@ -1687,6 +1717,137 @@ class RunManager(
             registry = registry, workspace = fs, sandboxOff = sandboxOff,
             permissionMode = PermissionMode.CONFIRM_RISKY, runContext = null, warm = false,
         ) to transcript
+    }
+
+    /** The call may show results from this chat only. Normal agent results remain in their existing store. */
+    fun liveDelegates(sessionId: String): kotlinx.coroutines.flow.Flow<List<SubagentRun>> =
+        subagents.forSession(sessionId).map { it.takeLast(20) }
+
+    fun hasActiveLiveDelegate(sessionId: String): Boolean = liveDelegateJobs.containsKey(sessionId)
+
+    fun stopLiveDelegate(sessionId: String, id: String) {
+        liveDelegateJobs[sessionId]?.takeIf { it.id == id }?.job?.cancel()
+    }
+
+    // Only the call's explicit user action invokes this endpoint. It never routes
+    // through the main chat composer, automatic follow-up or general agent tools.
+    suspend fun startLiveDelegate(
+        sessionId: String,
+        target: LiveDelegateTarget,
+        brief: String,
+    ): LiveDelegateStart = workspaceGuard.withLock {
+        fun reject(reason: LiveDelegateError) = LiveDelegateStart.Rejected(reason)
+        val approvedBrief = LiveDelegatePolicy.approvedBrief(brief)
+            ?: return@withLock reject(LiveDelegateError.INVALID_BRIEF)
+        try {
+            if (sessions.session(sessionId) == null) return@withLock reject(LiveDelegateError.SESSION_UNAVAILABLE)
+            val prefs = settings.settings.first()
+            if (!prefs.subagentsEnabled || !canRun()) return@withLock reject(LiveDelegateError.DISABLED)
+            if (liveDelegateJobs.containsKey(sessionId)) return@withLock reject(LiveDelegateError.BUSY)
+            val connection = providers.providers.first().firstOrNull {
+                it.id == target.providerId && it.enabled && !com.aether.app.local.LocalModelCatalog.isLocal(it.id)
+            } ?: return@withLock reject(LiveDelegateError.PROVIDER_UNAVAILABLE)
+            val available = providers.catalogs.first()[connection.id].orEmpty()
+            val selectedModel = available.firstOrNull { it.id == target.modelId }
+            if (selectedModel == null && (target.modelId != connection.model || target.modelId.isBlank())) {
+                return@withLock reject(LiveDelegateError.MODEL_UNAVAILABLE)
+            }
+            val config = providers.resolveAetherConfig(connection.copy(model = target.modelId))
+            if (config.id != target.providerId || config.model != target.modelId) {
+                return@withLock reject(LiveDelegateError.MODEL_UNAVAILABLE)
+            }
+            val options = LiveDelegatePolicy.options(config, selectedModel, prefs.reasoningConfigs[CustomReasoning.key(config)], target)
+                ?: return@withLock reject(LiveDelegateError.EFFORT_UNSUPPORTED)
+            val secret = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                if (config.id == com.aether.app.llm.AetherProvider.ID) providers.aetherApiKey()
+                else config.effectiveApiKey(providers.apiKey(config.id))
+            }
+            if (secret.isBlank()) return@withLock reject(LiveDelegateError.AUTH_REQUIRED)
+            val id = UUID.randomUUID().toString()
+            val call = ToolCallData(id, LiveDelegatePolicy.CALL, "{}")
+            val run = SubagentRun(
+                sessionId, "live-delegate:$id", call, "Voice specialist", approvedBrief,
+                config.model, config.id, background = false,
+            )
+            val state = SideContext(
+                sessionId, run.turnId, config, secret, LiveDelegatePolicy.prompt, emptyList(),
+                emptyList(), options, com.aether.app.tools.ToolRegistry(emptyList()),
+                com.aether.app.workspace.FileFs(context.cacheDir), sandboxOff = false,
+                permissionMode = PermissionMode.CONFIRM_RISKY, runContext = null, warm = false,
+            )
+            val registered = CompletableDeferred<Boolean>()
+            val job = appScope.launch(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.LAZY) {
+                acquireBackgroundKeepalive()
+                try {
+                    subagents.foreground(run, {}) { emit ->
+                        registered.complete(true)
+                        kotlinx.coroutines.withTimeoutOrNull(LiveDelegatePolicy.TIMEOUT_MS) {
+                            runLiveDelegate(state, run, emit)
+                        } ?: com.aether.app.tools.ToolResult(false, "The specialist timed out.")
+                    }
+                } finally {
+                    releaseBackgroundKeepalive()
+                }
+            }
+            val entry = LiveDelegateJob(id, job)
+            liveDelegateJobs[sessionId] = entry
+            job.invokeOnCompletion {
+                liveDelegateJobs.remove(sessionId, entry)
+                registered.complete(false)
+            }
+            job.start()
+            val started = try { registered.await() } catch (e: CancellationException) { job.cancel(); throw e }
+            if (started) LiveDelegateStart.Started(id) else reject(LiveDelegateError.UNAVAILABLE)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            reject(LiveDelegateError.UNAVAILABLE)
+        }
+    }
+
+    private suspend fun runLiveDelegate(
+        state: SideContext,
+        run: SubagentRun,
+        emit: suspend (AgentEvent) -> Unit,
+    ): com.aether.app.tools.ToolResult {
+        val preview = StringBuilder()
+        var answer = ""
+        var error: String? = null
+        var lastPreviewAt = 0L
+        engine.streamAside(
+            state, listOf(ChatMessage(role = Role.USER, text = run.prompt)),
+            allows = { false },
+            refusal = { "Tools are unavailable to Voice specialists." },
+            intercept = { com.aether.app.tools.ToolResult(false, "Tools are unavailable to Voice specialists.") },
+        ).collect { event ->
+            when (event) {
+                is SideEvent.Text -> {
+                    preview.append(event.text.take((360 - preview.length).coerceAtLeast(0)))
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (preview.isNotEmpty() && now - lastPreviewAt >= 250) {
+                        emit(AgentEvent.SubagentPreview(run.id, preview.toString()))
+                        lastPreviewAt = now
+                    }
+                }
+                is SideEvent.AssistantCommitted -> {
+                    check(event.message.toolCalls.isEmpty()) { "A Voice specialist attempted to use a tool." }
+                    answer = event.message.text.trim().take(LiveDelegatePolicy.MAX_RESULT_CHARS)
+                }
+                is SideEvent.Usage -> with(event.usage) {
+                    sessions.addUsage(run.sessionId, inputTokens.toLong(), outputTokens.toLong(), cachedInputTokens.toLong(), cacheWriteTokens.toLong())
+                    sessions.recordUsage(run.sessionId, providerName, model, inputTokens.toLong(), outputTokens.toLong(),
+                        cachedInputTokens.toLong(), cacheWriteTokens.toLong(), turnId = run.turnId,
+                        cacheReported = cacheReported, cachePrices = cachePrices)
+                }
+                is SideEvent.ProviderChanged -> check(event.config.id == state.config.id && event.config.model == state.config.model) {
+                    "The selected specialist unexpectedly changed."
+                }
+                is SideEvent.Failed -> error = "The selected specialist could not answer. Check its connection and try again."
+                else -> Unit
+            }
+        }
+        return if (error == null && answer.isNotBlank()) com.aether.app.tools.ToolResult(true, answer)
+        else com.aether.app.tools.ToolResult(false, error ?: "The specialist returned no text.")
     }
 
     private data class LiveCard(val messageId: String, val from: Int, val until: Int)
@@ -1923,6 +2084,7 @@ class RunManager(
             title = title,
             ok = error == null,
             summary = if (error == null) "Run finished" else "Stopped: ${error.take(120)}",
+            redundantWithOpenTranscript = error == null,
         )
         RuntimeNotifier.notifyResult(result)
         return result

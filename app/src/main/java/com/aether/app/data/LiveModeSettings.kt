@@ -27,9 +27,16 @@ data class LiveModeSettings(
     val speakReplies: Boolean = true,
     /** Quiet time after speech before an utterance is treated as finished. */
     val silenceMs: Int = DEFAULT_SILENCE_MS,
+    /** Local recognizer only, never turns on automatically. */
+    val voiceInterruptions: Boolean = false,
+    val offlineRecognition: Boolean = false,
+    val offlineSynthesis: Boolean = false,
+    val offlineVoice: OfflineVoicePreset = OfflineVoicePreset.NATURAL,
+    /** Offline ASR, local-only short replies, and offline synthesis. */
+    val localConversation: Boolean = false,
 ) {
     companion object {
-        const val DEFAULT_SILENCE_MS = 1_200
+        const val DEFAULT_SILENCE_MS = 3_000
         const val MIN_SILENCE_MS = 600
         const val MAX_SILENCE_MS = 3_000
     }

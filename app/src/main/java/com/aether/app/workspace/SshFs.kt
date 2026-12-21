@@ -115,6 +115,22 @@ class SshFs(val connections: SshConnections, val location: SshLocation) : Worksp
             }
             remove(path); true
         }
+        override fun checkRewindTarget() {
+            // The SFTP client treats these as patterns in several path operations.
+            require(path.none { it in "*?[]\\" }) { "Cannot safely rewind a path with pattern characters" }
+            val a = stat()
+            require(a == null || (!a.isLink && (a.isDir || a.isReg))) { "Cannot rewind links or special files" }
+        }
+        override fun deleteForRewind(): Boolean = connections.sftp(location.connectionId) { s ->
+            require(path.none { it in "*?[]\\" }) { "Cannot safely rewind a path with pattern characters" }
+            require(path != root) { "Cannot delete the workspace root" }
+            checked(s, path)
+            val a = attrs(s, path) ?: return@sftp false
+            require(!a.isLink && (a.isDir || a.isReg)) { "Cannot rewind a remote link or special file" }
+            // rmdir fails if any child exists. Do not traverse remote descendants.
+            if (a.isDir) s.rmdir(path) else s.rm(path)
+            true
+        }
         override fun renameTo(newName: String): Boolean = connections.sftp(location.connectionId) { s ->
             require(newName.isNotBlank() && '/' !in newName && newName != "." && newName != "..")
             require(path != root) { "Cannot rename the workspace root" }

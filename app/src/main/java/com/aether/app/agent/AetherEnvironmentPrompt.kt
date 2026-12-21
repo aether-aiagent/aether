@@ -17,6 +17,27 @@ internal object AetherEnvironmentPrompt {
         }
     }
 
+    fun shellRoute(
+        tools: List<ToolSchema>,
+        sshSelected: Boolean,
+        planMode: Boolean,
+        readOnlySelection: Boolean,
+    ): String {
+        val route = when {
+            tools.any { it.name == "shell" } && sshSelected ->
+                "The shell tool is attached. For a selected SSH workspace it uses Aether's built-in connection and the saved host credentials, not Android's ssh or sshpass. Target the SSH workspace explicitly with workspace_id when multiple workspaces are selected. Use a relative working directory. Do not claim success before the tool returns."
+            tools.any { it.name == "shell" } ->
+                "The shell tool is attached, but no SSH workspace is selected. This is not remote server access. To work on a remote host, have the user open Settings → SSH server → Open Code chat for that workspace."
+            planMode ->
+                "The shell is not attached in Plan mode. Explain how to switch this Code chat to Act to run an approved command; do not suggest installing sshpass."
+            readOnlySelection ->
+                "The shell is not attached because at least one selected workspace is read only. Use file tools or have the user review the selected grants; do not bypass them."
+            else ->
+                "The shell is not attached to this request. Do not attribute this to missing SSH packages or assume that a connection failed. Check this chat's workspace type and tool rules; for SSH, open its workspace from Settings → SSH server."
+        }
+        return "$route Never request passwords or private keys in chat, and never bypass host key verification. A tool being attached does not prove the host is connected.\n"
+    }
+
     fun family(name: String): String = when {
         name.startsWith("mcp__") -> "Connected MCP extensions"
         name.startsWith("codegraph_") -> "CodeGraph"

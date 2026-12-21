@@ -1,0 +1,31 @@
+name: Mark the verified Aether APK as a regular release
+on:
+  push:
+    branches: [release/publish-qwen3-offline-preview]
+    paths: ['.github/workflows/promote-qwen3-offline-release.yml']
+permissions:
+  contents: write
+jobs:
+  promote:
+    if: github.repository == 'aether-aiagent/aether' && github.ref == 'refs/heads/release/publish-qwen3-offline-preview'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: aether-aiagent/aether
+      TAG: v3.3.1-qwen3-offline-preview
+    steps:
+      - name: Verify asset and change only its release status
+        shell: bash
+        run: |
+          set -euo pipefail
+          endpoint="repos/$GH_REPO/releases"
+          before="$(gh api "$endpoint/tags/$TAG")"
+          filter='.tag_name == $tag and .draft == false and ([.assets[] | select(.name == "Aether-ARM64-Qwen3-Offline-Preview.apk" and .size == 595703157 and .digest == "sha256:fba29c887c9296d347c88b1879bfd3ef0a1dd1a601b5d1346127c60d07972d91")] | length == 1)'
+          jq -e --arg tag "$TAG" "$filter" <<< "$before" >/dev/null
+          id="$(jq -er '.id | select(type == "number")' <<< "$before")"
+          if jq -e '.prerelease == true' <<< "$before" >/dev/null; then
+            gh api --method PATCH "$endpoint/$id" -F prerelease=false -f make_latest=false >/dev/null
+          fi
+          gh api "$endpoint/tags/$TAG" | jq -e --arg tag "$TAG" \
+            "select(($filter) and .prerelease == false) | {html_url, draft, prerelease, assets: [.assets[] | {name, size, digest, browser_download_url}]}"

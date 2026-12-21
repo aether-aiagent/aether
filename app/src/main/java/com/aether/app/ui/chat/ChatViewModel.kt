@@ -1495,11 +1495,15 @@ class ChatViewModel(
         return SideQuestionSubmission.SUBMITTED
     }
 
-    /** Starts hands-free Live Mode on this chat, creating the chat first when it is still a draft. */
+    /** Groq voice is ephemeral; legacy chat-linked Live Mode still uses the active chat. */
     fun openLive(isForeground: () -> Boolean) {
         if (_live.value != null || !isForeground()) return
         viewModelScope.launch {
-            val sid = try { ensureSession() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+            val workersCall = c.settings.settings.first().liveMode.workersAiCall
+            val sid = try {
+                if (workersCall) "workers-ai-call-" + java.util.UUID.randomUUID()
+                else ensureSession()
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                 _state.update { it.copy(error = e.message ?: c.appContext.getString(R.string.live_error_generic)) }
                 return@launch
             }
@@ -1513,6 +1517,7 @@ class ChatViewModel(
                 maxContextTokens = current.maxContextTokens,
                 sendToAgent = ::send,
                 profile = current.conversation.agent?.takeIf { current.conversation.isChat },
+                requestedWorkersAiCall = workersCall,
             )
             _live.value = session
             session.start()

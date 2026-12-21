@@ -58,6 +58,7 @@ data class LiveUi(
     val error: String? = null,
     val notice: String? = null,
     val localConversation: Boolean = false,
+    val workersAiCall: Boolean = false,
     val relaySuggestion: String? = null,
 )
 
@@ -76,6 +77,7 @@ class LiveModeSession(
     /** Sends a message to the main agent exactly as the composer would. */
     private val sendToAgent: (String) -> Boolean,
     private val profile: com.aether.app.data.ChatAgentProfile? = null,
+    private val requestedWorkersAiCall: Boolean = false,
 ) {
     private val liveId = UUID.randomUUID().toString()
     private val _state = MutableStateFlow(LiveUi())
@@ -85,12 +87,22 @@ class LiveModeSession(
     internal val relayCatalogs = c.providers.catalogs
     internal val relaySettings = c.settings.settings
 
+    private var workersAiConnection: WorkersAiVoiceCall.Connection? = null
+    private var workersAiCall = false
+
     val listener = LiveListener(
         c.appContext,
         scope,
         // Live Mode transcribes with Groq Whisper; the key lives in the Groq
         // provider slot now, with the legacy single-key value as a fallback.
-        groqKey = { c.keys.voiceApiKey(com.aether.app.data.audio.VoicePresets.GROQ) ?: c.keys.groqApiKey() },
+        groqKey = { workersAiConnection?.token ?: c.keys.voiceApiKey(com.aether.app.data.audio.VoicePresets.GROQ) ?: c.keys.groqApiKey() },
+        transcribe = { file, key, model ->
+            val current = workersAiConnection
+            if (model == WorkersAiVoiceCall.STT_MODEL) {
+                if (current == null) Result.failure(IllegalStateException("Call closed"))
+                else WorkersAiVoiceCall.transcribe(current, file)
+            } else com.aether.app.data.audio.GroqWhisperClient.transcribe(file, key, model)
+        },
     )
 
     private val bargeIn = LiveBargeIn(c.appContext, scope)
@@ -114,6 +126,30 @@ class LiveModeSession(
             try {
                 val snapshot = c.settings.settings.first()
                 val live = snapshot.liveMode
+                check(live.workersAiCall == requestedWorkersAiCall) {
+                    c.appContext.getString(R.string.aether_live_workers_ai_mode_changed)
+                }
+                if (requestedWorkersAiCall) {
+                    val connection = WorkersAiVoiceCall.connection(c)
+                        ?: error(c.appContext.getString(R.string.aether_live_workers_ai_missing))
+                    val speechReady = withContext(Dispatchers.IO) {
+                        !live.speakReplies || (OfflineSpeechRuntime.available && OfflineTtsModels.ready(c.appContext))
+                    }
+                    check(speechReady) { c.appContext.getString(R.string.aether_live_local_synthesis_required) }
+                    if (!isActive || startup !== owner || closed || _state.value.phase != LivePhase.STARTING) return@launch
+                    settings = snapshot
+                    workersAiCall = true
+                    workersAiConnection = connection
+                    _state.update { it.copy(workersAiCall = true, model = "Workers AI · GPT-OSS 20B", access = LiveModeAccess.TALK) }
+                    WorkersAiVoiceCall.playStartCue()
+                    if (!isActive || startup !== owner || closed || _state.value.phase != LivePhase.STARTING) return@launch
+                    _state.update { it.copy(phase = LivePhase.LISTENING) }
+                    listener.start(
+                        useGroq = true, model = WorkersAiVoiceCall.STT_MODEL, silence = WorkersVoicePolicy.silenceMs(live.silenceMs),
+                        onUtterance = ::answer, useOffline = false,
+                    )
+                    return@launch
+                }
                 val local = live.localConversation
                 _state.update { it.copy(localConversation = local) }
                 val access = if (local) LiveModeAccess.TALK else live.access
@@ -183,7 +219,7 @@ class LiveModeSession(
     /** Microphone back on after a reply, a stop or a pause. */
     fun resume() {
         if (closed) return
-        if (context == null) { _state.update { it.copy(error = null, phase = LivePhase.STARTING) }; start(); return }
+        if (!workersAiCall && context == null) { _state.update { it.copy(error = null, phase = LivePhase.STARTING) }; start(); return }
         bargeIn.stop()
         turn?.cancel()
         c.tts.stop()
@@ -211,6 +247,7 @@ class LiveModeSession(
 
     private fun answer(text: String) {
         if (closed || _state.value.phase != LivePhase.LISTENING) return
+        if (workersAiCall) { answerWorkersAi(text); return }
         val ctx = context ?: return
         if (settings.liveMode.localConversation) pruneLocalHistory()
         // An interrupted turn left no reply; join the words so the request keeps alternating roles.
@@ -278,6 +315,30 @@ class LiveModeSession(
         }
     }
 
+    private fun answerWorkersAi(text: String) {
+        val connection = workersAiConnection ?: return
+        val heard = text.trim().take(WorkersAiVoiceCall.MAX_TURN_CHARS)
+        if (heard.isBlank()) { listener.resume(); return }
+        _state.update { it.copy(phase = LivePhase.THINKING, error = null, notice = null) }
+        turn = scope.launch {
+            val reply = try {
+                WorkersAiVoiceCall.reply(connection, conversation.toList(), heard)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (!closed && _state.value.phase == LivePhase.THINKING) _state.update {
+                    it.copy(phase = LivePhase.PAUSED, error = c.appContext.getString(R.string.aether_live_workers_ai_answer_failed))
+                }
+                return@launch
+            }
+            if (!isActive || closed || _state.value.phase != LivePhase.THINKING) return@launch
+            conversation += ChatMessage(role = Role.USER, text = heard)
+            conversation += ChatMessage(role = Role.ASSISTANT, text = reply)
+            while (conversation.size > 6) conversation.subList(0, 2).clear()
+            speakThenListen(reply)
+        }
+    }
+
     /** Keep complete recent turns only; the 0.5B model has a small prompt budget. */
     private fun pruneLocalHistory() {
         while (conversation.size > 2 && conversation[0].role == Role.USER && conversation[1].role == Role.ASSISTANT) {
@@ -307,7 +368,7 @@ class LiveModeSession(
         if (speakable) {
             val id = "live-$liveId-${replyCount++}"
             _state.update { it.copy(phase = LivePhase.SPEAKING) }
-            val offlineSpeech = settings.liveMode.localConversation || settings.liveMode.offlineSynthesis
+            val offlineSpeech = workersAiCall || settings.liveMode.localConversation || settings.liveMode.offlineSynthesis
             c.tts.enqueueAuto(id, reply, offline = offlineSpeech)
             // Groq needs a moment to synthesize before playback starts.
             try {
@@ -318,7 +379,7 @@ class LiveModeSession(
                 if (started != null) {
                     val playing = if (started.phase == TtsPhase.SPEAKING) started else
                         c.tts.state.first { it.messageId != id || it.phase != TtsPhase.PREPARING }
-                    if (resumeMic && playing.messageId == id && playing.phase == TtsPhase.SPEAKING && settings.liveMode.voiceInterruptions) {
+                    if (resumeMic && playing.messageId == id && playing.phase == TtsPhase.SPEAKING && !workersAiCall && settings.liveMode.voiceInterruptions) {
                         val spoken = SpeechText.forSpeech(RichResponse.plainText(reply))
                         bargeIn.start(id, spoken) { heard ->
                             val current = c.tts.state.value
@@ -412,6 +473,8 @@ class LiveModeSession(
     fun close() {
         if (closed) return
         closed = true
+        workersAiConnection = null
+        conversation.clear()
         cancelStartup()
         turn?.cancel()
         bargeIn.stop()

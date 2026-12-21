@@ -31,6 +31,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material3.Icon
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -75,6 +76,8 @@ import kotlin.math.roundToInt
 internal fun LiveModeSection(container: AppContainer, settings: AppSettings, onOpenVoice: () -> Unit) {
     val live = settings.liveMode
     val scope = rememberCoroutineScope()
+    var consentOpen by rememberSaveable { mutableStateOf(false) }
+    val workersAiLabel = stringResource(R.string.aether_live_workers_ai_title)
     fun update(transform: (LiveModeSettings) -> LiveModeSettings) {
         scope.launch { container.settings.updateLiveMode(transform) }
     }
@@ -84,40 +87,91 @@ internal fun LiveModeSection(container: AppContainer, settings: AppSettings, onO
         Text(stringResource(R.string.live_settings_experimental_note), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp))
 
-        LocalConversationPanel(container, live.localConversation) { value ->
-            update { it.copy(localConversation = value) }
-        }
-        if (!live.localConversation) LiveModelPanel(container, settings)
-        OfflineRecognitionPanel(live.offlineRecognition, forced = live.localConversation) { enabled ->
-            update { it.copy(offlineRecognition = enabled) }
-        }
-        OfflineSynthesisPanel(
-            container,
-            enabled = live.offlineSynthesis,
-            forced = live.localConversation,
-            voice = live.offlineVoice,
-            onSetEnabled = { enabled -> update { it.copy(offlineSynthesis = enabled) } },
-            onVoice = { voice -> update { it.copy(offlineVoice = voice) } },
-        )
-        if (!live.localConversation) LiveAccessPanel(live.access) { access -> update { it.copy(access = access) } }
-        LiveVoicePanel(live, settings, onOpenVoice, update = ::update)
-        val context = LocalContext.current
-        val localRecognizer = remember(context) {
-            android.os.Build.VERSION.SDK_INT >= 31 &&
-                runCatching { android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(context) }.getOrDefault(false)
-        }
         SettingsGroup {
             item {
                 Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(stringResource(R.string.aether_live_barge_in), style = MaterialTheme.typography.titleSmall)
-                        Text(stringResource(if (localRecognizer) R.string.aether_live_barge_in_desc else R.string.aether_live_barge_in_unavailable),
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.aether_live_workers_ai_title), style = MaterialTheme.typography.titleSmall)
+                        Text(stringResource(R.string.aether_live_workers_ai_info), style = MaterialTheme.typography.bodySmall)
                     }
-                    Switch(checked = live.voiceInterruptions && localRecognizer, enabled = localRecognizer,
-                        onCheckedChange = { on -> update { it.copy(voiceInterruptions = on) } },
-                        modifier = Modifier.semantics { contentDescription = context.getString(R.string.aether_live_barge_in) })
+                    Switch(checked = live.workersAiCall, onCheckedChange = { enabled ->
+                        if (enabled) consentOpen = true else update { it.copy(workersAiCall = false) }
+                    }, modifier = Modifier.semantics { contentDescription = workersAiLabel })
+                }
+            }
+        }
+        if (consentOpen) AlertDialog(
+            onDismissRequest = { consentOpen = false },
+            title = { Text(stringResource(R.string.aether_live_workers_ai_title)) },
+            text = { Text(stringResource(R.string.aether_live_workers_ai_info)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    consentOpen = false
+                    update { it.copy(workersAiCall = true, silenceMs = 850, localConversation = false, offlineRecognition = false, voiceInterruptions = false) }
+                }) { Text(stringResource(R.string.aether_live_workers_ai_accept)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { consentOpen = false }) { Text(stringResource(android.R.string.cancel)) }
+            },
+        )
+        if (live.workersAiCall) {
+            SettingsGroup {
+                item {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(stringResource(R.string.aether_live_workers_ai_pause), style = MaterialTheme.typography.titleSmall)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(selected = live.silenceMs <= 1_000, onClick = { update { it.copy(silenceMs = 850) } },
+                                label = { Text(stringResource(R.string.aether_live_workers_ai_fast)) })
+                            FilterChip(selected = live.silenceMs > 1_000, onClick = { update { it.copy(silenceMs = 2_000) } },
+                                label = { Text(stringResource(R.string.aether_live_workers_ai_relaxed)) })
+                        }
+                        FilledTonalButton(onClick = onOpenVoice) {
+                            Text(stringResource(R.string.aether_live_workers_ai_voice_settings))
+                        }
+                    }
+                }
+            }
+            OfflineSynthesisPanel(
+                container, enabled = true, forced = true, voice = live.offlineVoice,
+                onSetEnabled = {}, onVoice = { voice -> update { it.copy(offlineVoice = voice) } },
+            )
+        } else {
+            LocalConversationPanel(container, live.localConversation) { value ->
+                update { it.copy(localConversation = value) }
+            }
+            if (!live.localConversation) LiveModelPanel(container, settings)
+            OfflineRecognitionPanel(live.offlineRecognition, forced = live.localConversation) { enabled ->
+                update { it.copy(offlineRecognition = enabled) }
+            }
+            OfflineSynthesisPanel(
+                container,
+                enabled = live.offlineSynthesis,
+                forced = live.localConversation,
+                voice = live.offlineVoice,
+                onSetEnabled = { enabled -> update { it.copy(offlineSynthesis = enabled) } },
+                onVoice = { voice -> update { it.copy(offlineVoice = voice) } },
+            )
+            if (!live.localConversation) LiveAccessPanel(live.access) { access -> update { it.copy(access = access) } }
+            LiveVoicePanel(live, settings, onOpenVoice, update = ::update)
+            val context = LocalContext.current
+            val localRecognizer = remember(context) {
+                android.os.Build.VERSION.SDK_INT >= 31 &&
+                    runCatching { android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(context) }.getOrDefault(false)
+            }
+            SettingsGroup {
+                item {
+                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(stringResource(R.string.aether_live_barge_in), style = MaterialTheme.typography.titleSmall)
+                            Text(stringResource(if (localRecognizer) R.string.aether_live_barge_in_desc else R.string.aether_live_barge_in_unavailable),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(checked = live.voiceInterruptions && localRecognizer, enabled = localRecognizer,
+                            onCheckedChange = { on -> update { it.copy(voiceInterruptions = on) } },
+                            modifier = Modifier.semantics { contentDescription = context.getString(R.string.aether_live_barge_in) })
+                    }
                 }
             }
         }

@@ -1,0 +1,12 @@
+<resources>
+    <string name="aether_live_workers_ai_title">Workers AI call · GPT-OSS 20B</string>
+    <string name="aether_live_workers_ai_info">Audio turns and their transcripts are sent to Cloudflare Workers AI. Use your own Cloudflare token. Other chats, files, and tools are not sent. Spoken replies use the installed on-device voice.</string>
+    <string name="aether_live_workers_ai_accept">Enable Workers AI calls</string>
+    <string name="aether_live_workers_ai_answer_failed">Workers AI did not answer. Check the connection, token, and limits.</string>
+    <string name="aether_live_workers_ai_mode_changed">Call settings changed. Close the call and try again.</string>
+    <string name="aether_live_workers_ai_missing">Add Cloudflare Workers AI as a provider using your account endpoint and your own token.</string>
+    <string name="aether_live_workers_ai_pause">Wait for silence</string>
+    <string name="aether_live_workers_ai_fast">Fast · 0.85 s</string>
+    <string name="aether_live_workers_ai_relaxed">Relaxed · 2 s</string>
+    <string name="aether_live_workers_ai_voice_settings">Voice settings</string>
+</resources>

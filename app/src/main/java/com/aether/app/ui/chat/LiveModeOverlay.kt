@@ -113,7 +113,7 @@ internal fun LiveModeOverlay(session: LiveModeSession, onClose: () -> Unit) {
                         contentAlignment = Alignment.Center,
                     ) {
                         val compact = maxHeight < 420.dp
-                        val hasTranscript = ui.exchanges.isNotEmpty() || ui.asking != null
+                        val hasTranscript = !ui.workersAiCall && (ui.exchanges.isNotEmpty() || ui.asking != null)
                         Column(Modifier.widthIn(max = 600.dp).fillMaxSize()) {
                             // Pin controls below the weighted area so transcripts/errors cannot push End offscreen.
                             Column(

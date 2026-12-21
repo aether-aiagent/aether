@@ -34,6 +34,8 @@ data class LiveModeSettings(
     val offlineVoice: OfflineVoicePreset = OfflineVoicePreset.NATURAL,
     /** Offline ASR, local-only short replies, and offline synthesis. */
     val localConversation: Boolean = false,
+    /** Explicit consent to send voice segments to Workers AI. Not inherited from older settings. */
+    val workersAiCall: Boolean = false,
 ) {
     companion object {
         const val DEFAULT_SILENCE_MS = 3_000

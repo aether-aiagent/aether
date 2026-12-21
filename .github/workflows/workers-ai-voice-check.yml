@@ -1,0 +1,39 @@
+name: Workers AI voice port check
+on:
+  push:
+    branches: [release/workers-ai-voice-port]
+permissions:
+  contents: read
+concurrency:
+  group: workers-ai-voice-port
+  cancel-in-progress: true
+jobs:
+  release-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Install pinned Android SDK
+        run: "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'platforms;android-37.0'
+      - name: Check release build with offline speech synthesis
+        shell: bash
+        run: |
+          set -euo pipefail
+          speech="$(bash scripts/fetch-offline-speech.sh)"
+          ./gradlew :app:testReleaseUnitTest --tests '*WorkersVoicePolicyTest' \
+            --build-cache -PphoneNoNative "-PaetherOfflineSpeechAar=$speech"
+          ./gradlew :app:assembleRelease --build-cache -PphoneNoNative "-PaetherOfflineSpeechAar=$speech"
+      - name: Upload unit test status
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: aether-voice-jvm-report
+          path: app/build/reports/tests/testReleaseUnitTest
+          if-no-files-found: ignore

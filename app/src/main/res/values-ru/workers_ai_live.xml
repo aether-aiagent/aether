@@ -1,0 +1,12 @@
+<resources>
+    <string name="aether_live_workers_ai_title">Звонок через Workers AI · GPT-OSS 20B</string>
+    <string name="aether_live_workers_ai_info">Записи реплик и их текст отправляются в Cloudflare Workers AI. Нужен свой токен Cloudflare. Другие чаты, файлы и инструменты не передаются. Ответ озвучивается установленным голосом на телефоне.</string>
+    <string name="aether_live_workers_ai_accept">Включить звонки Workers AI</string>
+    <string name="aether_live_workers_ai_answer_failed">Workers AI не ответил. Проверь подключение, токен и лимиты.</string>
+    <string name="aether_live_workers_ai_mode_changed">Настройки звонка изменились. Закрой звонок и попробуй снова.</string>
+    <string name="aether_live_workers_ai_missing">Добавь в провайдеры Cloudflare Workers AI с адресом аккаунта и личным токеном.</string>
+    <string name="aether_live_workers_ai_pause">Пауза перед ответом</string>
+    <string name="aether_live_workers_ai_fast">Быстро · 0,85 с</string>
+    <string name="aether_live_workers_ai_relaxed">Спокойно · 2 с</string>
+    <string name="aether_live_workers_ai_voice_settings">Настройки озвучки</string>
+</resources>

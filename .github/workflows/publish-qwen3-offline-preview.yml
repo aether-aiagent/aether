@@ -1,0 +1,64 @@
+name: Publish verified Aether Qwen ARM64 preview
+on:
+  push:
+    branches: [release/publish-qwen3-offline-preview]
+    paths: ['.github/workflows/publish-qwen3-offline-preview.yml']
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: publish-aether-qwen3-offline-preview
+jobs:
+  publish:
+    if: github.repository == 'aether-aiagent/aether' && github.ref == 'refs/heads/release/publish-qwen3-offline-preview'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: aether-aiagent/aether
+      TAG: v3.3.1-qwen3-offline-preview
+      SOURCE_SHA: dc67bef524dba7946b212384ce6baf5663223e66
+      APK: Aether-ARM64-Qwen3-Offline-Preview.apk
+    steps:
+      - name: Retrieve the exact verified build
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/aether-preview"
+          mkdir -p "$work"
+          cd "$work"
+          test "$(gh api "repos/$GH_REPO/actions/runs/50766755647" --jq '.conclusion + ":" + .head_sha')" = "success:$SOURCE_SHA"
+          curl --fail --silent --show-error --location --retry 2 --max-time 300 \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --output artifact.zip \
+            "https://api.github.com/repos/$GH_REPO/actions/artifacts/17424156236/zip"
+          echo '9035d6775213444fba3a786a06cee767253bbd508f978679c96021dba3b7c64b  artifact.zip' | sha256sum -c -
+          unzip -p artifact.zip "$APK" > "$APK"
+          unzip -p artifact.zip SHA256SUMS.txt > SHA256SUMS.txt
+          sha256sum "$APK" | cmp - SHA256SUMS.txt
+      - name: Publish as a separate prerelease
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/aether-preview"
+          if git ls-remote --exit-code "https://github.com/$GH_REPO.git" "refs/tags/$TAG"; then
+            echo 'Tag already exists; not replacing a release.'
+            exit 1
+          else
+            test "$?" -eq 2
+          fi
+          cat > notes.md <<'EOF'
+          Тестовая ARM64-сборка Aether 3.3.1 со встроенной Qwen 3 0.6B Q4 для ответов в голосовом режиме.
+
+          Устанавливается отдельно и не заменяет основной Aether. На свежей установке модели распознавания и озвучки нужно скачать отдельно. Для первичной распаковки Qwen потребуется около 550 МБ дополнительного свободного места.
+
+          APK взят из [проверенной сборки](https://github.com/aether-aiagent/aether/actions/runs/50766755647) без пересборки. Контрольная сумма приложена. Работа звонка и задержка на телефоне не проверялись.
+          EOF
+          gh release create "$TAG" "$APK" SHA256SUMS.txt --target "$SOURCE_SHA" \
+            --title 'Aether 3.3.1 · Qwen Offline Preview (ARM64)' --notes-file notes.md \
+            --draft --prerelease --latest=false
+          gh release view "$TAG" --json assets,isDraft,isPrerelease,targetCommitish | \
+            jq -e --arg apk "$APK" --arg sha "$SOURCE_SHA" --argjson bytes "$(stat -c %s "$APK")" \
+              '.isDraft and .isPrerelease and .targetCommitish == $sha and ([.assets[] | select(.name == $apk and .size == $bytes and .state == "uploaded")] | length == 1) and ([.assets[] | select(.name == "SHA256SUMS.txt" and .size > 0 and .state == "uploaded")] | length == 1)'
+          gh release edit "$TAG" --draft=false --latest=false
+          gh api "repos/$GH_REPO/releases/tags/$TAG" --jq '{html_url,draft,prerelease,assets:[.assets[] | {name,size,digest,browser_download_url}]}'

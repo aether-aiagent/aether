@@ -1,0 +1,4 @@
+<resources>
+    <string name="aether_bundled_call_ready_in_apk">Qwen 3 уже в APK. При первом звонке Aether распакует модель на телефоне, без загрузки из сети.</string>
+    <string name="aether_bundled_call_no_space">Освободи около 550 МБ, чтобы распаковать встроенную модель для звонка.</string>
+</resources>

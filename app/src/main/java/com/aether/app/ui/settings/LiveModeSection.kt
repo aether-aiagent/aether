@@ -176,6 +176,8 @@ private fun LocalConversationPanel(container: AppContainer, enabled: Boolean, on
                         TextButton(onClick = { manager.cancelDownload(id) }) {
                             Text(stringResource(R.string.settings_action_cancel))
                         }
+                    } else if (!ready && supported == true && com.aether.app.BuildConfig.BUNDLED_CALL_MODEL) {
+                        Text(stringResource(R.string.aether_bundled_call_ready_in_apk), style = MaterialTheme.typography.bodySmall)
                     } else if (!ready && supported == true) {
                         if (failed) Text(stringResource(R.string.aether_live_offline_failed), color = MaterialTheme.colorScheme.error)
                         FilledTonalButton(onClick = { confirm = true }, enabled = !starting) {

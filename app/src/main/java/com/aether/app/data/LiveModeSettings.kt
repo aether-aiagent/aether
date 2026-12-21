@@ -19,21 +19,21 @@ enum class LiveModeAccess {
  */
 @Serializable
 data class LiveModeSettings(
-    val enabled: Boolean = false,
+    val enabled: Boolean = com.aether.app.BuildConfig.BUNDLED_CALL_MODEL,
     /** Null uses the chat's own model. */
     val providerId: String? = null,
     val model: String? = null,
     val access: LiveModeAccess = LiveModeAccess.READ,
     val speakReplies: Boolean = true,
     /** Quiet time after speech before an utterance is treated as finished. */
-    val silenceMs: Int = DEFAULT_SILENCE_MS,
+    val silenceMs: Int = if (com.aether.app.BuildConfig.BUNDLED_CALL_MODEL) 1_050 else DEFAULT_SILENCE_MS,
     /** Local recognizer only, never turns on automatically. */
     val voiceInterruptions: Boolean = false,
     val offlineRecognition: Boolean = false,
     val offlineSynthesis: Boolean = false,
     val offlineVoice: OfflineVoicePreset = OfflineVoicePreset.NATURAL,
     /** Offline ASR, local-only short replies, and offline synthesis. */
-    val localConversation: Boolean = false,
+    val localConversation: Boolean = com.aether.app.BuildConfig.BUNDLED_CALL_MODEL,
 ) {
     companion object {
         const val DEFAULT_SILENCE_MS = 3_000

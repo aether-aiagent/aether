@@ -296,7 +296,8 @@ class LiveModeSession(
         val exchanges = _state.value.exchanges + LiveExchange(user, reply)
         _state.update { it.copy(exchanges = exchanges, asking = null, streaming = "", tool = null,
             notice = if (partial) null else it.notice) }
-        c.runManager.saveLiveTranscript(sessionId, liveId, exchanges)
+        if (!com.aether.app.BuildConfig.BUNDLED_CALL_MODEL || !settings.liveMode.localConversation)
+            c.runManager.saveLiveTranscript(sessionId, liveId, exchanges)
     }
 
     private suspend fun speakThenListen(
@@ -318,7 +319,7 @@ class LiveModeSession(
                 if (started != null) {
                     val playing = if (started.phase == TtsPhase.SPEAKING) started else
                         c.tts.state.first { it.messageId != id || it.phase != TtsPhase.PREPARING }
-                    if (resumeMic && playing.messageId == id && playing.phase == TtsPhase.SPEAKING && settings.liveMode.voiceInterruptions) {
+                    if (resumeMic && playing.messageId == id && playing.phase == TtsPhase.SPEAKING && settings.liveMode.voiceInterruptions && !com.aether.app.BuildConfig.BUNDLED_CALL_MODEL) {
                         val spoken = SpeechText.forSpeech(RichResponse.plainText(reply))
                         bargeIn.start(id, spoken) { heard ->
                             val current = c.tts.state.value
@@ -420,7 +421,7 @@ class LiveModeSession(
     }
 
     companion object {
-        internal const val LOCAL_VOICE_MODEL = "qwen-05b"
+        internal val LOCAL_VOICE_MODEL = if (com.aether.app.BuildConfig.BUNDLED_CALL_MODEL) com.aether.app.local.BUNDLED_CALL_MODEL_ID else "qwen-05b"
         private const val LOCAL_CONVERSATION_MAX_OUTPUT = 128
         private const val LOCAL_CONVERSATION_MESSAGE_CHARS = 440
         private const val SPEECH_START_TIMEOUT_MS = 20_000L
@@ -431,6 +432,13 @@ class LiveModeSession(
 internal suspend fun requireLocalConversationProvider(c: AppContainer, speakReplies: Boolean): ProviderConfig = withContext(Dispatchers.IO) {
     val app = c.appContext
     check(com.aether.app.local.nativeOrNull != null) { app.getString(R.string.aether_live_local_engine_required) }
+    if (com.aether.app.BuildConfig.BUNDLED_CALL_MODEL) {
+        check(OfflineSpeechRuntime.available && OfflineSpeechModels.ready(app)) {
+            app.getString(R.string.aether_live_local_recognition_required)
+        }
+        check(!speakReplies || OfflineTtsModels.ready(app)) { app.getString(R.string.aether_live_local_synthesis_required) }
+        c.localModels.installBundledCallModel()
+    }
     val provider = c.localModels.configs().firstOrNull { it.id == com.aether.app.local.LocalModelCatalog.PROVIDER_PREFIX + LiveModeSession.LOCAL_VOICE_MODEL }
         ?: error(app.getString(R.string.aether_live_local_weights_required))
     check(OfflineSpeechRuntime.available && OfflineSpeechModels.ready(app)) {

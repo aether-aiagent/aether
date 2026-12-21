@@ -3,6 +3,7 @@ package com.aether.app.local
 import kotlinx.serialization.Serializable
 
 const val GIB = 1_073_741_824L
+internal const val BUNDLED_CALL_MODEL_ID = "qwen3-06b"
 
 @Serializable
 enum class LocalModelFormat { GGUF, SAFETENSORS }

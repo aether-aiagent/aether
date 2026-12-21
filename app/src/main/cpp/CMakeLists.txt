@@ -61,7 +61,7 @@ set(GGML_AVX2 OFF CACHE BOOL "" FORCE)
 set(GGML_FMA OFF CACHE BOOL "" FORCE)
 set(GGML_F16C OFF CACHE BOOL "" FORCE)
 # Vulkan uses Android's system driver; build-time headers/shader tools stay off-device.
-if(ANDROID AND (ANDROID_ABI STREQUAL "arm64-v8a" OR ANDROID_ABI STREQUAL "x86_64"))
+if(ANDROID AND NOT AETHER_CPU_ONLY AND (ANDROID_ABI STREQUAL "arm64-v8a" OR ANDROID_ABI STREQUAL "x86_64"))
     FetchContent_Declare(vulkan_headers
         URL https://codeload.github.com/KhronosGroup/Vulkan-Headers/tar.gz/v1.4.363
         URL_HASH SHA256=cbaf687d3c59b9666fe080e7f8396b6b4f4d344a768ee6b337c59852f4526b68)

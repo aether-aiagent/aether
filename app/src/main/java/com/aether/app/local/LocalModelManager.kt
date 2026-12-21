@@ -212,6 +212,32 @@ class LocalModelManager(private val context: Context) {
         }
     }
 
+    /** Extracts the bundled model exactly once, off main, with the normal GGUF hash and atomic install. */
+    internal suspend fun installBundledCallModel() = withContext(Dispatchers.IO) {
+        check(com.aether.app.BuildConfig.BUNDLED_CALL_MODEL)
+        val id = BUNDLED_CALL_MODEL_ID
+        val operation = currentCoroutineContext()
+        transfers.withLock {
+            lockFor(id).withLock {
+                val spec = requireNotNull(find(id))
+                if (!store.installed(spec)) {
+                    val free = StatFs(root.path).availableBytes
+                    check(free >= spec.bytes + 64L * 1024 * 1024) {
+                        context.getString(com.aether.app.R.string.aether_bundled_call_no_space)
+                    }
+                    context.assets.open("aether-models/qwen3-06b.gguf").use { input ->
+                        try {
+                            store.install(spec, input, { !operation.isActive }, {})
+                        } finally {
+                            if (!store.installed(spec)) store.clearPartial(id)
+                        }
+                    }
+                }
+                publishInstalled()
+            }
+        }
+    }
+
     fun download(id: String) {
         require(find(id) != null)
         synchronized(gate) { blocked.remove(id) }

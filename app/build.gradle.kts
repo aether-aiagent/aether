@@ -62,7 +62,20 @@ if (verifiedArm64Jni != null) {
 }
 
 val offlineSpeechAar = providers.gradleProperty("aetherOfflineSpeechAar").orNull?.let { file(it) }
+val bundledCallModelDir = providers.gradleProperty("aetherBundledCallModelDir").orNull?.let { file(it) }
+if (bundledCallModelDir != null) {
+    require(hasNdk && distributionChannel == "github" && nativeAbis == listOf("arm64-v8a")) {
+        "Bundled call model requires the native ARM64 GitHub preview build."
+    }
+    val bundled = bundledCallModelDir.resolve("aether-models/qwen3-06b.gguf")
+    require(bundled.isFile && bundled.length() == 484220320L) { "Run scripts/stage-bundled-call-model.sh first." }
+    require(offlineSpeechAar?.isFile == true) { "Bundled call preview requires the pinned Sherpa runtime." }
+}
 android {
+    bundledCallModelDir?.let { assets ->
+        sourceSets.getByName("main").assets.srcDir(assets)
+        androidResources.noCompress += "gguf"
+    }
     verifiedArm64Jni?.let { sourceSets.getByName("main").jniLibs.srcDir(it) }
     sourceSets.getByName("main").java.srcDir(
         if (offlineSpeechAar == null) "src/withoutOfflineSpeech/java" else "src/withOfflineSpeech/java"
@@ -90,14 +103,18 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = 46
-        versionName = "3.3.1"
+        versionName = if (bundledCallModelDir != null) "3.3.1-offline-preview" else "3.3.1"
+        buildConfigField("boolean", "BUNDLED_CALL_MODEL", (bundledCallModelDir != null).toString())
         buildConfigField("String", "GITHUB_CLIENT_ID", "\"$githubClientId\"")
         buildConfigField("boolean", "PLAY_DISTRIBUTION", (distributionChannel == "play").toString())
         if (verifiedArm64Jni != null) ndk { abiFilters += listOf("arm64-v8a") }
         if (hasNdk) {
             ndk { abiFilters += nativeAbis }
             externalNativeBuild {
-                cmake { arguments += listOf("-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON", "-DAETHER_GPU_OUTPUT=${layout.buildDirectory.dir("generated/gpuNative").get().asFile}") }
+                cmake {
+                    arguments += listOf("-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON", "-DAETHER_GPU_OUTPUT=${layout.buildDirectory.dir("generated/gpuNative").get().asFile}")
+                    if (bundledCallModelDir != null) arguments += "-DAETHER_CPU_ONLY=ON"
+                }
             }
         }
         // Instrumented tests drive the real WebView (screenshots, history,
@@ -142,6 +159,7 @@ android {
 
     buildTypes {
         release {
+            if (bundledCallModelDir != null) applicationIdSuffix = ".offlinepreview"
             // Local alpha distribution: signed with the debug keystore so the
             // APK installs without a release keystore. Swap to a dedicated
             // signing config before any public/Play distribution.
@@ -368,7 +386,7 @@ abstract class PrepareGpuRuntime @Inject constructor(private val execOps: ExecOp
     }
 }
 
-if (hasNdk) androidComponents.onVariants { variant ->
+if (hasNdk && bundledCallModelDir == null) androidComponents.onVariants { variant ->
     val capital = variant.name.replaceFirstChar { it.uppercaseChar() }
     val sdk = githubBuildProperties.getProperty("sdk.dir") ?: System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_ROOT")
     val strip = fileTree("$sdk/ndk/$pinnedNdk/toolchains/llvm/prebuilt") { include("*/bin/llvm-strip", "*/bin/llvm-strip.exe") }.singleFile

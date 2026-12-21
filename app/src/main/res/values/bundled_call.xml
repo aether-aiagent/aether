@@ -1,0 +1,4 @@
+<resources>
+    <string name="aether_bundled_call_ready_in_apk">Qwen 3 is already in the APK. The first call expands its files locally; no network download.</string>
+    <string name="aether_bundled_call_no_space">Free about 550 MB to unpack the built-in conversation model.</string>
+</resources>

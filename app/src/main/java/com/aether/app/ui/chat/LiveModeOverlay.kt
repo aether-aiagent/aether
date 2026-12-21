@@ -113,7 +113,8 @@ internal fun LiveModeOverlay(session: LiveModeSession, onClose: () -> Unit) {
                         contentAlignment = Alignment.Center,
                     ) {
                         val compact = maxHeight < 420.dp
-                        val hasTranscript = ui.exchanges.isNotEmpty() || ui.asking != null
+                        val bundledCall = com.aether.app.BuildConfig.BUNDLED_CALL_MODEL && ui.localConversation
+                        val hasTranscript = !bundledCall && (ui.exchanges.isNotEmpty() || ui.asking != null)
                         Column(Modifier.widthIn(max = 600.dp).fillMaxSize()) {
                             // Pin controls below the weighted area so transcripts/errors cannot push End offscreen.
                             Column(
@@ -127,7 +128,7 @@ internal fun LiveModeOverlay(session: LiveModeSession, onClose: () -> Unit) {
                                 } else Spacer(Modifier.weight(1f))
                             }
                             LiveAccessLine(ui)
-                            if (ui.localConversation && ui.model.isNotBlank()) {
+                            if (!bundledCall && ui.localConversation && ui.model.isNotBlank()) {
                                 TextButton(onClick = {
                                     session.pause()
                                     relayOpen = true

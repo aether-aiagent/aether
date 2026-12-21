@@ -1,0 +1,63 @@
+name: Aether offline call preview
+on:
+  push:
+    branches: [release/bundled-qwen-preview]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: aether-offline-call-preview
+  cancel-in-progress: true
+jobs:
+  verify:
+    if: github.repository == 'aether-aiagent/aether' && github.ref == 'refs/heads/release/bundled-qwen-preview'
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Install pinned Android tools
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'platforms;android-37.0' 'ndk;27.2.12479018' 'cmake;3.22.1' 'build-tools;36.0.0'
+      - name: Fetch pinned speech runtime and bundled model
+        shell: bash
+        run: |
+          bash scripts/stage-bundled-call-model.sh "$RUNNER_TEMP/bundled-assets"
+          speech="$(bash scripts/fetch-offline-speech.sh)"
+          echo "AETHER_SPEECH_AAR=$speech" >> "$GITHUB_ENV"
+      - name: Assemble separate ARM64 preview
+        shell: bash
+        run: |
+          ./gradlew :app:assembleRelease --build-cache --no-daemon \
+            -PfastApk -PaetherArm64Only=true -PrequireAetherNative \
+            "-PaetherOfflineSpeechAar=$AETHER_SPEECH_AAR" \
+            "-PaetherBundledCallModelDir=$RUNNER_TEMP/bundled-assets"
+      - name: Verify bundled weights and ARM64 libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          APK=dist/Aether-ARM64-Qwen3-Offline-Preview.apk
+          cp app/build/outputs/apk/release/app-release.apk "$APK"
+          python3 scripts/native-apk-verify/verify.py "$APK" --require-speech
+          echo "9acfc1e001311f34b4252001b626f2e466d592a42065f66571bff3790d4e1b14  -" | {
+            read -r expected _
+            actual="$(unzip -p "$APK" assets/aether-models/qwen3-06b.gguf | sha256sum | cut -d' ' -f1)"
+            test "$actual" = "$expected"
+          }
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/apksigner" verify --verbose --print-certs "$APK"
+          "$tools/aapt2" dump badging "$APK" | grep -E "^package: name='com\.aether\.app\.offlinepreview'"
+          (cd dist && sha256sum Aether-ARM64-Qwen3-Offline-Preview.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: aether-qwen3-offline-preview
+          path: dist/
+          compression-level: 0
+          retention-days: 3

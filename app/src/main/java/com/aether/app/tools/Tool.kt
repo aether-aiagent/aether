@@ -23,6 +23,8 @@ data class ToolContext(
     val imageInputAllowed: Boolean = true,
     val configuration: com.aether.app.config.AetherConfig? = null,
     val skills: com.aether.app.skills.SkillStore? = null,
+    /** The engine promises a reversible checkpoint for these file edits. */
+    val checkpointedFileEdit: Boolean = false,
 )
 
 data class ToolResult(

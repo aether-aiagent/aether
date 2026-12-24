@@ -108,7 +108,15 @@ class UpdateManager(
                 val release = fetchLatest()
                 _step.value = when {
                     release == null -> if (manual) Step.Error("No published release with a compatible APK found.") else Step.Idle
-                    isNewer(releaseVersion(release.tag, release.name), current) -> Step.Available(release)
+                    isNewer(releaseVersion(release.tag, release.name), current) &&
+                        (manual || shouldPromptAutomatically(
+                            release.tag,
+                            preferences.getString("skipped_tag", null),
+                            preferences.getString("snoozed_tag", null),
+                            preferences.getLong("snoozed_at", 0L),
+                            System.currentTimeMillis(),
+                        )) -> Step.Available(release)
+                    isNewer(releaseVersion(release.tag, release.name), current) -> Step.Idle
                     manual -> Step.UpToDate(current)
                     else -> Step.Idle
                 }
@@ -125,12 +133,24 @@ class UpdateManager(
     }
 
     fun dismiss() {
-        if (_step.value is Step.Installing) return
+        val state = _step.value
+        if (state is Step.Installing) return
+        if (state is Step.Available) {
+            preferences.edit().putString("snoozed_tag", state.release.tag)
+                .putLong("snoozed_at", System.currentTimeMillis()).apply()
+        }
         cancelled.set(true); activeCall?.cancel(); _step.value = Step.Idle
     }
 
+    /** Skip only this version; a manual check can still offer it. */
+    fun skipVersion() {
+        val state = _step.value as? Step.Available ?: return
+        preferences.edit().putString("skipped_tag", state.release.tag).apply()
+        _step.value = Step.Idle
+    }
+
     private suspend fun fetchLatest(): LatestRelease? {
-        // Include pre-releases, but do not assume GitHub's creation order is version order.
+        // Stable releases only; GitHub's creation order is not version order.
         val request = Request.Builder().url("$RELEASES_API?per_page=100")
             .header("Accept", "application/vnd.github+json").build()
         val body = suspendCancellableCoroutine<String> { continuation ->
@@ -295,9 +315,14 @@ class UpdateManager(
             var best: LatestRelease? = null
             for (element in roots) {
                 val root = element as? kotlinx.serialization.json.JsonObject ?: continue
-                if (root["draft"]?.jsonPrimitive?.content == "true") continue
-                val candidate = runCatching { parseRelease(root, supportedAbis) }.getOrNull() ?: continue
-                if (candidate.apkUrl == null || parseParts(releaseVersion(candidate.tag, candidate.name)) == null) continue
+                val candidate = runCatching {
+                    if (root["draft"]?.jsonPrimitive?.content == "true" ||
+                        root["prerelease"]?.jsonPrimitive?.content == "true") null
+                    else parseRelease(root, supportedAbis)
+                }.getOrNull() ?: continue
+                // A separate preview may itself be marked as a regular GitHub release.
+                if (candidate.apkUrl == null || !STABLE_TAG_RE.matches(candidate.tag) ||
+                    NON_STABLE_LABEL.containsMatchIn(candidate.name)) continue
                 val previous = best
                 if (previous == null || isNewer(releaseVersion(candidate.tag, candidate.name), releaseVersion(previous.tag, previous.name))) best = candidate
             }
@@ -320,7 +345,8 @@ class UpdateManager(
                 val knownAbis = listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
                 val assetAbi = knownAbis.firstOrNull { lower.contains(it) }
                 val supported = assetAbi == null || assetAbi in supportedAbis
-                if (assetName.endsWith(".apk", ignoreCase = true) && supported && apkUrl == null) {
+                if (assetName.endsWith(".apk", ignoreCase = true) && supported && apkUrl == null &&
+                    !NON_STABLE_LABEL.containsMatchIn(assetName)) {
                     apkUrl = a["browser_download_url"]?.jsonPrimitive?.content
                     apkName = assetName
                     apkBytes = a["size"]?.jsonPrimitive?.content?.toLongOrNull() ?: 0L
@@ -332,6 +358,12 @@ class UpdateManager(
         }
 
 
+        internal const val SNOOZE_MS = 24 * 60 * 60 * 1000L
+        internal fun shouldPromptAutomatically(tag: String, skippedTag: String?, snoozedTag: String?, snoozedAt: Long, now: Long): Boolean =
+            tag != skippedTag && (tag != snoozedTag || now - snoozedAt !in 0L until SNOOZE_MS)
+
+        private val STABLE_TAG_RE = Regex("""(?i)v?\d+(?:\.\d+)+(?:-release)?""")
+        private val NON_STABLE_LABEL = Regex("""(?i)(?:^|[^a-z0-9])(?:alpha|beta|rc[0-9]*|release[ _-]+candidate|preview|nightly|snapshot|experimental|dev|debug|test)(?:$|[^a-z0-9])""")
         private val VERSION_CORE_RE = Regex("""\d+(?:\.\d+)+""")
     }
 }

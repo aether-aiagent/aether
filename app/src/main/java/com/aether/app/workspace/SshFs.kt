@@ -115,6 +115,17 @@ class SshFs(val connections: SshConnections, val location: SshLocation) : Worksp
             }
             remove(path); true
         }
+        override fun deleteVerifiedRegularFile(): Boolean = connections.sftp(location.connectionId) { s ->
+            require(path != root) { "Cannot delete the workspace root" }
+            checked(s, path)
+            val a = attrs(s, path) ?: return@sftp false
+            if (a.isDir || a.isLink) return@sftp false
+            // Unlink only; unlike delete(), do not recursively traverse a path
+            // whose type changed since the checkpoint.
+            s.rm(path)
+            snapshot = null
+            true
+        }
         override fun renameTo(newName: String): Boolean = connections.sftp(location.connectionId) { s ->
             require(newName.isNotBlank() && '/' !in newName && newName != "." && newName != "..")
             require(path != root) { "Cannot rename the workspace root" }

@@ -1,5 +1,7 @@
 package com.aether.app.ui.chat
 
+import com.aether.app.workspace.readUtf8ForEdit
+
 import com.aether.app.data.SteeringMode
 import com.aether.app.R
 import android.net.Uri
@@ -307,6 +309,13 @@ class ChatViewModel(
 
     private val _navEvents = MutableSharedFlow<NavEvent>(extraBufferCapacity = 1)
     val navEvents: SharedFlow<NavEvent> = _navEvents
+    private val _fileChangeOffers = MutableSharedFlow<FileChangeOffer>(extraBufferCapacity = 1)
+    internal val fileChangeOffers: SharedFlow<FileChangeOffer> = _fileChangeOffers
+    private var currentFileChangeOffer: FileChangeOffer? = null
+    internal fun canUseFileChangeOffer(offer: FileChangeOffer): Boolean {
+        val st = _state.value
+        return currentFileChangeOffer == offer && !startingRun && offer.isCurrent(st.sessionId, st.busy, st.turnsWithCheckpoints)
+    }
 
     private var sessionId: String? = initialSessionId
     private val sessionIdFlow = MutableStateFlow(initialSessionId)
@@ -633,30 +642,35 @@ class ChatViewModel(
             }
         }
 
-        // Live run state from the app-scoped RunManager.
+        // Only offer Undo for the observed run, after its checkpoint refresh.
         viewModelScope.launch {
-            var wasRunning = false
+            var runningSession: String? = null
+            val tracker = CheckpointCompletionTracker()
             sessionIdFlow.flatMapLatest { sid ->
                 if (sid == null) flowOf(null) else c.runManager.live(sid)
             }.collect { live ->
-                if (live != null) {
-                    if (heldStream?.sessionId != null && heldStream?.sessionId != live.sessionId) {
-                        // Switched sessions while holding, drop the stale hold.
-                        heldStream = null
+                if (live == null || live.sessionId != sessionId) {
+                    tracker.reset(); runningSession = null; currentFileChangeOffer = null
+                    return@collect
+                }
+                val ended = runningSession == live.sessionId && !live.running
+                runningSession = live.sessionId.takeIf { live.running }
+                if (live.running) currentFileChangeOffer = null
+                val candidate = tracker.observe(live.sessionId, live.running, live.turnId, _state.value.turnsWithCheckpoints)
+                if (heldStream?.sessionId != null && heldStream?.sessionId != live.sessionId) heldStream = null
+                mirrorLive(live)
+                if (ended) {
+                    val sid = live.sessionId
+                    val checkpoints = refreshCheckpoints(sid)
+                    if (sessionId != sid) return@collect
+                    _state.update { it.copy(turnsWithCheckpoints = checkpoints) }
+                    tracker.afterRefresh(candidate, sid, checkpoints)?.let {
+                        currentFileChangeOffer = it
+                        _fileChangeOffers.tryEmit(it)
                     }
-                    mirrorLive(live)
-                    if (wasRunning && !live.running) {
-                        val sid = sessionId
-                        if (sid != null) {
-                            _state.update {
-                                it.copy(turnsWithCheckpoints = refreshCheckpoints(sid))
-                            }
-                        }
-                        if (_state.value.dualPlanning && _state.value.mode == AgentMode.ACT) {
-                            _state.update { it.copy(dualPlanning = false) }
-                        }
+                    if (_state.value.dualPlanning && _state.value.mode == AgentMode.ACT) {
+                        _state.update { it.copy(dualPlanning = false) }
                     }
-                    wasRunning = live.running
                 }
             }
         }
@@ -2486,14 +2500,18 @@ class ChatViewModel(
                 com.aether.app.workspace.normalizeRelPath(it.relPath) == normalized
             } ?: error(c.appContext.getString(R.string.ui_no_checkpoint_is_available_for_this_file))
             check(!checkpoint.wasDirectory) { c.appContext.getString(R.string.ui_this_change_is_a_directory_not_a) }
-            val before = if (checkpoint.existedBefore) {
-                String(android.util.Base64.decode(checkpoint.contentB64, android.util.Base64.DEFAULT), Charsets.UTF_8)
-            } else ""
             val fs = chatWorkspace()
+            val before = if (checkpoint.existedBefore) {
+                val bytes = c.checkpoints.snapshotBytes(checkpoint, fs, maxBytes = 1_000_000)
+                check(0.toByte() !in bytes) { "Binary checkpoint; use File History instead of a text diff." }
+                Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString()
+            } else ""
             val node = fs.resolve(path)
             val current = if (!node.exists) "" else {
                 check(node.isFile && node.length <= 1_000_000) { c.appContext.getString(R.string.ui_this_file_is_too_large_for_an) }
-                node.readText()
+                val value = node.readUtf8ForEdit()
+                check('\u0000' !in value) { "Binary file; a text diff is unavailable." }
+                value
             }
             com.aether.app.core.Diff.unified(before, current, path)
         }

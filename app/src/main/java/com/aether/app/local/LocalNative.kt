@@ -6,16 +6,11 @@ import androidx.annotation.Keep
 object LocalNative {
     // A missing .so is expected on some Termux/ABI combinations. Never poison
     // this JVM class: direct and repeated checks must give the same answer.
-    internal val backendReady: Boolean = try {
-        if (!android.os.Process.is64Bit()) false else {
-            System.loadLibrary("aether_local")
-            loadBackend("libggml-cpu.so")
-        }
-    } catch (_: LinkageError) {
-        false
-    } catch (_: SecurityException) {
-        false
-    }
+    internal val backendReady: Boolean = probeLocalBackend(
+        { android.os.Process.is64Bit() },
+        { System.loadLibrary("aether_local") },
+        { loadBackend("libggml-cpu.so") },
+    )
     external fun loadBackend(path: String): Boolean
     external fun gpuDevice(): String
     external fun releaseCachedModel()
@@ -57,6 +52,17 @@ object LocalNative {
         fun onOutput(bytes: ByteArray): Boolean = true
         fun onProgress(phase: String, tokens: Int, seconds: Double): Boolean
     }
+}
+
+internal fun probeLocalBackend(is64Bit: () -> Boolean, loadLibrary: () -> Unit, loadCpuBackend: () -> Boolean): Boolean = try {
+    if (!is64Bit()) false else {
+        loadLibrary()
+        loadCpuBackend()
+    }
+} catch (_: LinkageError) {
+    false
+} catch (_: SecurityException) {
+    false
 }
 
 internal const val NO_LOCAL_RUNTIME =

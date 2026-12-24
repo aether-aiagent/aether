@@ -6,6 +6,25 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LocalRuntimeGuardTest {
+    @Test fun unsupportedAbiSkipsBothNativeLoaders() {
+        var calls = 0
+        assertFalse(probeLocalBackend({ false }, { calls++ }, { calls++; true }))
+        assertEquals(0, calls)
+    }
+
+    @Test fun missingLibraryNeverAttemptsCpuRegistration() {
+        var calls = 0
+        assertFalse(probeLocalBackend({ true }, { throw UnsatisfiedLinkError() }, { calls++; true }))
+        assertEquals(0, calls)
+    }
+
+    @Test fun cpuUnavailableOrMissingJniDoesNotClaimReady() {
+        assertFalse(probeLocalBackend({ true }, {}, { false }))
+        assertFalse(probeLocalBackend({ true }, {}, { throw NoClassDefFoundError() }))
+        assertFalse(probeLocalBackend({ true }, { throw SecurityException() }, { true }))
+        assertTrue(probeLocalBackend({ true }, {}, { true }))
+    }
+
     @Test fun unsupportedBuildCachesFailureWithoutCrashingLaterRequests() {
         for (error in listOf(UnsatisfiedLinkError(), NoClassDefFoundError(),
                 ExceptionInInitializerError(), SecurityException())) {

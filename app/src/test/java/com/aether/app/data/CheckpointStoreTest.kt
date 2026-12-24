@@ -17,7 +17,9 @@ class CheckpointStoreTest {
             call(method.name, args ?: emptyArray())
         } as T
 
-    private class Node(var text: String = "changed", var exists: Boolean = true) {
+    private class Node(text: String = "changed", var exists: Boolean = true) {
+        var bytes = text.toByteArray()
+        val text: String get() = bytes.toString(Charsets.UTF_8)
         var fail = false
         var deleteResult = true
         var cancelled = false
@@ -26,13 +28,14 @@ class CheckpointStoreTest {
 
     private fun checkpoint(path: String, existed: Boolean = true) = CheckpointEntity(
         path, "session", "turn", path,
-        Base64.getEncoder().encodeToString("original".toByteArray()), existed, false, 1L,
+        if (existed) CheckpointStore.encodeInline("original".toByteArray()) else "", existed, false, 1L,
     )
 
     private fun fixture(rows: MutableList<CheckpointEntity>, nodes: Map<String, Node>): Pair<CheckpointStore, WorkspaceFs> {
         val dao = proxy<AetherDao> { name, args ->
             when (name) {
                 "checkpointsForTurn" -> rows.toList()
+                "insertCheckpoint" -> { rows.add(args[0] as CheckpointEntity); Unit }
                 "deleteCheckpoint" -> { rows.remove(args[0]); Unit }
                 else -> error("Unexpected DAO call: $name")
             }
@@ -44,14 +47,18 @@ class CheckpointStoreTest {
                 when (op) {
                     "getExists" -> node.exists
                     "getIsDirectory", "isDirectory" -> false
-                    "writeText" -> {
+                    "getIsFile", "isFile" -> node.exists
+                    "getLength" -> node.bytes.size.toLong()
+                    "openInputStream" -> node.bytes.inputStream()
+                    "writeBytes" -> {
                         if (node.cancelled) throw CancellationException("cancelled")
                         check(!node.fail) { "Access denied" }
-                        node.text = values[0] as String
+                        node.bytes = (values[0] as ByteArray).copyOf()
+                        node.exists = true
                         node.writes++
                         Unit
                     }
-                    "delete" -> { if (node.deleteResult) node.exists = false; node.deleteResult }
+                    "delete", "deleteVerifiedRegularFile" -> { if (node.deleteResult) node.exists = false; node.deleteResult }
                     else -> error("Unexpected node call: $op")
                 }
             }
@@ -117,6 +124,111 @@ class CheckpointStoreTest {
         assertEquals(1, rows.size)
     }
 
+    @Test fun `legacy existing row cannot corrupt either file in a mixed turn`() = runBlocking {
+        val legacy = checkpoint("bad").copy(contentB64 = Base64.getEncoder().encodeToString("original".toByteArray()))
+        val rows = mutableListOf(checkpoint("good"), legacy)
+        val good = Node()
+        val bad = Node()
+        val (store, fs) = fixture(rows, mapOf("good" to good, "bad" to bad))
+        val result = store.rewind("session", "turn", fs)
+        assertEquals(0, result.restored)
+        assertEquals(2, result.failed)
+        assertEquals(0, good.writes)
+        assertEquals(0, bad.writes)
+        assertEquals(2, rows.size)
+    }
+
+    @Test fun `corrupted inline checkpoint cannot overwrite current file`() = runBlocking {
+        val valid = checkpoint("file")
+        val corrupted = valid.copy(contentB64 = valid.contentB64.substringBeforeLast(':') + ":AA==")
+        val rows = mutableListOf(checkpoint("other"), corrupted)
+        val node = Node()
+        val other = Node()
+        val (store, fs) = fixture(rows, mapOf("file" to node, "other" to other))
+        assertEquals(2, store.rewind("session", "turn", fs).failed)
+        assertEquals(0, node.writes)
+        assertEquals(0, other.writes)
+        assertEquals("changed", node.text)
+        assertEquals(2, rows.size)
+    }
+
+    private fun realFixture(root: java.io.File, rows: MutableList<CheckpointEntity>): Pair<CheckpointStore, WorkspaceFs> {
+        val dao = proxy<AetherDao> { name, args -> when (name) {
+            "checkpointsForTurn" -> rows.toList()
+            "insertCheckpoint" -> { rows.add(args[0] as CheckpointEntity); Unit }
+            "deleteCheckpoint" -> { rows.remove(args[0]); Unit }
+            else -> error("Unexpected DAO call: $name")
+        } }
+        return CheckpointStore(dao, WorkspaceFileHistory(java.io.File(root, "history"))) to
+            com.aether.app.workspace.FileFs(java.io.File(root, "workspace"))
+    }
+
+    @Test fun `history-backed undo restores exact non UTF8 bytes and keeps original across edits`() = runBlocking {
+        val root = java.nio.file.Files.createTempDirectory("binary-checkpoint").toFile()
+        try {
+            val rows = mutableListOf<CheckpointEntity>()
+            val (store, fs) = realFixture(root, rows)
+            val original = ByteArray(1024 * 1024) { it.toByte() }
+            val middle = byteArrayOf(-1, 0, 4, 44)
+            fs.resolve("data.bin").writeBytes(original)
+            store.snapshot("session", "turn", fs, "data.bin")
+            fs.resolve("data.bin").writeBytes(middle)
+            store.snapshot("session", "turn", fs, "data.bin")
+            assertEquals(1, rows.size)
+            assertTrue(rows.single().contentB64.length < 100)
+            fs.resolve("data.bin").writeBytes(byteArrayOf(3))
+            assertEquals(1, store.rewind("session", "turn", fs).restored)
+            assertArrayEquals(original, fs.resolve("data.bin").openInputStream()!!.use { it.readBytes() })
+            assertTrue(rows.isEmpty())
+            assertTrue(store.history!!.versions("session", fs, "data.bin").any { it.sha256 == WorkspaceFileHistory.hash(middle) })
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun `broken history version leaves checkpoint and current bytes untouched`() = runBlocking {
+        val root = java.nio.file.Files.createTempDirectory("broken-checkpoint").toFile()
+        try {
+            val rows = mutableListOf<CheckpointEntity>()
+            val (store, fs) = realFixture(root, rows)
+            fs.resolve("image.bin").writeBytes(byteArrayOf(-1, 0))
+            store.snapshot("session", "turn", fs, "image.bin")
+            val version = store.history!!.versions("session", fs, "image.bin").single()
+            java.io.File(root, "history/${version.id}.gz").writeText("corrupt")
+            val newBytes = byteArrayOf(1, 2, 3)
+            fs.resolve("image.bin").writeBytes(newBytes)
+            assertEquals(1, store.rewind("session", "turn", fs).failed)
+            assertArrayEquals(newBytes, fs.resolve("image.bin").openInputStream()!!.use { it.readBytes() })
+            assertEquals(1, rows.size)
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun `nonempty directory is refused before a destructive tool can run`() = runBlocking {
+        val root = java.nio.file.Files.createTempDirectory("folder-checkpoint").toFile()
+        try {
+            val rows = mutableListOf<CheckpointEntity>()
+            val (store, fs) = realFixture(root, rows)
+            fs.resolve("tree/nested/file").writeBytes(byteArrayOf(0, -1))
+            assertTrue(runCatching { store.snapshot("session", "turn", fs, "tree") }.isFailure)
+            assertTrue(rows.isEmpty())
+            assertArrayEquals(byteArrayOf(0, -1), fs.resolve("tree/nested/file").openInputStream()!!.use { it.readBytes() })
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun `verified empty local directory is restored but legacy directory is not guessed`() = runBlocking {
+        val root = java.nio.file.Files.createTempDirectory("empty-checkpoint").toFile()
+        try {
+            val rows = mutableListOf<CheckpointEntity>()
+            val (store, fs) = realFixture(root, rows)
+            fs.resolve("empty").mkdirs()
+            store.snapshot("session", "turn", fs, "empty")
+            assertTrue(fs.resolve("empty").deleteVerifiedEmptyDirectory())
+            assertEquals(1, store.rewind("session", "turn", fs).restored)
+            assertTrue(fs.resolve("empty").isDirectory)
+            rows.add(checkpoint("old").copy(contentB64 = "", wasDirectory = true))
+            assertEquals(1, store.rewind("session", "turn", fs).failed)
+            assertFalse(fs.resolve("old").exists)
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun `rewinding an agent created directory preserves untracked shell files and saves removed source`() = runBlocking {
         val root = java.nio.file.Files.createTempDirectory("rewind-safety").toFile()
         try {
@@ -126,6 +238,7 @@ class CheckpointStoreTest {
             val rows = mutableListOf(checkpoint("site", false), checkpoint("site/tracked.js", false))
             val dao = proxy<AetherDao> { name, args -> when (name) {
                 "checkpointsForTurn" -> rows.toList()
+                "insertCheckpoint" -> { rows.add(args[0] as CheckpointEntity); Unit }
                 "deleteCheckpoint" -> { rows.remove(args[0]); Unit }
                 else -> error("Unexpected DAO call: $name")
             } }

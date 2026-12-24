@@ -309,6 +309,18 @@ class FileToolsTest {
     }
 
     @Test
+    fun `checkpointed deletion cannot recursively remove a directory after snapshot`() = runBlocking {
+        file("tree").mkdirs()
+        file("tree/late.bin").writeBytes(byteArrayOf(0, -1))
+        val result = runCatching {
+            DeleteFileTool().execute(buildJsonObject { put("path", "tree"); put("recursive", true) }, ctx().copy(checkpointedFileEdit = true))
+        }
+        assertTrue(result.isFailure)
+        assertTrue(file("tree/late.bin").exists())
+        assertTrue(file("tree/late.bin").readBytes().contentEquals(byteArrayOf(0, -1)))
+    }
+
+    @Test
     fun `delete_file deletes empty directory without recursive`() = runBlocking {
         file("emptydir").mkdirs()
         val r = run(DeleteFileTool(), "path" to "emptydir")

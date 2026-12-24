@@ -197,7 +197,10 @@ class ApplyPatchTool : Tool {
                 if (!dryRun) {
                     when (p.op) {
                         "create" -> ctx.workspace.resolve(p.path).writeText(p.content ?: "")
-                        "delete" -> ctx.workspace.resolve(p.path).delete()
+                        "delete" -> ctx.workspace.resolve(p.path).let { node ->
+                            val deleted = if (ctx.checkpointedFileEdit) node.deleteVerifiedRegularFile() else node.delete()
+                            if (!deleted) throw ToolFailure("Could not safely delete ${p.path}. Earlier patch sections may have been applied; inspect the workspace before retrying.")
+                        }
                         else -> ctx.workspace.resolve(p.path).writeText(p.content ?: "")
                     }
                 }

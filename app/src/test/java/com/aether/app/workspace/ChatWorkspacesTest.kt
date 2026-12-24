@@ -13,7 +13,6 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.lang.reflect.Proxy
 import java.nio.file.Files
-import java.util.Base64
 
 class ChatWorkspacesTest {
     @get:Rule val tmp = TemporaryFolder()
@@ -123,7 +122,7 @@ class ChatWorkspacesTest {
     @Test fun `checkpoint restore resolves each workspace and preserves failed read only checkpoints`() = runBlocking {
         val fs = fixture(false)
         fun cp(id: String) = CheckpointEntity(id, "chat", "turn", fs.key(id, "same.txt"),
-            Base64.getEncoder().encodeToString("$id original".toByteArray()), true, false, 1)
+            CheckpointStore.encodeInline("$id original".toByteArray()), true, false, 1)
         val rows = mutableListOf(cp("a"), cp("b"))
         val dao = Proxy.newProxyInstance(AetherDao::class.java.classLoader, arrayOf(AetherDao::class.java)) { _, method, args ->
             when (method.name) {

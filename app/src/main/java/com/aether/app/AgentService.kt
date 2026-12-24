@@ -132,12 +132,15 @@ data class RunResultNotification(
     val summary: String,
     val notificationTitle: String? = null,
     val subagentCallId: String? = null,
+    val ordinaryReply: Boolean = false,
 )
 
 /** Posts completed-run notifications even when [AgentService] has already stopped. */
 object RunResultNotifications {
     fun post(context: Context, result: RunResultNotification) {
         if (!AppNotifications.enabled(context)) return
+        if (!foregroundReplyRegistry.shouldPost(result.sessionId, result.ok,
+                result.ordinaryReply && result.subagentCallId == null && result.notificationTitle == null)) return
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         createChannels(context, manager)
         AppNotifications.post(context, notificationId(result.subagentCallId?.let { "${result.sessionId}:$it" } ?: result.sessionId), build(context, result))

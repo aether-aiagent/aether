@@ -1,6 +1,7 @@
 package com.aether.app.ui.theme
 
 import com.aether.app.data.AppSettings
+import com.aether.app.data.FeatureAvailability
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test
@@ -17,13 +18,19 @@ class AetherGlassModeTest {
         assertEquals(AetherGlassMode.LIQUID, AetherGlassMode.resolve(true, true, 33))
     }
 
-    @Test fun oldSettingsStayOffAndPortableSettingsRetainBothSwitches() {
+    @Test fun hiddenGlassStaysOffAndPortableSettingsRetainBothSwitches() {
         val old = Json.decodeFromString<AppSettings>("{}")
-        assertFalse(old.aetherGlassEnabled)
-        assertFalse(old.aetherLiquidGlass)
+        // Stored preferences and effective availability are distinct.
+        assertTrue(old.aetherGlassEnabled)
+        assertTrue(old.aetherLiquidGlass)
         assertEquals(.5f, old.aetherGlassTransparency)
-        for (liquid in listOf(false, true)) {
-            val saved = old.copy(aetherGlassEnabled = true, aetherLiquidGlass = liquid, aetherGlassTransparency = .8f)
+        assertFalse(FeatureAvailability.AETHER_GLASS)
+        for (sdk in listOf(26, 30, 31, 32, 33, 36)) {
+            assertEquals(AetherGlassMode.OFF, AetherGlassMode.resolve(
+                old.aetherGlassEnabled && FeatureAvailability.AETHER_GLASS, old.aetherLiquidGlass, sdk))
+        }
+        for (enabled in listOf(false, true)) for (liquid in listOf(false, true)) {
+            val saved = old.copy(aetherGlassEnabled = enabled, aetherLiquidGlass = liquid, aetherGlassTransparency = .8f)
             val restored = Json.decodeFromString<AppSettings>(Json.encodeToString(saved))
             assertEquals(saved, restored)
         }

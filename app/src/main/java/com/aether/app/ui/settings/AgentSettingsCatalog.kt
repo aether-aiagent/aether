@@ -299,7 +299,7 @@ internal object AgentSettingsCatalog {
         // Agent
         AgentSetting("permission_mode", R.string.settings_search_permission_mode_title, SettingsPage.AGENT, enumChoice(PermissionMode.entries.toTypedArray()),
             "Default approvals for Code: CONFIRM_ALL, CONFIRM_RISKY, FULL_AUTO, FULL_ACCESS. You can make it stricter with the user's approval; " +
-                "only the user can loosen it to FULL_AUTO or FULL_ACCESS.", R.string.settings_anchor_default_permission,
+                "only the user can loosen it; FULL_AUTO and FULL_ACCESS are always user-only.", R.string.settings_anchor_default_permission,
             "approvals permissions full access auto", sensitive = true, userOnlyValues = setOf("FULL_AUTO", "FULL_ACCESS"),
             read = { it.permissionMode.name }, write = { r, v -> r.setPermissionMode(PermissionMode.valueOf(v)) }),
         AgentSetting("max_iterations", R.string.settings_search_tool_iterations_title, SettingsPage.AGENT, SettingKind.Range(0.0, 1_000.0, RangeUnit.COUNT),

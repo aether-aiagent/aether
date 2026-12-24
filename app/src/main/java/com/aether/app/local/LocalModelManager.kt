@@ -48,6 +48,37 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 class LocalModelManager(private val context: Context) {
     val gpuSupport = GpuSupport(context)
+
+    /** Probe only on explicit demand and off the UI thread. */
+    suspend fun runtimeAvailable(): Boolean = withContext(Dispatchers.IO) { nativeOrNull != null }
+
+    private fun createRequest(): Long = nativeCall { requireLocalRuntime().create() }
+
+    // Called only while holding gate; never leave a dangling handle in the UI.
+    private fun finishRequest(request: Long) {
+        try {
+            nativeCleanup(Unit) { LocalNative.destroy(request) }
+        } finally {
+            handle = 0
+            _running.value = null
+        }
+    }
+
+    private fun cancelRequest(request: Long) {
+        nativeCleanup(Unit) { LocalNative.cancel(request) }
+    }
+
+    private fun wasCancelled(request: Long) = nativeCleanup(true) { LocalNative.isCancelled(request) }
+
+    private fun releaseIfCached(id: String) {
+        if (Process.is64Bit() && nativeOrNull != null && nativeCleanup(false) {
+                LocalNative.isModelCached(store.file(id).absolutePath.toByteArray(Charsets.UTF_8))
+            }) {
+            releaseWarmRuntime()
+            _loaded.value = null
+        }
+    }
+
     // Screens ask for the GPU name often. Once the backend is loaded the answer is cached, so they never
     // wait behind a running generation and never hold up an unload or a removal.
     suspend fun gpuDevice(): String = withContext(Dispatchers.IO) {
@@ -55,7 +86,7 @@ class LocalModelManager(private val context: Context) {
     }
     suspend fun releaseCachedModel() = withContext(Dispatchers.IO) {
         inference.withLock {
-            if (Process.is64Bit()) LocalNative.releaseCachedModel()
+            releaseWarmRuntime()
             _loaded.value?.let { id -> _status.update { it - id } }
             _loaded.value = null
         }
@@ -67,10 +98,7 @@ class LocalModelManager(private val context: Context) {
         // Nothing of this model is in memory, so there is no reason to wait for another model's work.
         if (_loaded.value != id && running.value != id) { _status.update { it - id }; return@withContext }
         inference.withLock {
-            if (Process.is64Bit() && LocalNative.isModelCached(store.file(id).absolutePath.toByteArray(Charsets.UTF_8))) {
-                LocalNative.releaseCachedModel()
-                _loaded.value = null
-            }
+            releaseIfCached(id)
             _status.update { it - id }
         }
     }
@@ -264,7 +292,7 @@ class LocalModelManager(private val context: Context) {
 
     internal fun interruptDownload(id: String) {
         synchronized(gate) {
-            if (activeId == id) { cancelled.set(true); downloadCall?.cancel(); if (handle != 0L && running.value == id) LocalNative.cancel(handle) }
+            if (activeId == id) { cancelled.set(true); downloadCall?.cancel(); if (handle != 0L && running.value == id) cancelRequest(handle) }
         }
     }
 
@@ -286,6 +314,7 @@ class LocalModelManager(private val context: Context) {
     }
 
     private suspend fun installSafetensors(model: LocalModelSpec, stopped: () -> Boolean, progress: suspend (Long, Long) -> Unit) {
+        requireLocalRuntime() // Do not start a multi-GB transfer that this APK cannot convert.
         synchronized(gate) {
             check(model.id !in blocked && !stopped()) { "Download cancelled." }
             cancelled.set(false); activeId = model.id
@@ -322,14 +351,14 @@ class LocalModelManager(private val context: Context) {
             inference.withLock {
                 synchronized(gate) {
                     check(model.id !in blocked && !stopped() && !cancelled.get()) { "Conversion cancelled." }
-                    handle = LocalNative.create(); _running.value = model.id
+                    handle = createRequest(); _running.value = model.id
                 }
                 try {
                     converting = true
                     setStatus(model.id, "Converting safetensors to Q4 GGUF")
-                    LocalNative.convertSafetensors(handle, source.absolutePath.toByteArray(), target.absolutePath.toByteArray(), limits(model.id).threads)
+                    nativeCall { LocalNative.convertSafetensors(handle, source.absolutePath.toByteArray(), target.absolutePath.toByteArray(), limits(model.id).threads) }
                     check(!cancelled.get() && !stopped()) { "Conversion cancelled." }
-                } finally { synchronized(gate) { LocalNative.destroy(handle); handle = 0; _running.value = null } }
+                } finally { synchronized(gate) { finishRequest(handle) } }
             }
             val metadata = target.inputStream().use { GgufMetadata.inspect(readPrefix(it, GgufMetadata.PROBE_BYTES)) }
             val converted = model.copy(bytes = target.length(), maxContext = metadata.maxContext, kvBytesPerToken = metadata.kvBytesPerToken)
@@ -375,6 +404,7 @@ class LocalModelManager(private val context: Context) {
     /** Copy a file/folder into app storage; the source and its permissions are not retained. */
     suspend fun importFromFiles(uri: Uri, format: LocalModelFormat, progress: (String) -> Unit): LocalModelSpec = withContext(Dispatchers.IO) {
         transfers.withLock {
+            if (format == LocalModelFormat.SAFETENSORS) requireLocalRuntime()
             val documents = LocalModelDocuments(context.contentResolver)
             val files = if (format == LocalModelFormat.GGUF) listOf(documents.file(uri)) else documents.folder(uri)
             if (format == LocalModelFormat.GGUF) require(files.single().name.endsWith(".gguf", true) &&
@@ -426,17 +456,17 @@ class LocalModelManager(private val context: Context) {
                     coroutineScope {
                         val watcher = launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
                             try { awaitCancellation() }
-                            finally { synchronized(gate) { if (handle != 0L && _running.value == id) LocalNative.cancel(handle) } }
+                            finally { synchronized(gate) { if (handle != 0L && _running.value == id) cancelRequest(handle) } }
                         }
                         try {
                             inference.withLock {
                                 currentCoroutineContext().ensureActive()
-                                synchronized(gate) { handle = LocalNative.create(); _running.value = id }
+                                synchronized(gate) { handle = createRequest(); _running.value = id }
                                 try {
                                     progress("Converting safetensors to GGUF")
-                                    LocalNative.convertSafetensors(handle, staging.absolutePath.toByteArray(), target.absolutePath.toByteArray(), limits.threads)
+                                    nativeCall { LocalNative.convertSafetensors(handle, staging.absolutePath.toByteArray(), target.absolutePath.toByteArray(), limits.threads) }
                                     currentCoroutineContext().ensureActive()
-                                } finally { synchronized(gate) { LocalNative.destroy(handle); handle = 0; _running.value = null } }
+                                } finally { synchronized(gate) { finishRequest(handle) } }
                             }
                         } finally { watcher.cancel() }
                     }
@@ -462,7 +492,7 @@ class LocalModelManager(private val context: Context) {
     fun cancelDownload(id: String) {
         synchronized(gate) {
             blocked.add(id)
-            if (activeId == id) { cancelled.set(true); downloadCall?.cancel(); if (handle != 0L && running.value == id) LocalNative.cancel(handle) }
+            if (activeId == id) { cancelled.set(true); downloadCall?.cancel(); if (handle != 0L && running.value == id) cancelRequest(handle) }
         }
         WorkManager.getInstance(context).cancelUniqueWork(workName(id))
     }
@@ -477,10 +507,7 @@ class LocalModelManager(private val context: Context) {
             // loading it. When it is not in memory there is no reason to wait for another model's work.
             if (_loaded.value != id && running.value != id) deleteModel(id)
             else inference.withLock {
-                if (Process.is64Bit() && LocalNative.isModelCached(store.file(id).absolutePath.toByteArray(Charsets.UTF_8))) {
-                    LocalNative.releaseCachedModel()
-                    _loaded.value = null
-                }
+                releaseIfCached(id)
                 deleteModel(id)
             }
         }
@@ -504,7 +531,7 @@ class LocalModelManager(private val context: Context) {
 
     fun stop(id: String? = null) {
         synchronized(gate) {
-            if (handle != 0L && (id == null || running.value == id)) LocalNative.cancel(handle)
+            if (handle != 0L && (id == null || running.value == id)) cancelRequest(handle)
         }
     }
 
@@ -512,6 +539,7 @@ class LocalModelManager(private val context: Context) {
         val model = requireNotNull(find(id)) { "Unknown local model." }
         val limits = limits(id)
         limits.validate()
+        requireLocalRuntime()
         // Ask before taking the lock, so an open warning never blocks an unload or another chat.
         confirmResources(model, limits)
         inference.withLock {
@@ -520,18 +548,18 @@ class LocalModelManager(private val context: Context) {
                 experimental && limits.backend != LocalBackend.CPU && runCatching { gpuSupport.device().isNotBlank() }.getOrDefault(false))
             val request = synchronized(gate) {
                 check(id !in blocked && store.installed(model)) { "Local model is not installed." }
-                LocalNative.create().also { handle = it; _running.value = id }
+                createRequest().also { handle = it; _running.value = id }
             }
             try {
                 setStatus(id, if (useGpu) "Loading model on GPU (Vulkan)" else "Loading model on CPU")
                 var actualGpu = useGpu
                 try {
-                    LocalNative.loadModel(request, store.file(id).absolutePath.toByteArray(Charsets.UTF_8), useGpu)
+                    nativeCall { LocalNative.loadModel(request, store.file(id).absolutePath.toByteArray(Charsets.UTF_8), useGpu) }
                 } catch (e: Exception) {
-                    if (!LocalAccelerationPolicy.retryOnCpu(useGpu, false,
-                            e is CancellationException || LocalNative.isCancelled(request))) throw e
+                    if (e is LocalRuntimeUnavailable || !LocalAccelerationPolicy.retryOnCpu(useGpu, false,
+                            e is CancellationException || wasCancelled(request))) throw e
                     actualGpu = false
-                    LocalNative.loadModel(request, store.file(id).absolutePath.toByteArray(Charsets.UTF_8), false)
+                    nativeCall { LocalNative.loadModel(request, store.file(id).absolutePath.toByteArray(Charsets.UTF_8), false) }
                 }
                 _loaded.value = id
                 setStatus(id, if (actualGpu) "Ready · GPU (Vulkan)" else if (useGpu) context.getString(com.aether.app.R.string.local_gpu_ready_fallback) else "Ready · CPU")
@@ -540,11 +568,9 @@ class LocalModelManager(private val context: Context) {
                 throw e
             } finally {
                 synchronized(gate) {
-                    LocalNative.destroy(request)
-                    handle = 0
-                    _running.value = null
+                    finishRequest(request)
                 }
-                val cachedPath = LocalNative.cachedModelPath()
+                val cachedPath = nativeCleanup("") { LocalNative.cachedModelPath() }
                 _loaded.value = models.value.firstOrNull { store.file(it.id).absolutePath == cachedPath }?.id
             }
         }
@@ -554,6 +580,7 @@ class LocalModelManager(private val context: Context) {
         val model = requireNotNull(find(id)) { "Unknown local model." }
         val limits = limits(id)
         limits.validate()
+        requireLocalRuntime()
         confirmResources(model, limits)
         inference.withLock {
             val counts = localBenchmarkThreadCounts(device().cores, limits.threads, limits.promptThreads ?: limits.threads)
@@ -564,7 +591,7 @@ class LocalModelManager(private val context: Context) {
             }
             val request = synchronized(gate) {
                 check(id !in blocked && store.installed(model)) { "Local model is not installed." }
-                LocalNative.create().also { handle = it; _running.value = id }
+                createRequest().also { handle = it; _running.value = id }
             }
             var state = LocalBenchmarkProgress(total = backends.size * (4 + counts.size * 6))
             fun publish(next: LocalBenchmarkProgress) { state = next; onUpdate(next) }
@@ -579,30 +606,30 @@ class LocalModelManager(private val context: Context) {
                     try {
                         val experimental = com.aether.app.data.SettingsRepository(context).settings.first().localModelExperimental
                         for (backend in backends) {
-                            if (LocalNative.isCancelled(request)) break
+                            if (wasCancelled(request)) break
                             try {
                                 if (backend == LocalBackend.GPU) {
                                     check(experimental) { "Enable experimental GPU support in Local models first." }
-                                    check(gpuSupport.device().isNotBlank()) { "Install GPU support before testing the GPU." }
+                                    check(nativeCall { gpuSupport.device() }.isNotBlank()) { "Install GPU support before testing the GPU." }
                                 }
                                 fun run(phase: LocalBenchmarkPhase, generation: Int, prompt: Int, repeat: Int): Pair<Double, Double> {
-                                    if (LocalNative.isCancelled(request) || !job.isActive) throw CancellationException("Benchmark stopped")
+                                    if (wasCancelled(request) || !job.isActive) throw CancellationException("Benchmark stopped")
                                     publish(state.copy(backend = backend, phase = phase, generationThreads = generation,
                                         promptThreads = prompt, repeat = repeat, currentPrompt = (repeat - 1).coerceIn(0, 2), liveAnswer = "", livePhase = "loading", liveTokens = 0, liveTps = 0.0, livePromptTps = 0.0, liveGenerationTps = 0.0))
-                                    val raw = LocalNative.benchmark(request, requestPath, backend == LocalBackend.GPU, generation, prompt,
+                                    val raw = nativeCall { LocalNative.benchmark(request, requestPath, backend == LocalBackend.GPU, generation, prompt,
                                         object : LocalNative.BenchmarkCallback {
                                             override fun onOutput(bytes: ByteArray): Boolean {
                                                 publish(state.copy(liveAnswer = bytes.toString(Charsets.UTF_8)))
-                                                return job.isActive && !LocalNative.isCancelled(request)
+                                                return job.isActive && !wasCancelled(request)
                                             }
                                             override fun onProgress(phase: String, tokens: Int, seconds: Double): Boolean {
                                                 publish(state.copy(livePhase = phase, liveTokens = tokens,
                                                     liveTps = if (seconds > 0) tokens / seconds else 0.0,
                                                     livePromptTps = if (phase == "prompt" && seconds > 0) tokens / seconds else state.livePromptTps,
                                                     liveGenerationTps = if (phase == "generation" && seconds > 0) tokens / seconds else state.liveGenerationTps))
-                                                return job.isActive && !LocalNative.isCancelled(request)
+                                                return job.isActive && !wasCancelled(request)
                                             }
-                                        }, LOCAL_BENCHMARK_PROMPTS[(repeat - 1).coerceIn(0, 2)].toByteArray(Charsets.UTF_8))
+                                        }, LOCAL_BENCHMARK_PROMPTS[(repeat - 1).coerceIn(0, 2)].toByteArray(Charsets.UTF_8)) }
                                     val values = Json.parseToJsonElement(raw.toString(Charsets.UTF_8)).jsonObject
                                     val answer = values.getValue("text").jsonPrimitive.content
                                     val promptIndex = (repeat - 1).coerceIn(0, 2)
@@ -634,18 +661,18 @@ class LocalModelManager(private val context: Context) {
                                 publish(state.copy(recommendations = state.recommendations + LocalBenchmarkRecommendation(backend,
                                     bestGeneration.generationThreads, bestPrompt.promptThreads, verified.generationTps, verified.promptTps)))
                             } catch (e: Exception) {
-                                if (e is CancellationException || LocalNative.isCancelled(request) || !job.isActive) break
+                                if (e is CancellationException || wasCancelled(request) || !job.isActive) break
                                 publish(state.copy(errors = state.errors + "${backend.name}: ${e.message ?: "Benchmark failed"}"))
                             }
                         }
-                        publish(state.copy(finished = true, stopped = LocalNative.isCancelled(request)))
+                        publish(state.copy(finished = true, stopped = wasCancelled(request)))
                     } finally { watcher.cancel() }
                 }
             } finally {
-                LocalNative.releaseCachedModel()
+                releaseWarmRuntime()
                 _loaded.value = null
                 _status.update { it - id }
-                synchronized(gate) { LocalNative.destroy(request); handle = 0; _running.value = null }
+                synchronized(gate) { finishRequest(request) }
             }
         }
     }
@@ -655,7 +682,7 @@ class LocalModelManager(private val context: Context) {
         emitBytes: suspend (ByteArray) -> Unit,
     ): IntArray {
         val model = requireNotNull(find(id)) { "Unknown local model." }
-        val limits = withContext(Dispatchers.IO) { limits(id) }
+        val limits = withContext(Dispatchers.IO) { requireLocalRuntime(); limits(id) }
         limits.validate()
         confirmResources(model, limits)
         return inference.withLock { generateLocked(id, model, limits, roles, contents, outputCap, emitBytes) }
@@ -667,7 +694,7 @@ class LocalModelManager(private val context: Context) {
     ): IntArray {
         synchronized(gate) {
             check(id !in blocked && store.installed(model)) { "Local model is not installed. Download it in Settings > Local models." }
-            handle = LocalNative.create()
+            handle = createRequest()
             _running.value = id
         }
         return try {
@@ -677,13 +704,13 @@ class LocalModelManager(private val context: Context) {
                 val worker = launch(Dispatchers.IO) {
                     val workerContext = coroutineContext
                     try {
-                        result = LocalNative.generate(handle, store.file(id).absolutePath.toByteArray(Charsets.UTF_8), roles, contents,
+                        result = nativeCall { LocalNative.generate(handle, store.file(id).absolutePath.toByteArray(Charsets.UTF_8), roles, contents,
                             limits.context, limits.input, minOf(limits.output, outputCap.coerceAtLeast(1)),
                             limits.threads, object : LocalNative.Callback {
                                 override fun onToken(data: ByteArray): Boolean = kotlinx.coroutines.runBlocking(workerContext) {
                                     try { bytes.send(data); true } catch (_: CancellationException) { false }
                                 }
-                            })
+                            }) }
                     } finally { bytes.close() }
                 }
                 try {
@@ -698,9 +725,7 @@ class LocalModelManager(private val context: Context) {
             }
         } finally {
             synchronized(gate) {
-                LocalNative.destroy(handle)
-                handle = 0
-                _running.value = null
+                finishRequest(handle)
             }
         }
     }
@@ -710,7 +735,7 @@ class LocalModelManager(private val context: Context) {
         emitBytes: suspend (ByteArray) -> Unit,
     ): kotlinx.serialization.json.JsonObject {
         val model = requireNotNull(find(id)) { "Unknown local model." }
-        val limits = withContext(Dispatchers.IO) { limits(id) }
+        val limits = withContext(Dispatchers.IO) { requireLocalRuntime(); limits(id) }
         limits.validate()
         confirmResources(model, limits)
         return inference.withLock { generateChatLocked(id, model, limits, request, images, outputCap, cacheKey, emitBytes) }
@@ -727,7 +752,7 @@ class LocalModelManager(private val context: Context) {
         }
         synchronized(gate) {
             check(id !in blocked && store.installed(model)) { "Local model is not installed. Download it in Settings > Local models." }
-            handle = LocalNative.create()
+            handle = createRequest()
             _running.value = id
         }
         return try {
@@ -740,7 +765,7 @@ class LocalModelManager(private val context: Context) {
                     val workerContext = coroutineContext
                     try {
                         var outputStarted = false
-                        fun generate(useGpu: Boolean) = LocalNative.generateChat(handle, store.file(id).absolutePath.toByteArray(Charsets.UTF_8),
+                        fun generate(useGpu: Boolean) = nativeCall { LocalNative.generateChat(handle, store.file(id).absolutePath.toByteArray(Charsets.UTF_8),
                             (if (model.projector != null) store.projectorFile(id).absolutePath else "").toByteArray(Charsets.UTF_8),
                             request, images, limits.context, limits.input, minOf(limits.output, outputCap.coerceAtLeast(1)),
                             limits.threads, limits.promptThreads ?: limits.threads, useGpu, cacheKey.orEmpty().toByteArray(Charsets.UTF_8), object : LocalNative.ChatCallback {
@@ -764,10 +789,10 @@ class LocalModelManager(private val context: Context) {
                                         true
                                     } catch (_: CancellationException) { false }
                                 }
-                            })
+                            }) }
                         result = try { generate(gpu) } catch (e: Exception) {
-                            if (!LocalAccelerationPolicy.retryOnCpu(gpu, outputStarted,
-                                    e is CancellationException || e.message.orEmpty().contains("stopped", true) || !workerContext.isActive || LocalNative.isCancelled(handle))) throw e
+                            if (e is LocalRuntimeUnavailable || !LocalAccelerationPolicy.retryOnCpu(gpu, outputStarted,
+                                    e is CancellationException || e.message.orEmpty().contains("stopped", true) || !workerContext.isActive || wasCancelled(handle))) throw e
                             actualGpu = false
                             fellBack = true
                             setStatus(id, context.getString(com.aether.app.R.string.local_gpu_fallback))
@@ -792,11 +817,9 @@ class LocalModelManager(private val context: Context) {
             throw e
         } finally {
             synchronized(gate) {
-                LocalNative.destroy(handle)
-                handle = 0
-                _running.value = null
+                finishRequest(handle)
             }
-            val cachedPath = LocalNative.cachedModelPath()
+            val cachedPath = nativeCleanup("") { LocalNative.cachedModelPath() }
             _loaded.value = models.value.firstOrNull { store.file(it.id).absolutePath == cachedPath }?.id
         }
     }

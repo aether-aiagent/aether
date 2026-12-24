@@ -18,7 +18,11 @@ import java.io.File
 
 @Keep
 internal object DeviceHardware {
-    init { System.loadLibrary("aether_device") }
+    private val driver by optionalRuntime { System.loadLibrary("aether_device"); Unit }
+    fun availableNeuralDevices(): Array<String> {
+        if (driver == null) return emptyArray()
+        return try { neuralDevices() } catch (_: LinkageError) { emptyArray() }
+    }
     external fun neuralDevices(): Array<String>
 }
 internal data class NeuralDriver(val type: Int, val name: String, val version: String)
@@ -43,7 +47,7 @@ internal class DeviceTelemetry(private val context: Context) {
 
     fun hardware(): HardwareSnapshot {
         val graphics = graphics()
-        val drivers = if (Build.VERSION.SDK_INT >= 29) runCatching { DeviceHardware.neuralDevices().mapNotNull {
+        val drivers = if (Build.VERSION.SDK_INT >= 29) runCatching { DeviceHardware.availableNeuralDevices().mapNotNull {
             val fields = it.split('\t', limit = 3)
             if (fields.size < 2) null else NeuralDriver(fields[0].toIntOrNull() ?: 0, fields[1], fields.getOrElse(2) { "" })
         } }.getOrDefault(emptyList()) else emptyList()

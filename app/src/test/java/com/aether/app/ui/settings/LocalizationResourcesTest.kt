@@ -8,7 +8,7 @@ import org.junit.Test
 import org.w3c.dom.Element
 
 class LocalizationResourcesTest {
-    private fun strings(locale: String): Map<String, String> = buildMap {
+    private fun rawStrings(locale: String): Map<String, String> = buildMap {
         File("src/main/res/$locale").listFiles().orEmpty().filter { it.extension == "xml" }.forEach { file ->
             val nodes = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file)
                 .getElementsByTagName("string")
@@ -22,7 +22,69 @@ class LocalizationResourcesTest {
         }
     }
 
-    @Test fun chineseCoversEveryTranslatableUiString() {
+    // Existing localized resources remain mandatory. These reviewed Studio extension
+    // files shipped only in English and Russian; Android falls back to values/.
+    // Exact key-set fingerprints catch unreviewed additions or removals.
+    private val reviewedExtensionFiles = mapOf(
+        "aether_studio_polish.xml" to "090008edd08a65eedff15783a502b601b09ba7668b7dd5afc62e3adf7d5fd1ef", // 2 strings
+        "aether_studio_strings.xml" to "36ec15a9e880dda1ab1ec969a769f46cda9df875a213f905bfb73c58e4504759", // 23 strings
+        "code_workspace.xml" to "1e8983fbed05b52c5f75c04330ca90ee1394f52c94048d9a8cb464c9b680518a", // 90 strings
+        "compact_agent_strings.xml" to "74abef5bb7f0fbd12dcc42bbcebd12948c2b5eefe99b6589a254662de3c34057", // 6 strings
+        "developer_panel.xml" to "e09a33ef0db77976c52ccc30e10062dd7e58005c3d7aed05ef838b29f33c8b2b", // 17 strings
+        "local_engine_glass.xml" to "bfd3c8591200bc6e7ce5b8c4c95f31dcfb00ffc8880ff9ab29018b95ee6121d0", // 2 strings
+    )
+
+    private val reviewedFallbackKeys: Set<String> by lazy {
+        buildSet {
+            for ((name, expectedFingerprint) in reviewedExtensionFiles) {
+                val file = File("src/main/res/values/$name")
+                assertTrue("Reviewed default extension missing: $name", file.isFile)
+                val nodes = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+                    .parse(file).getElementsByTagName("string")
+                val keys = (0 until nodes.length).map { nodes.item(it) as Element }
+                    .filter { it.getAttribute("translatable") != "false" }
+                    .map { it.getAttribute("name") }.sorted()
+                val digest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(keys.joinToString("\n").toByteArray(Charsets.UTF_8))
+                    .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+                assertEquals("Review changed English/Russian extension $name", expectedFingerprint, digest)
+                addAll(keys)
+            }
+        }
+    }
+
+    private fun withReviewedFallbacks(
+        defaults: Map<String, String>, localized: Map<String, String>, allowed: Set<String>, locale: String,
+    ): Map<String, String> {
+        val missing = defaults.keys - localized.keys
+        val unexpected = missing - allowed
+        assertTrue("Unreviewed missing translations in $locale: ${unexpected.sorted()}", unexpected.isEmpty())
+        return defaults.filterKeys { it in missing } + localized
+    }
+
+    private fun strings(locale: String): Map<String, String> {
+        val localized = rawStrings(locale)
+        if (locale == "values" || locale == "values-ru") return localized
+        return withReviewedFallbacks(rawStrings("values"), localized, reviewedFallbackKeys, locale)
+    }
+
+    @Test fun reviewedFallbacksPreserveExistingLocalizedValues() {
+        val defaults = mapOf("old" to "English", "extension" to "Default")
+        assertEquals(mapOf("old" to "Local", "extension" to "Default"),
+            withReviewedFallbacks(defaults, mapOf("old" to "Local"), setOf("extension"), "test"))
+        assertEquals(mapOf("old" to "Local", "extension" to "Translated"),
+            withReviewedFallbacks(defaults, mapOf("old" to "Local", "extension" to "Translated"), setOf("extension"), "test"))
+    }
+
+    @Test fun unreviewedFallbackIsRejected() {
+        val error = runCatching {
+            withReviewedFallbacks(mapOf("old" to "Required"), emptyMap(), setOf("extension"), "test")
+        }.exceptionOrNull()
+        assertTrue(error is AssertionError)
+        assertTrue(error?.message.orEmpty().contains("old"))
+    }
+
+    @Test fun chineseCoversEveryRequiredUiStringWithReviewedFallbacks() {
         assertEquals(strings("values").keys, strings("values-zh-rCN").keys)
     }
 
@@ -98,7 +160,7 @@ class LocalizationResourcesTest {
         }
     }
 
-    @Test fun indonesianCoversEveryTranslatableUiString() {
+    @Test fun indonesianCoversEveryRequiredUiStringWithReviewedFallbacks() {
         assertEquals(strings("values").keys, strings("values-in").keys)
     }
 
@@ -151,7 +213,7 @@ class LocalizationResourcesTest {
         }
     }
 
-    @Test fun arabicCoversEveryTranslatableUiString() {
+    @Test fun arabicCoversEveryRequiredUiStringWithReviewedFallbacks() {
         assertEquals(strings("values").keys, strings("values-ar").keys)
     }
 
@@ -204,7 +266,7 @@ class LocalizationResourcesTest {
         }
     }
 
-    @Test fun persianCoversEveryTranslatableUiString() {
+    @Test fun persianCoversEveryRequiredUiStringWithReviewedFallbacks() {
         assertEquals(strings("values").keys, strings("values-fa").keys)
     }
 

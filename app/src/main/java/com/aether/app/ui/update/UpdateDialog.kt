@@ -80,6 +80,7 @@ fun UpdateDialog(
     onUpdate: () -> Unit,
     onOpenSystemInstaller: (File) -> Unit = {},
     onOpenUnknownSources: () -> Unit = {},
+    onSkipVersion: (() -> Unit)? = null,
 ) {
     var lastRelease by remember { mutableStateOf<UpdateManager.LatestRelease?>(null) }
     val currentRelease = when (step) {
@@ -157,6 +158,12 @@ fun UpdateDialog(
                 Spacer(Modifier.height(14.dp))
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
                 Spacer(Modifier.height(14.dp))
+
+                if (step is UpdateManager.Step.Available && onSkipVersion != null) {
+                    TextButton(onClick = onSkipVersion, modifier = Modifier.align(Alignment.End)) {
+                        Text(stringResource(R.string.ui_skip_update_version))
+                    }
+                }
 
                 UpdateActions(
                     step = step,

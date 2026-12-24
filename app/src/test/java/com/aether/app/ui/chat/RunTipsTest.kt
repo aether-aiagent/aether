@@ -1,22 +1,36 @@
 package com.aether.app.ui.chat
 
 import com.aether.app.data.AppSettings
+import com.aether.app.data.FeatureAvailability
 import com.aether.app.data.SteeringMode
 import com.aether.app.ui.settings.SettingsPage
 import com.aether.app.ui.settings.settingsDeepLink
 import com.aether.app.ui.settings.settingsDeepLinkAnchor
 import com.aether.app.ui.settings.settingsTarget
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RunTipsTest {
-    private val settings = AppSettings()
+    private val settings = AppSettings(runTipsEnabled = true)
 
     @Test fun idsAreUnique() {
         assertEquals(RunTips.all.size, RunTips.all.map { it.id }.toSet().size)
+    }
+
+    @Test fun tipsAreOptIn() {
+        val defaults = AppSettings()
+        assertFalse(defaults.runTipsEnabled)
+        assertNull(RunTips.next(defaults, isChat = true))
+        assertNull(RunTips.next(defaults, isChat = false))
+    }
+
+    @Test fun hiddenGlassShowsNoTipEvenWhenPreferenceIsOff() {
+        assertEquals(FeatureAvailability.AETHER_GLASS,
+            RunTips.all.single { it.id == "glass" }.relevant(settings.copy(aetherGlassEnabled = false)))
     }
 
     @Test fun turningTipsOffShowsNothing() {

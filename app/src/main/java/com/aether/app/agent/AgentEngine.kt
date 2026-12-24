@@ -20,6 +20,7 @@ import com.aether.app.workspace.ChatWorkspaceFs
 import com.aether.app.workspace.UnboundedFileFs
 import com.aether.app.workspace.WorkspaceFs
 import com.aether.app.workspace.workspacePaths
+import com.aether.app.workspace.readUtf8ForEdit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -1623,6 +1624,7 @@ class AgentEngine(
             onPackageProgress = { emitEvent(AgentEvent.PackageProgress(call.id, it)) },
             configuration = runConfig?.config,
             skills = runConfig?.skills,
+            checkpointedFileEdit = true,
             imageInputAllowed = requestOptions.modelCatalogs[config.id]?.firstOrNull { it.id == config.model }?.imageInput
                 ?: com.aether.app.llm.visionCapable(config.model))
 
@@ -1903,14 +1905,21 @@ class AgentEngine(
         val beforeTexts = LinkedHashMap<String, Pair<Boolean, String?>>()
         val shellBefore = if (call.name == "shell") CodeActivityCapture.capture(workspace) else null
         checkpointTargets(call.name, args).forEach { path ->
-            try { checkpointer.snapshot(sessionId, turnId, checkpointWorkspace, route.path(path)) }
+            try {
+                // mkdir on an existing directory is a no-op; do not ask for an
+                // impossible full-tree backup just to report it already exists.
+                if (call.name == "create_dir" && workspace.resolve(path).isDirectory) return@forEach
+                checkpointer.snapshot(sessionId, turnId, checkpointWorkspace, route.path(path))
+            }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) { return ToolResult(false, "Could not save undo for ${route.label ?: "workspace"}/$path: ${e.message}. No edit was made.") }
             runCatching {
                 val node = workspace.resolve(path)
                 beforeTexts[path] =
                     if (node.exists && node.isFile) {
-                        true to (if (node.length <= 512_000) node.readText() else null)
+                        true to (if (node.length <= 512_000) runCatching {
+                            node.readUtf8ForEdit().takeUnless { '\u0000' in it }
+                        }.getOrNull() else null)
                     } else {
                         false to null
                     }
@@ -2064,10 +2073,11 @@ class AgentEngine(
                 runCatching {
                     val node = workspace.resolve(path)
                     val nodeIsFile = node.exists && node.isFile
-                    val after =
-                        if (nodeIsFile && node.length <= 512_000) node.readText() else ""
-                    val textsKnown = (!existedBefore || before != null) && (!nodeIsFile || node.length <= 512_000) &&
-                        before?.contains('\u0000') != true && !after.contains('\u0000')
+                    val afterText = if (nodeIsFile && node.length <= 512_000) runCatching {
+                        node.readUtf8ForEdit().takeUnless { '\u0000' in it }
+                    }.getOrNull() else null
+                    val after = afterText.orEmpty()
+                    val textsKnown = (!existedBefore || before != null) && (!nodeIsFile || afterText != null)
                     val exactCounts = if (textsKnown) com.aether.app.core.Diff.exactLineCounts(before.orEmpty(), after) else null
                     val (added, removed) = exactCounts ?: com.aether.app.core.Diff.lineCounts(before.orEmpty(), after)
                     val changedLines = added > 0 || removed > 0

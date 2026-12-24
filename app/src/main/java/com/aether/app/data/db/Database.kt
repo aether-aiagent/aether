@@ -178,6 +178,7 @@ data class CheckpointEntity(
     val sessionId: String,
     val turnId: String,
     val relPath: String,
+    // Column retained for compatibility. New rows store a versioned checkpoint token.
     val contentB64: String,
     val existedBefore: Boolean,
     val wasDirectory: Boolean = false,

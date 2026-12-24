@@ -20,6 +20,7 @@ import com.aether.app.workspace.ChatWorkspaceSelection
 import com.aether.app.workspace.ChatWorkspaceFs
 import com.aether.app.workspace.workspacePaths
 import com.aether.app.workspace.workspacePathsOverlap
+import com.aether.app.workspace.readUtf8ForEdit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.CompletableDeferred
@@ -817,7 +818,9 @@ class RunManager(
                     val goalPending = completed && mode != AgentMode.PLAN && record.automationRunId == null &&
                         !hasActiveSubagents(sid) && controls.flow(sid).value.let { it.goal?.checking == true && it.queue.isEmpty() }
                     val result = if (notifyOnFinish && !goalPending) notifyFinished(sid, if (completed) live.value.error else
-                        controls.flow(sid).value.reason ?: "Task paused") else null
+                        controls.flow(sid).value.reason ?: "Task paused",
+                        ordinaryReply = completed && mode == AgentMode.ACT && record.automationRunId == null &&
+                            record.goal == null && controls.flow(sid).value.goal == null && !goalContinuation && !subagentContinuation) else null
                     end = RunFollowUps.End(sid, runId,
                         finishedNotification = completed && (!notifyOnFinish || goalPending || result?.ok == true),
                         recoverableInterruption = !completed && !cancelled && recoverableInterruption,
@@ -1542,7 +1545,7 @@ class RunManager(
                 val node = runCatching { fs.resolve(path) }.getOrNull()
                 val exists = node?.exists == true && node.isFile
                 val text = if (exists && node != null && node.length <= 512_000) {
-                    runCatching { node.readText() }.getOrNull()
+                    runCatching { node.readUtf8ForEdit().takeUnless { '\u0000' in it } }.getOrNull()
                 } else {
                     null
                 }
@@ -1566,11 +1569,13 @@ class RunManager(
         check(change.hasBase) { "The original file content is unavailable" }
         val node = fs.resolve(change.relPath)
         check(!node.exists || (node.isFile && !node.isBinary() && node.length <= 1000000)) { "File cannot be safely restored" }
-        val current = if (node.exists) node.readText() else ""
+        val current = if (node.exists) node.readUtf8ForEdit() else ""
+        check('\u0000' !in current) { "Binary file cannot be restored through a text diff" }
         check(node.exists == expectedExists && current == expected) { "File changed since this preview. Reopen it before undoing." }
         val base = if (change.isNew) "" else change.baseGzip?.let {
             java.util.zip.GZIPInputStream(it.inputStream()).bufferedReader(Charsets.UTF_8).use { reader -> reader.readText() }
         } ?: error("The original file content is unavailable")
+        if (!change.isNew) checkpoints.requireVerifiedTextBaseline(sessionId, fs, change.relPath, base)
         val restored = if (section == null) base else {
             check(section in com.aether.app.core.Diff.undoSections(base, current)) { "Section no longer matches" }
             com.aether.app.core.Diff.undoSection(current, expected, section)
@@ -1578,7 +1583,7 @@ class RunManager(
         // Retain a checkpoint of the undo itself so this action is recoverable too.
         checkpoints.snapshot(sessionId, "undo-${UUID.randomUUID()}", fs, change.relPath)
         if (section == null && change.isNew) {
-            check(!node.exists || node.delete()) { "Could not remove the new file" }
+            check(!node.exists || node.deleteVerifiedRegularFile()) { "Could not safely remove the new file" }
         } else node.writeText(restored)
         checkpoints.saveVersion(sessionId, fs, change.relPath, "after undo", recordMissing = true)
         repoMap?.invalidate(change.relPath)
@@ -1916,13 +1921,14 @@ class RunManager(
         RuntimeNotifier.notifyResult(RunResultNotification(sessionId = sessionId, title = title, ok = ok, summary = summary.take(160)))
     }
 
-    private suspend fun notifyFinished(sessionId: String, error: String?): RunResultNotification {
+    private suspend fun notifyFinished(sessionId: String, error: String?, ordinaryReply: Boolean = false): RunResultNotification {
         val title = runCatching { sessions.session(sessionId)?.title }.getOrNull() ?: "Chat"
         val result = RunResultNotification(
             sessionId = sessionId,
             title = title,
             ok = error == null,
             summary = if (error == null) "Run finished" else "Stopped: ${error.take(120)}",
+            ordinaryReply = ordinaryReply,
         )
         RuntimeNotifier.notifyResult(result)
         return result

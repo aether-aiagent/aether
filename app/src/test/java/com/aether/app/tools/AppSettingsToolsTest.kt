@@ -226,14 +226,27 @@ class AppSettingsToolsTest {
     }
 
     @Test fun theAgentCanTightenPermissionsWithApprovalButNeverLoosenThem() = runBlocking {
-        for (loose in listOf("FULL_AUTO", "FULL_ACCESS")) {
-            val plan = tool().plan(args("""{"changes":[{"key":"permission_mode","value":"$loose"}]}"""), defaults)
-            assertTrue(plan.changes.isEmpty())
-            assertEquals("AGENT", plan.todos.single().page)
+        for (before in PermissionMode.entries) for (after in PermissionMode.entries) {
+            val state = defaults.copy(permissionMode = before)
+            val request = args("""{"changes":[{"key":"permission_mode","value":"${after.name}"}]}""")
+            val testTool = tool(state)
+            val plan = testTool.plan(request, state)
+            if (before == after) {
+                assertTrue(plan.empty && plan.errors.isEmpty() && plan.todos.isEmpty())
+                assertNull(testTool.approvalPreview(request, PermissionMode.FULL_ACCESS))
+            } else if (after == PermissionMode.FULL_AUTO || after == PermissionMode.FULL_ACCESS ||
+                (before == PermissionMode.CONFIRM_ALL && after == PermissionMode.CONFIRM_RISKY)) {
+                assertTrue("$before -> $after must be handed to the user", plan.changes.isEmpty())
+                assertEquals(1, plan.errors.size)
+                assertEquals("AGENT", plan.todos.single().page)
+                assertEquals("permission_mode", plan.todos.single().key)
+            } else {
+                assertEquals(listOf("permission_mode"), plan.changes.map { it.setting.key })
+                assertEquals(after.name, plan.changes.single().after)
+                assertTrue(plan.errors.isEmpty() && plan.todos.isEmpty())
+                assertNotNull(testTool.approvalPreview(request, PermissionMode.FULL_ACCESS))
+            }
         }
-        val stricter = args("""{"changes":[{"key":"permission_mode","value":"CONFIRM_ALL"}]}""")
-        assertEquals(listOf("permission_mode"), tool().plan(stricter, defaults).changes.map { it.setting.key })
-        assertNotNull(tool().approvalPreview(stricter, PermissionMode.FULL_ACCESS))
     }
 
     @Test fun moreAreasAreReachableAndPrivacyOrReachChangesAsk() {

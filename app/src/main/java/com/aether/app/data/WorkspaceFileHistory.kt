@@ -21,6 +21,8 @@ data class FileVersion(
     val id: String, val sessionId: String, val workspace: String, val path: String,
     val sha256: String, val bytes: Int, val createdAt: Long, val reason: String,
     val deleted: Boolean = false,
+    // Private checkpoint copies bind to a stable backend and chat grant, not a display label.
+    val checkpointScope: String? = null,
 )
 
 /** Durable, private copies survive rewinds, chat truncation and process recreation. */
@@ -72,7 +74,35 @@ class WorkspaceFileHistory(private val directory: File) {
         lock.withLock { recordLocked(sessionId, fs, path, reason, recordMissing) }
     }
 
-    private fun recordLocked(sessionId: String, fs: WorkspaceFs, path: String, reason: String, recordMissing: Boolean = false): FileVersion? {
+    /** Scope only checkpoint copies; legacy general history records remain readable via File History. */
+    private fun checkpointScope(fs: WorkspaceFs, path: String): String {
+        fs.resolve(path) // Honor the current workspace grant.
+        val binding = (fs as? ChatWorkspaceFs)?.target(path)
+        val backend = binding?.first?.fs ?: fs
+        val relative = binding?.second ?: path
+        if (backend is com.aether.app.workspace.FileFs) {
+            val root = backend.shellRoot.canonicalFile.toPath()
+            check(root.resolve(relative).normalize().toFile().canonicalFile.toPath().startsWith(root)) {
+                "Checkpoint path leaves the selected workspace"
+            }
+        }
+        val identity = when {
+            backend is com.aether.app.workspace.SafFs -> "saf:" + backend.treeUri.toString()
+            backend is com.aether.app.workspace.SshFs -> "ssh:" + backend.displayPath
+            backend.shellRoot != null -> "file:" + requireNotNull(backend.shellRoot).canonicalPath
+            else -> error("Cannot establish a stable workspace identity for file Undo")
+        }
+        return hash(listOf(binding?.first?.id.orEmpty(), identity,
+            com.aether.app.workspace.normalizeRelPath(relative)).joinToString("\u0000").toByteArray(Charsets.UTF_8))
+    }
+
+    suspend fun recordCheckpointVersion(sessionId: String, fs: WorkspaceFs, path: String, reason: String): FileVersion? =
+        withContext(Dispatchers.IO) {
+            lock.withLock { recordLocked(sessionId, fs, path, reason, scope = checkpointScope(fs, path)) }
+        }
+
+    private fun recordLocked(sessionId: String, fs: WorkspaceFs, path: String, reason: String,
+                             recordMissing: Boolean = false, scope: String? = null): FileVersion? {
         val (workspace, relative) = location(fs, path)
         val node = fs.resolve(path)
         val previous = entries().filter { it.sessionId == sessionId && it.workspace == workspace && it.path == relative }
@@ -84,10 +114,10 @@ class WorkspaceFileHistory(private val directory: File) {
         val data = if (deleted) byteArrayOf() else requireNotNull(node.openInputStream()) { "Could not back up $path" }
             .use { readLimited(it) }
         val digest = if (deleted) "missing" else hash(data)
-        if (previous?.sha256 == digest) return previous
+        if (previous?.sha256 == digest && (scope == null || previous.checkpointScope == scope)) return previous
         check(directory.isDirectory || directory.mkdirs()) { "Could not create file history" }
         val version = FileVersion(UUID.randomUUID().toString(), sessionId, workspace, relative, digest,
-            data.size, maxOf(System.currentTimeMillis(), (previous?.createdAt ?: 0) + 1), reason, deleted)
+            data.size, maxOf(System.currentTimeMillis(), (previous?.createdAt ?: 0) + 1), reason, deleted, scope)
         val content = File(directory, "${version.id}.gz")
         FileOutputStream(content).use { output ->
             GZIPOutputStream(output).use { gzip ->
@@ -103,6 +133,26 @@ class WorkspaceFileHistory(private val directory: File) {
         }
         check(temporary.renameTo(File(directory, "${version.id}.json"))) { "Could not save file history" }
         return version
+    }
+
+    /** Read a version referenced by a checkpoint, without restoring or changing it. */
+    suspend fun readCheckpointVersion(sessionId: String, fs: WorkspaceFs, path: String, versionId: String,
+                                      maxBytes: Int = MAX_BYTES): ByteArray = withContext(Dispatchers.IO) {
+        lock.withLock {
+            require(versionId.matches(Regex("[a-zA-Z0-9-]+"))) { "Invalid version id" }
+            val (workspace, relative) = location(fs, path)
+            val record = File(directory, "$versionId.json")
+            check(record.isFile) { "Saved checkpoint version not found" }
+            val version = json.decodeFromString<FileVersion>(record.readText())
+            check(version.id == versionId && version.sessionId == sessionId && version.workspace == workspace &&
+                version.path == relative && version.checkpointScope == checkpointScope(fs, path)) {
+                "This checkpoint version belongs to a different chat, workspace or path"
+            }
+            check(!version.deleted && version.bytes in 0..minOf(MAX_BYTES, maxBytes)) { "Invalid saved file size" }
+            val data = GZIPInputStream(File(directory, "$versionId.gz").inputStream()).use { readLimited(it, version.bytes) }
+            check(data.size == version.bytes && hash(data) == version.sha256) { "Saved version failed its integrity check" }
+            data
+        }
     }
 
     /** Missing-only by default. Overwrites require a hash from inspecting the current file. */

@@ -4,6 +4,7 @@ import android.os.Build
 import androidx.annotation.StringRes
 import com.aether.app.R
 import com.aether.app.data.AppSettings
+import com.aether.app.data.FeatureAvailability
 import com.aether.app.data.SteeringMode
 import com.aether.app.ui.settings.SettingsPage
 
@@ -58,7 +59,7 @@ internal object RunTips {
         RunTip("memory_on", R.string.tip_memory_on, page = SettingsPage.MEMORY, relevant = { it.memoryEnabled }),
         RunTip("thinking", R.string.tip_thinking),
         RunTip("glass", R.string.tip_glass, page = SettingsPage.APPEARANCE, anchor = R.string.glass_title,
-            relevant = { !it.aetherGlassEnabled }),
+            relevant = { FeatureAvailability.AETHER_GLASS && !it.aetherGlassEnabled }),
         RunTip("compact", R.string.tip_compact, TipScope.CODE),
         RunTip("auto_compact", R.string.tip_auto_compact, TipScope.CODE, SettingsPage.AGENT, R.string.auto_compact_title),
         RunTip("search_depth", R.string.tip_search_depth, TipScope.CHAT),

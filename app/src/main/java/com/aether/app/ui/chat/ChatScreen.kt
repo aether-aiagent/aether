@@ -128,6 +128,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -577,7 +579,7 @@ private fun ChatScreenContent(
     var confirmingEdit by remember { mutableStateOf<Pair<ChatMessage, String>?>(null) }
     var showUndoDialog by remember { mutableStateOf(false) }
     // Chosen checkpoint awaiting confirmation with a per-file preview.
-    var confirmRewindTurn by remember { mutableStateOf<String?>(null) }
+    var confirmRewindTurn by remember(state.sessionId) { mutableStateOf<String?>(null) }
     var showChatSettings by rememberSaveable(viewModel) { mutableStateOf(false) }
     var showChatAgents by rememberSaveable(viewModel) { mutableStateOf(false) }
     var showFeatureHub by rememberSaveable(viewModel) { mutableStateOf(false) }
@@ -1502,21 +1504,32 @@ private fun ChatScreenContent(
         if (showJumpToLatest) unreadWhileAway = true
     }
 
-    // After a run that changed files finishes, offer a one-tap undo.
-    var prevBusy by remember { mutableStateOf(false) }
-    LaunchedEffect(state.busy) {
-        val wasBusy = prevBusy
-        prevBusy = state.busy
-        if (wasBusy && !state.busy && state.turnsWithCheckpoints.isNotEmpty()) {
-            val latestTurn = state.messages.lastOrNull {
-                it.role == Role.ASSISTANT && it.turnId in state.turnsWithCheckpoints
-            }?.turnId
-            if (latestTurn != null) {
-                val res = snackbar.showSnackbar(
+    // Events are emitted after the checkpoint refresh and never replayed on re-entry.
+    val replyLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val chatPaneVisible = com.aether.app.ui.LocalWorkspacePaneActive.current
+    LaunchedEffect(viewModel, replyLifecycle, chatPaneVisible) {
+        if (!chatPaneVisible) return@LaunchedEffect
+        replyLifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            viewModel.fileChangeOffers.collectLatest { offer ->
+                if (!viewModel.canUseFileChangeOffer(offer)) return@collectLatest
+                val result = snackbar.showSnackbar(
                     uiContext.getString(R.string.ui_files_changed), actionLabel = uiContext.getString(R.string.ui_undo), duration = SnackbarDuration.Short,
                 )
-                if (res == SnackbarResult.ActionPerformed) confirmRewindTurn = latestTurn
+                if (result == SnackbarResult.ActionPerformed && viewModel.canUseFileChangeOffer(offer)) {
+                    confirmRewindTurn = offer.turnId
+                }
             }
+        }
+    }
+    val visibleReplySession = state.sessionId?.takeIf {
+        chatPaneVisible && state.conversationReady && !state.isLoadingMessages &&
+            !showFeatureHub && !showChatSettings && !showChatAgents && !showWebPreview &&
+            !showProviderManager && !showModelPicker
+    }
+    if (visibleReplySession != null) {
+        androidx.lifecycle.compose.LifecycleResumeEffect(visibleReplySession) {
+            val lease = com.aether.app.foregroundReplyRegistry.enter(visibleReplySession)
+            onPauseOrDispose { lease.close() }
         }
     }
 

@@ -539,6 +539,7 @@ class LocalModelManager(private val context: Context) {
         val model = requireNotNull(find(id)) { "Unknown local model." }
         val limits = limits(id)
         limits.validate()
+        requireLocalRuntime()
         // Ask before taking the lock, so an open warning never blocks an unload or another chat.
         confirmResources(model, limits)
         inference.withLock {
@@ -579,6 +580,7 @@ class LocalModelManager(private val context: Context) {
         val model = requireNotNull(find(id)) { "Unknown local model." }
         val limits = limits(id)
         limits.validate()
+        requireLocalRuntime()
         confirmResources(model, limits)
         inference.withLock {
             val counts = localBenchmarkThreadCounts(device().cores, limits.threads, limits.promptThreads ?: limits.threads)
@@ -680,7 +682,7 @@ class LocalModelManager(private val context: Context) {
         emitBytes: suspend (ByteArray) -> Unit,
     ): IntArray {
         val model = requireNotNull(find(id)) { "Unknown local model." }
-        val limits = withContext(Dispatchers.IO) { limits(id) }
+        val limits = withContext(Dispatchers.IO) { requireLocalRuntime(); limits(id) }
         limits.validate()
         confirmResources(model, limits)
         return inference.withLock { generateLocked(id, model, limits, roles, contents, outputCap, emitBytes) }
@@ -733,7 +735,7 @@ class LocalModelManager(private val context: Context) {
         emitBytes: suspend (ByteArray) -> Unit,
     ): kotlinx.serialization.json.JsonObject {
         val model = requireNotNull(find(id)) { "Unknown local model." }
-        val limits = withContext(Dispatchers.IO) { limits(id) }
+        val limits = withContext(Dispatchers.IO) { requireLocalRuntime(); limits(id) }
         limits.validate()
         confirmResources(model, limits)
         return inference.withLock { generateChatLocked(id, model, limits, request, images, outputCap, cacheKey, emitBytes) }

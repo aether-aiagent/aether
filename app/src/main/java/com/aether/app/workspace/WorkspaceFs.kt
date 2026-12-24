@@ -45,6 +45,15 @@ interface FsNode {
     /** Deletes this node (recursively for directories). Returns success. */
     fun delete(): Boolean
 
+    /** True only when an empty directory can be reliably checked for Undo. */
+    fun isVerifiedEmptyDirectory(): Boolean = false
+
+    /** Non-recursive deletion; unsupported backends fail closed. */
+    fun deleteVerifiedEmptyDirectory(): Boolean = false
+
+    /** Unlink a verified file without ever using a recursive delete fallback. */
+    fun deleteVerifiedRegularFile(): Boolean = false
+
     /** Renames/moves this node to [newName] within the same parent. */
     fun renameTo(newName: String): Boolean
 
@@ -183,6 +192,24 @@ class FileFsNode(val file: File, private val rootPath: java.nio.file.Path) : FsN
 
     override fun delete(): Boolean =
         if (file.isDirectory) file.deleteRecursively() else file.delete()
+
+    override fun isVerifiedEmptyDirectory(): Boolean = try {
+        val path = file.toPath()
+        java.nio.file.Files.isDirectory(path, java.nio.file.LinkOption.NOFOLLOW_LINKS) &&
+            file.absoluteFile.toPath().normalize() == file.canonicalFile.toPath() &&
+            java.nio.file.Files.newDirectoryStream(path).use { !it.iterator().hasNext() }
+    } catch (_: Exception) { false }
+
+    override fun deleteVerifiedEmptyDirectory(): Boolean = try {
+        isVerifiedEmptyDirectory() && java.nio.file.Files.deleteIfExists(file.toPath())
+    } catch (_: Exception) { false }
+
+    override fun deleteVerifiedRegularFile(): Boolean = try {
+        val path = file.toPath()
+        java.nio.file.Files.isRegularFile(path, java.nio.file.LinkOption.NOFOLLOW_LINKS) &&
+            file.absoluteFile.toPath().normalize() == file.canonicalFile.toPath() &&
+            java.nio.file.Files.deleteIfExists(path)
+    } catch (_: Exception) { false }
 
     override fun renameTo(newName: String): Boolean =
         file.renameTo(File(file.parentFile, newName))
@@ -472,6 +499,10 @@ class SafFsNode(
     }
 
     override fun delete(): Boolean = exists && doc.delete()
+
+    // Ask only for deletion of the selected file document. No tree walk or
+    // recursive deletion is performed by this backend.
+    override fun deleteVerifiedRegularFile(): Boolean = isFile && doc.delete()
 
     override fun renameTo(newName: String): Boolean = exists && doc.renameTo(newName)
 

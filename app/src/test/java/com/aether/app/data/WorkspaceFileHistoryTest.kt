@@ -12,6 +12,22 @@ import org.junit.rules.TemporaryFolder
 class WorkspaceFileHistoryTest {
     @get:Rule val temp = TemporaryFolder()
 
+    @Test fun `checkpoint version binds exact path chat and workspace`() = runBlocking {
+        val fs = FileFs(temp.newFolder("workspace"))
+        val other = FileFs(temp.newFolder("other"))
+        val history = WorkspaceFileHistory(temp.newFolder("history"))
+        val bytes = byteArrayOf(-1, 0, 4)
+        fs.resolve("source.bin").writeBytes(bytes)
+        val plain = history.record("chat", fs, "source.bin", "legacy")!!
+        val version = history.recordCheckpointVersion("chat", fs, "source.bin", "checkpoint")!!
+        assertNotEquals(plain.id, version.id)
+        assertArrayEquals(bytes, history.readCheckpointVersion("chat", fs, "source.bin", version.id))
+        assertTrue(runCatching { history.readCheckpointVersion("chat", fs, "source.bin", plain.id) }.isFailure)
+        assertTrue(runCatching { history.readCheckpointVersion("other", fs, "source.bin", version.id) }.isFailure)
+        assertTrue(runCatching { history.readCheckpointVersion("chat", other, "source.bin", version.id) }.isFailure)
+        assertTrue(runCatching { history.readCheckpointVersion("chat", fs, "other.bin", version.id) }.isFailure)
+    }
+
     @Test fun `saved source survives store recreation deletion and restores exact bytes`() = runBlocking {
         val root = temp.newFolder("workspace")
         val directory = temp.newFolder("history")

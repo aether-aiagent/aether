@@ -4,6 +4,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 
@@ -14,15 +15,52 @@ class UpdateManagerTest {
         assertFalse(UpdateManager.isNewer("3.1 (build 2026-10-31)", "3.2"))
     }
 
-    @Test fun `selects highest compatible version including prereleases instead of first entry`() {
+    @Test fun `selects highest compatible stable version not preview or prerelease`() {
         val entries = Json.parseToJsonElement("""[
           {"tag_name":"v2.9","name":"Older release republished today","assets":[{"name":"app.apk","browser_download_url":"https://github.com/app.apk"}]},
+          {"tag_name":"v3.1","name":"Aether Studio","assets":[{"name":"app.apk","browser_download_url":"https://github.com/app.apk"}]},
           {"tag_name":"v3.2","name":"October 31 2026","prerelease":true,"assets":[{"name":"app.apk","browser_download_url":"https://github.com/app.apk"}]},
+          {"tag_name":"v3.3.1-qwen3-offline-preview","prerelease":false,"assets":[{"name":"Aether-Offline-Preview.apk","browser_download_url":"https://github.com/app.apk"}]},
+          {"tag_name":"v3.4","name":"Aether Preview","assets":[{"name":"app.apk","browser_download_url":"https://github.com/app.apk"}]},
+          {"tag_name":"v3.5","assets":[{"name":"Aether-Preview.apk","browser_download_url":"https://github.com/app.apk"}]},
           {"tag_name":"v9.0","draft":true,"assets":[{"name":"app.apk","browser_download_url":"https://github.com/app.apk"}]},
           {"tag_name":"v8.0","assets":[{"name":"app-x86_64.apk","browser_download_url":"https://github.com/app.apk"}]},
           {"tag_name":"v7.0","assets":[]}
         ]""").jsonArray
-        assertEquals("3.2", UpdateManager.selectRelease(entries, listOf("arm64-v8a"))?.tag)
+        assertEquals("3.1", UpdateManager.selectRelease(entries, listOf("arm64-v8a"))?.tag)
+    }
+
+    @Test fun `only preview releases produce no stable update`() {
+        val entries = Json.parseToJsonElement("""[
+          {"tag_name":"v3.3.1-qwen3-offline-preview","assets":[{"name":"app.apk","browser_download_url":"https://github.com/app.apk"}]},
+          {"tag_name":"v4.0","prerelease":true,"assets":[{"name":"app.apk","browser_download_url":"https://github.com/app.apk"}]}
+        ]""").jsonArray
+        assertNull(UpdateManager.selectRelease(entries, listOf("arm64-v8a")))
+    }
+
+    @Test fun `stable release can include a separate preview asset`() {
+        val entries = Json.parseToJsonElement("""[
+          {"tag_name":"v3.2-release","assets":[
+            {"name":"Aether-Preview.apk","browser_download_url":"https://github.com/preview.apk"},
+            {"name":"Aether-Release.apk","browser_download_url":"https://github.com/stable.apk"}
+          ]}
+        ]""").jsonArray
+        assertEquals("Aether-Release.apk", UpdateManager.selectRelease(entries, listOf("arm64-v8a"))?.apkName)
+    }
+
+    @Test fun `foreground snooze survives reopening and expires after one day`() {
+        val start = 1_000_000L
+        assertFalse(UpdateManager.shouldPromptAutomatically("3.4", null, "3.4", start, start + 60_001))
+        assertFalse(UpdateManager.shouldPromptAutomatically("3.4", null, "3.4", start, start + UpdateManager.SNOOZE_MS - 1))
+        assertTrue(UpdateManager.shouldPromptAutomatically("3.4", null, "3.4", start, start + UpdateManager.SNOOZE_MS))
+        assertTrue(UpdateManager.shouldPromptAutomatically("3.4", null, "3.4", start, start - 1))
+        assertTrue(UpdateManager.shouldPromptAutomatically("3.5", null, "3.4", start, start + 1))
+    }
+
+    @Test fun `skipping one version does not suppress a newer version`() {
+        assertFalse(UpdateManager.shouldPromptAutomatically("3.4", "3.4", null, 0, 1_000_000))
+        assertFalse(UpdateManager.shouldPromptAutomatically("3.4", "3.4", null, 0, Long.MAX_VALUE))
+        assertTrue(UpdateManager.shouldPromptAutomatically("3.5", "3.4", null, 0, 1_000_000))
     }
 
     @Test

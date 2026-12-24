@@ -91,6 +91,16 @@ class DeleteFileTool : Tool {
             (node as? com.aether.app.workspace.FileFsNode)?.let { local ->
                 protectedDeleteReason(local.file, ctx.workspace.shellRoot)?.let { throw ToolFailure("Refusing to delete $path: $it") }
             }
+            if (ctx.checkpointedFileEdit) {
+                // Keep the checkpointed path verified even if its type changed
+                // after snapshotting. Never use a recursive fallback here.
+                val wasDirectory = node.isDirectory
+                val deleted = if (wasDirectory) node.deleteVerifiedEmptyDirectory() else node.deleteVerifiedRegularFile()
+                if (!deleted) throw ToolFailure(
+                    "Cannot safely delete a nonempty or unverifiable path: $path. No recursive deletion was performed.",
+                )
+                return@withContext ToolResult(true, "Deleted ${if (wasDirectory) "directory" else "file"} $path")
+            }
             if (node.isDirectory) {
                 val childCount = node.list().size
                 if (childCount > 0 && !recursive) {
@@ -217,7 +227,7 @@ class MoveFileTool : Tool {
                     throw ToolFailure("Moving directories across folders is not supported; move the files individually.")
                 }
                 (from.openInputStream() ?: throw ToolFailure("Cannot read source file: $source")).use { to.writeFrom(it) }
-                if (!from.delete()) return@withContext ToolResult(false,
+                if (!(if (ctx.checkpointedFileEdit) from.deleteVerifiedRegularFile() else from.delete())) return@withContext ToolResult(false,
                     "Copied $source to $destination, but could not delete the source. Both files remain; check permissions before retrying.")
                 ToolResult(
                     true,

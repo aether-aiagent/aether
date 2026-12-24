@@ -168,7 +168,10 @@ internal class AppSettingsChangeTool(
                 onSuccess = { after ->
                     val before = setting.read(current)
                     changes.removeAll { it.setting.key == key }
-                    if (after in setting.userOnlyValues && after != before) {
+                    // CONFIRM_RISKY is stricter than automatic modes, but weaker than CONFIRM_ALL.
+                    val loosensPermission = key == "permission_mode" &&
+                        before == PermissionMode.CONFIRM_ALL.name && after == PermissionMode.CONFIRM_RISKY.name
+                    if ((after in setting.userOnlyValues || loosensPermission) && after != before) {
                         errors += "$key can only be set to $after by the user, never by the agent, so it was not changed. The card links the user to it."
                         handoffs += SettingTodo(setting.page.name, "Only you can set this to $after.", key)
                     } else if (after != before) changes += Planned(setting, before, after)

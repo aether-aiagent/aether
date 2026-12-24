@@ -15,6 +15,11 @@ import kotlinx.coroutines.flow.map
 
 val Context.settingsStore by preferencesDataStore(name = "settings")
 
+internal fun restoreStoredPermissionMode(raw: String?): PermissionMode =
+    if (raw == null) AppSettings().permissionMode
+    else PermissionMode.entries.firstOrNull { it.name == raw } ?: PermissionMode.CONFIRM_ALL
+
+
 private val WEB_SEARCH_PROVIDERS = com.aether.app.tools.SearchProviders.ids.toSet()
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK, AMOLED }
@@ -489,9 +494,8 @@ class SettingsRepository(private val context: Context) {
 
     val settings: Flow<AppSettings> = context.settingsStore.data.map { prefs ->
         AppSettings(
-            permissionMode = if (prefs[Keys.AETHER_AUTO_MODE_SELECTED] != true) PermissionMode.FULL_AUTO
-                else prefs[Keys.PERMISSION_MODE]?.let { runCatching { PermissionMode.valueOf(it) }.getOrNull() }
-                    ?: PermissionMode.FULL_AUTO,
+            // An old migration marker must never override an explicitly saved stricter mode.
+            permissionMode = restoreStoredPermissionMode(prefs[Keys.PERMISSION_MODE]),
             subagentFullAccess = prefs[Keys.SUBAGENT_FULL_ACCESS] ?: false,
             backgroundSubagents = prefs[Keys.BACKGROUND_SUBAGENTS] ?: false,
             subagentCompletionNotifications = prefs[Keys.SUBAGENT_COMPLETION_NOTIFICATIONS] ?: true,

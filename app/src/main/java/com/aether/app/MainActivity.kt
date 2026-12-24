@@ -189,6 +189,7 @@ class MainActivity : AppCompatActivity() {
                 UpdateDialog(
                     step = step,
                     onDismiss = { container.updates.dismiss() },
+                    onSkipVersion = { container.updates.skipVersion() },
                     onUpdate = {
                         val s = container.updates.step.value
                         val release = when (s) {
